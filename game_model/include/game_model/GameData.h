@@ -1,0 +1,96 @@
+#ifndef GAME_MODEL_GAMEDATA_H
+#define GAME_MODEL_GAMEDATA_H
+
+#include "game_model/hand_data/HandData.h"
+#include "game_model/Dealer.h"
+#include <vector>
+#include <string>
+#include <memory>
+#include <unordered_map>
+#include <list>
+
+using namespace std;
+
+
+class SPot {
+public:
+    vector<string> players;
+    int amount = 0;
+};
+
+
+/**
+ * GameData class holds the data related to different hands
+ * of the same game.
+ * It shares stacks of players and their identities.
+ * It keeps track of the dealer and blinds positions.
+ */
+class GameData {
+public:
+    GameData(
+        vector<int> player_initial_stacks,
+        int small_blind, int big_blind,
+        vector<string> player_names = {},
+        shared_ptr<IDealer> dealer = make_shared<SimpleDealer>()
+    );
+
+    virtual ~GameData() {};
+
+    const vector<string>& getActivePlayerNames();
+    vector<int> getActivePlayerStacks();
+
+    void initHandData();
+    void postBlinds();
+    BetResult postSmallBlind();
+    BetResult postBigBlind();
+    void dealPlayerHands();
+    bool stageFinished();
+    const string& getCurrentPlayer();
+    BetResult collectBet(int amount);
+    int getValueToCall();
+    int getMinRaise();
+
+    Stage getStage();
+    Stage advanceToNextStage();
+    Stage advanceToFlop();
+    Stage advanceToTurn();
+    Stage advanceToRiver();
+    Stage advanceToShowdown();
+
+    Hand getPlayerHand(const string& player_name);
+    int getPlayerStack(const string& player_name);
+    int getPlayerCurrentStageBet(const string& player_name);
+    vector<SPot> getTotalPots();
+    vector<SPot> getPotsBeforeCurrentStage();
+
+    array<int, 3> getFlop();    
+    int getTurn();
+    int getRiver();
+
+    bool handFinished();
+
+    vector<SPot> allocateWinningPots();
+    vector<int> getHandRanks();
+    void advanceToNextHand();
+
+    bool gameFinished();
+
+private:    
+    SPot convertPot(const Pot& pot);
+
+    int getNActivePlayers();
+    void updatePlayerIndices();
+    void movePlayersForNextHand();
+    void cleanEmptyStackPlayers();
+
+    int small_blind;
+    int big_blind;
+    unordered_map<string, int> player_stack_map;
+    unordered_map<string, int> player_idx_map;
+    vector<string> active_player_names;
+
+    shared_ptr<IDealer> dealer;
+    unique_ptr<HandData> hand_data;
+};
+
+#endif  // GAME_MODEL_GAMEDATA_H

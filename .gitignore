@@ -1,0 +1,6 @@
+.vscode/
+build/
+.env
+activate
+venv/
+Makefile

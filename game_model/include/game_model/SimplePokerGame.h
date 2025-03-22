@@ -1,0 +1,80 @@
+#ifndef GAME_MODEL_GAME_H
+#define GAME_MODEL_GAME_H
+
+
+#include "game_model/GameData.h"
+#include "game_model/GameEvents.h"
+#include "memory.h"
+#include <condition_variable>
+#include <mutex>
+#include <boost/signals2.hpp>
+#include <vector>
+#include <iostream>
+#include <string>
+#include "interface/IPlayer.h"
+#include "interface/IObserver.h"
+
+
+using namespace std;
+
+
+
+class SimplePokerGame {
+public:
+    SimplePokerGame(
+        vector<int> player_stacks, 
+        vector<shared_ptr<IPlayer>> players,
+        int small_blind, int big_blind,
+        vector<shared_ptr<IObserver>> observers = {},
+        shared_ptr<IDealer> dealer = nullptr
+    );
+
+    shared_ptr<LaunchGameSignal> getLaunchGameSignal();
+    shared_ptr<StopGameSignal> getStopGameSignal();
+    shared_ptr<AdvanceToNextHandSignal> getAdvanceToNextHandSignal();
+
+    bool isGameActive() { return !game_stopped; }
+
+private: 
+    void registerGameControlHandlers();
+    void registerObserverEventHandlers();
+    void registerPlayerEventHandlers();
+    void registerPlayerActionGameHandlers();
+
+    void onGameLaunched();
+    void onGameStopped();
+    void onAdvanceToNextHand();
+    void startHand();
+
+    void doPreFlop();
+    void doSmallBlind();
+    void doBigBlind();
+    void doDealHands();
+    void doFlop();
+    void doTurn();
+    void doRiver();
+    void doShowdown();
+    void collectStageBets();
+    void processHandFinish();
+    bool tryProcessHandFinish();
+
+    void waitForPlayerDecision(const string& player_name);
+    void handlePlayerDecision(const string& player_name, int bet_amount);
+
+    unique_ptr<GameData> game_data;
+    vector<shared_ptr<IPlayer>> players;
+    vector<shared_ptr<IObserver>> observers;
+    GameEvents game_events;
+
+    shared_ptr<LaunchGameSignal> launch_game_signal;
+    shared_ptr<StopGameSignal> stop_game_signal;
+    shared_ptr<AdvanceToNextHandSignal> advance_to_next_hand_signal;
+
+    bool waiting_for_decision_;
+    condition_variable decision_cv_;
+    std::mutex decision_mutex_;
+
+    bool game_stopped;
+};
+
+#endif // GAME_MODEL_GAME_H

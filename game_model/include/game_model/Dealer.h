@@ -1,0 +1,39 @@
+#ifndef GAME_MODEL_DEALER_H
+#define GAME_MODEL_DEALER_H
+
+/**
+ * Dealer class is responsible for dealing cards to players.
+ * It should be possible to extend this class to support pre-defined situations.
+ */
+
+#include "game_model/Deck.h"
+#include "game_model/Card.h"
+#include <array>
+#include <string>
+#include <map>
+
+using namespace std;
+
+class IDealer {
+public:
+    IDealer() {};
+    virtual ~IDealer() {};
+    virtual Hand dealHand(const string& player_name) = 0;
+    virtual array<int, 3> dealFlop() = 0;
+    virtual int dealTurn() = 0;
+    virtual int dealRiver() = 0;
+};
+
+class SimpleDealer : public IDealer {
+public:
+    SimpleDealer(int seed = -1);
+    ~SimpleDealer() override;
+    Hand dealHand(const string& player_name) override;
+    array<int, 3> dealFlop() override;
+    int dealTurn() override;
+    int dealRiver() override;
+private:
+    Deck deck;
+};
+
+#endif  // GAME_MODEL_DEALER_H
