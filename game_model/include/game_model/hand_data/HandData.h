@@ -20,14 +20,15 @@
  */
 struct BetResult {
     BetType bet_type;
-    int bet_amount;
+    int current_bet;
+    int total_stage_bet;
     int new_stack;
 };
 
 class HandData {
 public:
     HandData(
-        vector<int> player_stacks,
+        const vector<int>& player_stacks,
         int small_blind, int big_blind
     );
     ~HandData();
@@ -53,7 +54,8 @@ public:
     void dealPlayerHands(const vector<Hand>& hands);
     void dealPlayerHands(int player_idx, const Hand& hand);
     
-    vector<int> getCommunityCards();
+    const vector<int>& getCommunityCards() const;
+    const vector<Hand>& getHands() const;
     array<int, 3> getFlop();
     int getTurn();
     int getRiver();

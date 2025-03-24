@@ -63,13 +63,13 @@ vector<Pot> BetCollector::getPotsBeforeCurrentStage() {
 
 // get the cutoff for the pot with the most participants, pot with widest participation
 // this is the minimum bet that players have to match to participate in the pot
-int BetCollector::getCutoffBet(vector<int> bets) {
-    int cutoff_bet = 0;
+int BetCollector::getCutoffBet(const vector<int>& bets) {
+    int cutoff_bet = -1;
     for (size_t i = 0; i < bets.size(); i++) {
-        if (hand_data->player_folded[i]) {
+        if (hand_data->player_folded[i] || bets[i] == 0) {
             continue;
         } else {
-            cutoff_bet = min(cutoff_bet, bets[i]);
+            cutoff_bet = cutoff_bet < 0 ? bets[i] : min(cutoff_bet, bets[i]);
         }
     }
     return cutoff_bet;
@@ -116,7 +116,7 @@ vector<Pot> BetCollector::getWinningsPots(vector<int> hand_ranks) {
             }
             if (hand_ranks[player_idx] > best_rank) {
                 best_rank = hand_ranks[player_idx];
-                winnings_pot.players.push_back(player_idx);
+                winnings_pot.players = {player_idx};
             } else if (hand_ranks[player_idx] == best_rank) {
                 winnings_pot.players.clear();
                 winnings_pot.players.push_back(player_idx);

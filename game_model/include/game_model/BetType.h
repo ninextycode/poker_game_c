@@ -8,11 +8,14 @@ enum BetType {
     FOLD = 0,
     SMALL_BLIND,
     BIG_BLIND,
+    SMALL_BLIND_ALLIN,
+    BIG_BLIND_ALLIN,
     CHECK,
     CALL,
     BET,
     RAISE,
     ALLIN_CALL,
+    ALLIN_BET,
     ALLIN_RAISE
 };
 

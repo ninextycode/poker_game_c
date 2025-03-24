@@ -39,7 +39,7 @@ public:
     int getTotalPlayerBet(int player_idx);
 
 private:
-    int getCutoffBet(vector<int> bets);
+    int getCutoffBet(const vector<int>& bets);
     vector<Pot> buildPots(vector<int> bets);
 
     HandData* hand_data;

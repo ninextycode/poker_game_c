@@ -1,0 +1,41 @@
+#ifndef GAME_MODEL_SIMPLEOBSERVER_H
+#define GAME_MODEL_SIMPLEOBSERVER_H 
+
+#include "game_model/interface/IObserver.h"
+#include "game_model/Card.h"
+#include "game_model/Combination.h"
+#include <iostream>
+#include <string>
+#include <vector>
+
+class SimpleObserver : public IObserver {
+public:
+    SimpleObserver(ostream& os = cout, const string& prefix = "[SimpleObserver]: ");
+
+    void onGameStart(const vector<string>& player_names, const vector<int>& player_stacks) override;
+    void onGameEnd(const vector<string>& player_names, const vector<int>& player_stacks) override;
+    void onHandStart(const vector<string>& player_names, const vector<int>& player_stacks) override;
+    void onHandEnd(const vector<string>& names, const vector<int>& stacks, const vector<SPot>& winning_pots) override;
+    void onPreflopStart() override;
+    void onPreflopEnd() override;
+    void onFlopStart(int card1, int card2, int card3) override;
+    void onFlopEnd() override;
+    void onTurnStart(int card) override;
+    void onTurnEnd() override;
+    void onRiverStart(int card) override;
+    void onRiverEnd() override;
+    void onShowdown(
+        const vector<int>& community_cards,
+        const vector<string>& player_names,
+        const vector<Hand>& player_hands
+    ) override;
+    void onPlayerHandDealt(const string& player_name, const Hand& cards) override;
+    void onPlayerBetTurn(const string& player_name, int total_bet, int to_call, int min_raise, int player_stack) override;
+    void onPlayerBetAccepted(const string& player_name, BetType bet_type, int current_bet, int total_bet, int new_stack) override;
+
+private:   
+    ostream& os;
+    string prefix;
+};
+
+#endif  // GAME_MODEL_SIMPLEOBSERVER_H

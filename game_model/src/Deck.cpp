@@ -3,8 +3,12 @@
 #include <algorithm>
 #include <stdexcept>
 
-Deck::Deck(int seed, int size): 
-    cards(size), rd(), gen(seed >= 0 ? seed : rd()) 
+
+Deck::Deck(unsigned seed, int size): 
+    size(size),
+    cards(size),
+    rd(),
+    gen(seed > 0 ? seed : rd()) 
 {    
     // Initialize cards with values 0 to size-1
     for (int i = 0; i < size; i++) {
@@ -40,4 +44,11 @@ int Deck::drawCard() {
     int card = cards.back();
     cards.pop_back();
     return card;
+}
+
+void Deck::reset() {
+    cards.clear();
+    for (int i = 0; i < size; i++) {
+        cards.push_back(i);
+    }
 }

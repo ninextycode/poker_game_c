@@ -2,6 +2,7 @@
 #define GAME_MODEL_HAND_DATA_GAMECARDS_H
 
 #include "game_model/Card.h"
+#include "game_model/Combination.h"
 #include <vector>
 
 
@@ -16,6 +17,7 @@ public:
     GameCards(HandData* hand_data);
 
     void setPlayerHand(int player_idx, Hand hand);
+    void foldPlayerHand(int player_idx);
     Hand getPlayerHand(int player_idx) const;
 
     void setFlop(int card1, int card2, int card3);
@@ -26,7 +28,8 @@ public:
     int getTurn();
     int getRiver();
 
-    vector<int> getCommunityCards();
+    const vector<int>& getCommunityCards() const;
+    const vector<Hand>& getHands() const;
     vector<int> getHandRanks();
 
 private:

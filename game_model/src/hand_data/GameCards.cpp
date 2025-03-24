@@ -23,6 +23,10 @@ void GameCards::setPlayerHand(int player_idx, Hand hand) {
     player_hands[player_idx] = hand;
 }
 
+void GameCards::foldPlayerHand(int player_idx) {
+    player_hands[player_idx] = {-1, -1};
+}
+
 Hand GameCards::getPlayerHand(int player_idx) const {
     return player_hands[player_idx];
 }
@@ -60,22 +64,21 @@ int GameCards::getRiver() {
     return community_cards[4];
 }
 
-vector<int> GameCards::getCommunityCards() {
+const vector<int>& GameCards::getCommunityCards() const{
     return community_cards;
 }
 
+const vector<Hand>& GameCards::getHands() const {
+    return player_hands;
+}
 
-#include <iostream>
-#include <bitset>
-
-std::vector<int> GameCards::getHandRanks() {
-    std::vector<int> ranks(player_hands.size(), 0);
+vector<int> GameCards::getHandRanks() {
+    vector<int> ranks(player_hands.size(), 0);
 
     ompeval::Hand board(community_cards[0]);
 
     for (size_t comm_i = 1; comm_i < community_cards.size(); comm_i++) {
         int card = community_cards[comm_i];
-        
         board += ompeval::Hand(card);
     }
 
@@ -86,7 +89,6 @@ std::vector<int> GameCards::getHandRanks() {
         } else if (hand[0] < 0 || hand[1] < 0) {
             ranks[hand_i] = -2;
         } else {
-            cout << "Hand: " << hand[0] << " " << hand[1] << endl;
             ompeval::Hand fullhand = (
                 board + ompeval::Hand((unsigned)hand[0]) + ompeval::Hand((unsigned)hand[1])
             );

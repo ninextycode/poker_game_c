@@ -31,8 +31,9 @@ public:
 
     shared_ptr<LaunchGameSignal> getLaunchGameSignal();
     shared_ptr<StopGameSignal> getStopGameSignal();
-    shared_ptr<AdvanceToNextHandSignal> getAdvanceToNextHandSignal();
+    shared_ptr<StartNextHandSignal> getNextHandSignal();
 
+    bool gameFinished();
     bool isGameActive() { return !game_stopped; }
 
 private: 
@@ -43,7 +44,7 @@ private:
 
     void onGameLaunched();
     void onGameStopped();
-    void onAdvanceToNextHand();
+    void onStartNextHand();
     void startHand();
 
     void doPreFlop();
@@ -68,11 +69,11 @@ private:
 
     shared_ptr<LaunchGameSignal> launch_game_signal;
     shared_ptr<StopGameSignal> stop_game_signal;
-    shared_ptr<AdvanceToNextHandSignal> advance_to_next_hand_signal;
+    shared_ptr<StartNextHandSignal> start_next_hand_signal;
 
     bool waiting_for_decision_;
-    condition_variable decision_cv_;
-    std::mutex decision_mutex_;
+    condition_variable_any decision_cv_;
+    std::recursive_mutex decision_mutex_;
 
     bool game_stopped;
 };

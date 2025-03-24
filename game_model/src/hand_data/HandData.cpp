@@ -2,9 +2,8 @@
 #include <assert.h>
 #include <stdexcept>
 
-
 HandData::HandData(
-    vector<int> player_stacks,
+    const vector<int>& player_stacks,
     int small_blind, int big_blind
 ):
     stage(PREFLOP),
@@ -97,72 +96,80 @@ int HandData::getCurrentPlayerIdx() {
 
 BetResult HandData::collectBet(int amount) {
     BetResult result;
-    result.bet_type = WRONG_STATE;
-    result.bet_amount = -1;
-    result.new_stack = -1;
 
-    if (stage == SHOWDOWN || n_players_not_folded == 1) {
-        return result;
-    }
+    BetType bet_type = bet_validator.collectBet(amount);
+    result.bet_type = bet_type;
 
-    int player_idx = getCurrentPlayerIdx();
-    if (player_idx < 0 || player_folded[player_idx]) {
-        return result;
-    }
-
-    if (amount < 0) {
-        player_folded[player_idx] = true;
-        n_players_not_folded -= 1;
-        action_turn_tracker.fold();
-        result.bet_type = FOLD;
-        result.bet_amount = 0;
-        result.new_stack = player_stacks[player_idx];
-        return result;
-    }
-
-    bool allin = (amount == player_stacks[player_idx]);
-    int to_call = getValueToCall();
-    bool raise = (amount > to_call);
-
-    bool small_blind = bet_validator.needSmallBlind();
-    bool big_blind = bet_validator.needBigBlind();
-
-    bool success = bet_validator.collectBet(amount, allin);
-    if (!success) {
-        result.bet_type = WRONG_VALUE;
-        result.new_stack = player_stacks[player_idx];
-        return result;
-    }
+    int player_idx = this->getCurrentPlayerIdx();
     
-    bet_collector.collectBet(player_idx, amount);
-    player_stacks[player_idx] -= amount;
+    if (bet_type == WRONG_STATE) {
+        result.current_bet = -1;
+        result.total_stage_bet = -1;
+        result.new_stack = -1;    
+        return result;
 
-    result.new_stack = player_stacks[player_idx];
-    result.bet_amount = amount;
+    } else  if (bet_type == WRONG_VALUE) {
+        result.current_bet = -1;
+        result.total_stage_bet = getCurrentStageBet(player_idx);
+        result.new_stack = player_stacks[player_idx];
+        return result;
 
-    if (allin) {
-        player_allin[player_idx] = true;
-        if (raise) {
-            action_turn_tracker.allinRaise();
-            result.bet_type = ALLIN_RAISE;
-        } else {
-            action_turn_tracker.allinCall();
-            result.bet_type = ALLIN_CALL;
-        }
+    } else if (bet_type == FOLD) {
+        player_folded[player_idx] = true;
+        game_cards.foldPlayerHand(player_idx);
+        n_players_not_folded -= 1;
+
+        action_turn_tracker.fold();
+        
+        result.current_bet = 0;
+        result.total_stage_bet = getCurrentStageBet(player_idx);
+        result.new_stack = player_stacks[player_idx];
+        return result;
+
     } else {
-        if (raise) {
-            action_turn_tracker.betOrRaise();
-            result.bet_type = RAISE;
-        } else {
-            action_turn_tracker.checkOrCall();
-            result.bet_type = (amount == 0) ? CHECK : CALL;
+        player_stacks[player_idx] -= amount;
+        
+        if (
+            bet_type == SMALL_BLIND_ALLIN ||
+            bet_type == BIG_BLIND_ALLIN ||
+            bet_type == ALLIN_CALL || 
+            bet_type == ALLIN_BET ||
+            bet_type == ALLIN_RAISE
+        ) {
+            player_allin[player_idx] = true;
         }
-    }
 
-    if (small_blind) {
-        result.bet_type = SMALL_BLIND;
-    } else if (big_blind) {
-        result.bet_type = BIG_BLIND;
+        // Update bet values
+        bet_collector.collectBet(player_idx, amount);
+        // now getCurrentStageBet and player_stack contain updated values
+
+        result.current_bet = amount;
+        result.total_stage_bet = getCurrentStageBet(player_idx);
+        result.new_stack = player_stacks[player_idx];
+
+        switch (bet_type) {
+        case SMALL_BLIND:
+        case SMALL_BLIND_ALLIN:
+            action_turn_tracker.smallBlind();
+            break;
+        case BIG_BLIND:
+        case BIG_BLIND_ALLIN:
+            action_turn_tracker.bigBlind();
+            break;
+        case CHECK:
+        case CALL:
+        case ALLIN_CALL:
+            action_turn_tracker.checkOrCall();
+            break;
+        case BET:
+        case RAISE:
+        case ALLIN_BET:
+        case ALLIN_RAISE:
+            action_turn_tracker.betOrRaise();
+            break;
+        default:
+            throw std::runtime_error("Invalid bet type");
+        }
     }
 
     return result;
@@ -187,8 +194,12 @@ int HandData::getPlayerStack(int player_idx) {
     return player_stacks[player_idx];
 }
 
-vector<int> HandData::getCommunityCards() {
+const vector<int>& HandData::getCommunityCards() const {
     return game_cards.getCommunityCards();
+}
+
+const vector<Hand>& HandData::getHands() const {
+    return game_cards.getHands();
 }
 
 array<int, 3> HandData::getFlop() {
@@ -229,7 +240,20 @@ bool HandData::handFinished() {
 }
 
 void HandData::calculateWinnings() {
-    this->hand_ranks = game_cards.getHandRanks();
+    if (stage == SHOWDOWN) {
+        this->hand_ranks = game_cards.getHandRanks();
+    } else if (n_players_not_folded == 1) {
+        this->hand_ranks = vector<int>(n_players, -1);
+        for (int i = 0; i < n_players; i++) {
+            if (!player_folded[i]) {
+                hand_ranks[i] = 0;
+                break;
+            }
+        }
+    } else {
+        throw std::runtime_error("Hand is not finished");
+    }
+
     this->winning_pots = bet_collector.getWinningsPots(
         this->hand_ranks
     );

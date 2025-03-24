@@ -5,7 +5,7 @@ set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wl,-Bsymbolic")
 file(GLOB_RECURSE SOURCES "*.cpp")
 list(FILTER SOURCES EXCLUDE REGEX "pybind/.*\.cpp$")
 add_library(game_model SHARED ${SOURCES})
-target_link_libraries(game_model PRIVATE ompeval_shared)
+target_link_libraries(game_model PRIVATE ompeval)
 
 find_package(Boost REQUIRED)
 

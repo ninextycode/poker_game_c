@@ -3,9 +3,9 @@
 #include <iostream>
 
 GameData::GameData(
-    vector<int> player_initial_stacks,
+    const vector<int>& player_initial_stacks,
     int small_blind, int big_blind,
-    vector<string> player_names,
+    const vector<string>& player_names,
     shared_ptr<IDealer> dealer
 ) :
     small_blind(small_blind),
@@ -29,11 +29,10 @@ GameData::GameData(
     }
 
     updatePlayerIndices();
-
-    initHandData();
 }
 
 void GameData::initHandData() {
+    dealer->reset();
     vector<int> player_stacks = getActivePlayerStacks();
     hand_data = make_unique<HandData>(
         player_stacks, small_blind, big_blind
@@ -64,23 +63,8 @@ void GameData::updatePlayerIndices() {
 void GameData::movePlayersForNextHand() {
     const string& last_front_player = active_player_names.front();
 
-    cleanEmptyStackPlayers();
-
-    if (active_player_names.front() != last_front_player) {
-        active_player_names.insert(
-            active_player_names.begin(), active_player_names.back()
-        );
-        active_player_names.pop_back();
-        updatePlayerIndices();
-    }
-
-}
-
-
-void GameData::cleanEmptyStackPlayers() {
-    // Delete players with zero stacks
     vector<string> new_active_player_names;
-
+    // new_active_player_names.reserve(active_player_names.size());
     for (const string& name : active_player_names) {
         if (player_stack_map.at(name) > 0) {
             new_active_player_names.push_back(name);
@@ -89,9 +73,14 @@ void GameData::cleanEmptyStackPlayers() {
 
     active_player_names = std::move(new_active_player_names);
 
-    for (size_t player_idx = 0; player_idx < active_player_names.size(); player_idx++) {
-        player_idx_map.at(active_player_names[player_idx]) = player_idx;
+    if (active_player_names.front() != last_front_player) {
+        active_player_names.insert(
+            active_player_names.begin(), active_player_names.back()
+        );
+        active_player_names.pop_back();
     }
+
+    updatePlayerIndices();
 }
 
 
@@ -102,18 +91,6 @@ bool GameData::stageFinished() {
 const string& GameData::getCurrentPlayer() {    
     int current_idx = hand_data->getCurrentPlayerIdx();
     return active_player_names.at(current_idx);
-}
-
-
-void GameData::advanceToNextHand() {
-    // Skip if game is already finished
-    if (gameFinished()) {
-        throw runtime_error("Game is finished");
-    }
-
-    movePlayersForNextHand();
-
-    initHandData();
 }
 
 BetResult GameData::collectBet(int amount) {
@@ -127,7 +104,7 @@ int GameData::getValueToCall() {
     return hand_data->getValueToCall();
 }
 
-int GameData::getMinRaise() {
+int GameData::getMinRaiseTo() {
     return hand_data->getMinRaise();
 }
 
@@ -271,7 +248,11 @@ int GameData::getRiver() {
     return hand_data->getRiver();
 }
 
-vector<SPot> GameData::allocateWinningPots() {
+const vector<int>& GameData::getCommunityCards() {
+    return hand_data->getCommunityCards();
+}
+
+vector<SPot> GameData::finalizeCurrentHand() {
     hand_data->calculateWinnings();
 
     vector<Pot> hand_pots = hand_data->getWinningsPots();
@@ -287,9 +268,19 @@ vector<SPot> GameData::allocateWinningPots() {
         player_stack_map.at(active_player_names[i]) = final_stacks[i];
     }
 
+    movePlayersForNextHand();
+
     return game_pots;
 }
 
 vector<int> GameData::getHandRanks() {
     return hand_data->getHandRanks();
+}
+
+const vector<int>& GameData::getCommunityCards() const {
+    return hand_data->getCommunityCards();
+}
+
+const vector<Hand>& GameData::getHands() const {
+    return hand_data->getHands();
 }

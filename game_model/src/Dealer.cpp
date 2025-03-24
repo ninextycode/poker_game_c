@@ -1,7 +1,7 @@
 #include "game_model/Dealer.h"
 
 
-SimpleDealer::SimpleDealer(int seed): 
+SimpleDealer::SimpleDealer(unsigned seed): 
     deck(seed) {
     deck.shuffle();
 }
@@ -30,4 +30,9 @@ int SimpleDealer::dealTurn() {
 
 int SimpleDealer::dealRiver() {
     return deck.drawCard();
+}
+
+void SimpleDealer::reset() {
+    deck.reset();
+    deck.shuffle();
 }

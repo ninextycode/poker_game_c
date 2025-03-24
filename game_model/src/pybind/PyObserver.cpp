@@ -1,4 +1,8 @@
 #include "game_model/pybind/PyObserver.h"
+#include <pybind11/pybind11.h>
+#include <pybind11/stl.h>
+#include <pybind11/functional.h>
+#include <pybind11/iostream.h>
 
 
 
@@ -124,11 +128,18 @@ void PyObserver::onRiverEnd() {
     );
 }
 
-void PyObserver::onShowdown() {
+void PyObserver::onShowdown(
+    const vector<int>& community_cards,
+    const vector<string>& player_names,
+    const vector<Hand>& player_hands
+) {
     PYBIND11_OVERRIDE_PURE(
         void,
         IObserver,
-        onShowdown
+        onShowdown,
+        community_cards,
+        player_names,
+        player_hands
     );
 }
 
@@ -146,20 +157,26 @@ void PyObserver::onPlayerHandDealt(
 }
 
 void PyObserver::onPlayerBetTurn(
-    const string& player_name
+    const string& player_name,
+    int total_bet, int to_call,
+    int min_raise, int player_stack
 ) {
     PYBIND11_OVERRIDE_PURE(
         void,
         IObserver,
         onPlayerBetTurn,
-        player_name
+        player_name,
+        total_bet,
+        to_call,
+        min_raise,
+        player_stack
     );
 }
 
 void PyObserver::onPlayerBetAccepted(
     const string& player_name,
     BetType bet_type,
-    int amount,
+    int current_bet, int total_stage_bet,
     int new_stack
 ) {
     PYBIND11_OVERRIDE_PURE(
@@ -168,7 +185,8 @@ void PyObserver::onPlayerBetAccepted(
         onPlayerBetAccepted,
         player_name,
         bet_type,
-        amount,
+        current_bet,
+        total_stage_bet,
         new_stack
     );
 }

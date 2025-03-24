@@ -17,3 +17,6 @@ target_include_directories(poker_game_test
         ${CMAKE_SOURCE_DIR}/include
         ${Boost_INCLUDE_DIRS}
 )
+
+
+add_executable(cpp_test cpp_test.cpp)

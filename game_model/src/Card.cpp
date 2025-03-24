@@ -6,16 +6,35 @@
 string Card::suits_order = "shcd";
 string Card::ranks_order = "23456789tjqka";
 
-Card::Card(int cardIdx) {
-    rank = cardIdx / 4;
-    suit = cardIdx % 4;
+
+
+Card::Card(int cardIdx) : Card(cardIdx / 4, cardIdx % 4) {
+
 }
 
-
-Card::Card(int r, int s) :
-    rank(r), suit(s) {
+Card::Card(int r, int s) {
+    if (!(0 <= r && r <= 12)) {
+        throw invalid_argument(
+            "Invalid rank: must be between 0 and 12"
+        );
+    }
+    if (!(0 <= s && s <= 3)) {
+        throw invalid_argument(
+            "Invalid suit: must be between 0 and 3"
+        );
+    }
+    
+    rank = r;
+    suit = s;
 }
 
+int Card::getRank() const {
+    return rank;
+}
+
+int Card::getSuit() const {
+    return suit;
+}
 
 Card::Card(const string& card_str) {
     if (card_str.length() != 2) {

@@ -5,6 +5,7 @@
 #include <vector>
 #include "game_model/Card.h"
 #include "game_model/SimplePokerGame.h"
+#include "game_model/Combination.h"
 #include "game_model/GameData.h"
 #include <unordered_map>
 #include <game_model/BetType.h>
@@ -18,7 +19,7 @@ using namespace boost::signals2;
 // signals to be sent to the game object
 using LaunchGameSignal = signal<void()>;
 using StopGameSignal = signal<void()>;
-using AdvanceToNextHandSignal = signal<void()>;  
+using StartNextHandSignal = signal<void()>;  
 
 // signals to be sent by the game object
 using GameStartSignal = \
@@ -51,19 +52,25 @@ using TurnStartSignal = signal<void(int card)>;
 using TurnEndSignal = signal<void()>;
 using RiverStartSignal = signal<void(int card)>;
 using RiverEndSignal = signal<void()>;
-using ShowdownSignal = signal<void()>;
+using ShowdownSignal = signal<void(
+    const vector<int>& community_cards,
+    const vector<string>& player_names,
+    const vector<Hand>& player_hands
+)>;
 
 using PlayerHandDealtSignal = \
     signal<void(const string& player_name, const Hand& cards)>;
 
 // Player action signals
 // Sent to the player by the game
-using PlayerBetTurnSignal = signal<void(const string& player_name)>;
-using PlayerIllegalBetValueSignal = signal<void(int to_call, int min_raise, int player_stack)>;
+using PlayerBetTurnSignal = signal<void(
+    const string& player_name, int total_bet, int to_call, int min_raise, int player_stack
+)>;
+using PlayerIllegalBetValueSignal = signal<void(int total_stage_bet, int to_call, int min_raise, int player_stack)>;
 using PlayerIllegalBetOrderSignal = \
     signal<void(const string& player_name, const string& expected_player_name)>;
 using PlayerBetAcceptedSignal = \
-    signal<void(const string& player_name, BetType bet_type, int amount, int new_stack)>;
+    signal<void(const string& player_name, BetType bet_type, int current_bet, int total_stage_bet, int new_stack)>;
 // Sent by the player to the game
 using PlayerBetMadeSignal = signal<void(const string& player_name, int amount)>;
 

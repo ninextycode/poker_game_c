@@ -2,33 +2,34 @@
 #include "game_model/Card.h"
 #include "game_model/GameData.h"
 #include "game_model/BetType.h"
+#include "game_model/SimpleObserver.h"
 #include "game_model/pybind/PyPlayer.h"
 #include "game_model/pybind/PyObserver.h"
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 #include <pybind11/functional.h>
-#include <pybind11/stl.h>
+#include <pybind11/iostream.h>
+
 
 namespace py = pybind11;
 using namespace pybind11::literals;
 
 
-PYBIND11_MODULE(game_model_py, m) {    
-    // Expose signal types for control flow
-    py::class_<LaunchGameSignal, shared_ptr<LaunchGameSignal>>(
-        m, "LaunchGameSignal"
+PYBIND11_MODULE(game_model_py, m) {      
+    // Define the Signal class
+    py::class_<signal<void()>, shared_ptr<signal<void()>>>(
+        m, "Signal"
     )
-        .def("__call__", static_cast<void (LaunchGameSignal::*)()>(&LaunchGameSignal::operator()));
+        .def("__call__", static_cast<void (signal<void()>::*)()>(&signal<void()>::operator()));
+
+    // Add aliases for signal types
+    m.attr("StopGameSignal") = m.attr("Signal");
+    m.attr("LaunchGameSignal") = m.attr("Signal");
+    m.attr("StartNextHandSignal") = m.attr("Signal");
           
     py::class_<Hand>(m, "Hand")
-        .def("__getitem__", [](const Hand &h, size_t i) {
-            if (i >= 2) throw py::index_error();
-            return h[i];
-        })
-        .def("__setitem__", [](Hand &h, size_t i, int v) {
-            if (i >= 2) throw py::index_error();
-            h[i] = v;
-        });
+        .def("__getitem__", [](const Hand &h, size_t i) { return h[i]; } )
+        .def("__setitem__", [](Hand &h, size_t i, int v) { h[i] = v; } );
 
     py::class_<IPlayer, PyPlayer, shared_ptr<IPlayer>>(m, "IPlayer")
         .def(py::init<>())
@@ -38,6 +39,7 @@ PYBIND11_MODULE(game_model_py, m) {
         .def("onIllegalBetOrder", &IPlayer::onIllegalBetOrder)
         .def("onIllegalBetValue", &IPlayer::onIllegalBetValue)
         .def("onBetAccepted", &IPlayer::onBetAccepted)
+        .def("onShowdown", &IPlayer::onShowdown)
         .def("makeBetAttempt", &IPlayer::makeBetAttempt);
 
     py::class_<IObserver, PyObserver, shared_ptr<IObserver>>(m, "IObserver")
@@ -59,6 +61,28 @@ PYBIND11_MODULE(game_model_py, m) {
         .def("onPlayerBetTurn", &IObserver::onPlayerBetTurn)
         .def("onPlayerBetAccepted", &IObserver::onPlayerBetAccepted);
 
+    // Expose SimpleObserver
+    py::class_<SimpleObserver, IObserver, shared_ptr<SimpleObserver>>(m, "SimpleObserver")
+        .def(py::init<std::ostream&, const std::string&>(),
+             py::arg("os") = py::module_::import("sys").attr("stdout"),
+             py::arg("prefix") = "[SimpleObserver]: ")
+        .def("onGameStart", &SimpleObserver::onGameStart)
+        .def("onGameEnd", &SimpleObserver::onGameEnd)
+        .def("onHandStart", &SimpleObserver::onHandStart)
+        .def("onHandEnd", &SimpleObserver::onHandEnd)
+        .def("onPreflopStart", &SimpleObserver::onPreflopStart)
+        .def("onPreflopEnd", &SimpleObserver::onPreflopEnd)
+        .def("onFlopStart", &SimpleObserver::onFlopStart)
+        .def("onFlopEnd", &SimpleObserver::onFlopEnd)
+        .def("onTurnStart", &SimpleObserver::onTurnStart)
+        .def("onTurnEnd", &SimpleObserver::onTurnEnd)
+        .def("onRiverStart", &SimpleObserver::onRiverStart)
+        .def("onRiverEnd", &SimpleObserver::onRiverEnd)
+        .def("onShowdown", &SimpleObserver::onShowdown)
+        .def("onPlayerHandDealt", &SimpleObserver::onPlayerHandDealt)
+        .def("onPlayerBetTurn", &SimpleObserver::onPlayerBetTurn)
+        .def("onPlayerBetAccepted", &SimpleObserver::onPlayerBetAccepted);
+
     // Define SPot for use in Python
     py::class_<SPot>(m, "SPot")
         .def(py::init<>())
@@ -67,19 +91,21 @@ PYBIND11_MODULE(game_model_py, m) {
         
     // Expose BetType enum
     py::enum_<BetType>(m, "BetType")
-        .value("SMALL_BLIND", SMALL_BLIND)
-        .value("BIG_BLIND", BIG_BLIND)
-        .value("CALL", CALL)
-        .value("CHECK", CHECK)
-        .value("RAISE", RAISE)
-        .value("BET", BET)
-        .value("FOLD", FOLD)
-        .value("ALLIN_CALL", ALLIN_CALL)
-        .value("ALLIN_RAISE", ALLIN_RAISE)
-        .value("WRONG_VALUE", WRONG_VALUE)
-        .value("WRONG_STATE", WRONG_STATE)
+        .value("WRONG_STATE", BetType::WRONG_STATE)
+        .value("WRONG_VALUE", BetType::WRONG_VALUE)
+        .value("FOLD", BetType::FOLD)
+        .value("SMALL_BLIND", BetType::SMALL_BLIND)
+        .value("BIG_BLIND", BetType::BIG_BLIND)
+        .value("SMALL_BLIND_ALLIN", BetType::SMALL_BLIND_ALLIN)
+        .value("BIG_BLIND_ALLIN", BetType::BIG_BLIND_ALLIN)
+        .value("CHECK", BetType::CHECK)
+        .value("CALL", BetType::CALL)
+        .value("BET", BetType::BET)
+        .value("RAISE", BetType::RAISE)
+        .value("ALLIN_CALL", BetType::ALLIN_CALL)
+        .value("ALLIN_BET", BetType::ALLIN_BET)
+        .value("ALLIN_RAISE", BetType::ALLIN_RAISE)
         .export_values();
-
 
     // Expose SimplePokerGame
     py::class_<SimplePokerGame>(m, "SimplePokerGame")
@@ -90,8 +116,8 @@ PYBIND11_MODULE(game_model_py, m) {
              py::arg("big_blind"),
              py::arg("observers") = vector<shared_ptr<IObserver>>())
         .def("getLaunchGameSignal", &SimplePokerGame::getLaunchGameSignal)
-        //.def("getStopGameSignal", &SimplePokerGame::getStopGameSignal)
-        //.def("getAdvanceToNextHandSignal", &SimplePokerGame::getAdvanceToNextHandSignal)
-        .def("isGameActive", &SimplePokerGame::isGameActive);
-
+        .def("getStopGameSignal", &SimplePokerGame::getStopGameSignal)
+        .def("getNextHandSignal", &SimplePokerGame::getNextHandSignal)
+        .def("isGameActive", &SimplePokerGame::isGameActive)
+        .def("gameFinished", &SimplePokerGame::gameFinished);
 }

@@ -14,6 +14,9 @@ public:
     Card(int cardIdx);
     Card(int r, int s);
     
+    int getRank() const;
+    int getSuit() const;
+    
     operator int() const;
     operator string() const;
 
@@ -34,16 +37,16 @@ private:
     int suit;  // 0-3 (s,h,c,d)
 };
 
-
-struct Hand {
-    int& operator[](size_t index) {
-        return cards[index];
-    }
-    int operator[](size_t index) const {
-        return cards[index];
-    }
-    int cards[2];
-};
+typedef array<int, 2> Hand;
+// struct Hand {
+//     int& operator[](size_t index) {
+//         return cards[index];
+//     }
+//     int operator[](size_t index) const {
+//         return cards[index];
+//     }
+//     int cards[2];
+// };
 
 
 #endif  // GAME_MODEL_CARD_H

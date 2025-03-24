@@ -28,9 +28,9 @@ public:
 class GameData {
 public:
     GameData(
-        vector<int> player_initial_stacks,
+        const vector<int>& player_initial_stacks,
         int small_blind, int big_blind,
-        vector<string> player_names = {},
+        const vector<string>& player_names = {},
         shared_ptr<IDealer> dealer = make_shared<SimpleDealer>()
     );
 
@@ -48,7 +48,7 @@ public:
     const string& getCurrentPlayer();
     BetResult collectBet(int amount);
     int getValueToCall();
-    int getMinRaise();
+    int getMinRaiseTo();
 
     Stage getStage();
     Stage advanceToNextStage();
@@ -57,6 +57,8 @@ public:
     Stage advanceToRiver();
     Stage advanceToShowdown();
 
+    const vector<int>& getCommunityCards() const;
+    const vector<Hand>& getHands() const;
     Hand getPlayerHand(const string& player_name);
     int getPlayerStack(const string& player_name);
     int getPlayerCurrentStageBet(const string& player_name);
@@ -66,12 +68,12 @@ public:
     array<int, 3> getFlop();    
     int getTurn();
     int getRiver();
+    const vector<int>& getCommunityCards();
 
     bool handFinished();
 
-    vector<SPot> allocateWinningPots();
+    vector<SPot> finalizeCurrentHand();
     vector<int> getHandRanks();
-    void advanceToNextHand();
 
     bool gameFinished();
 
@@ -81,7 +83,6 @@ private:
     int getNActivePlayers();
     void updatePlayerIndices();
     void movePlayersForNextHand();
-    void cleanEmptyStackPlayers();
 
     int small_blind;
     int big_blind;

@@ -21,22 +21,95 @@ BetValidator::BetValidator(
 BetValidator::~BetValidator() {}
 
 
-bool BetValidator::validateBet(int amount, bool is_allin) {
+BetType BetValidator::collectBet(int amount) {
+    BetType bet_type = WRONG_STATE;
+
+    if (hand_data->handFinished()) {
+        return bet_type;
+    }
+
+    int player_idx = hand_data->getCurrentPlayerIdx();
+    if (player_idx < 0 || hand_data->player_folded[player_idx]) {
+        return bet_type;
+    }
+
+    if (amount > hand_data->player_stacks[player_idx]) {
+        return WRONG_VALUE;
+    }
+
+    if (amount < 0) {
+        bet_type = FOLD;
+        return bet_type;
+    }
+
+    int potential_total_round_bet =\
+        hand_data->getCurrentStageBet(player_idx) + amount;
+    bool is_allin = amount == hand_data->player_stacks[player_idx];
+    bool is_check_or_call = potential_total_round_bet <= to_call;
+    bool is_initial_stage_bet = to_call == 0 && amount > 0;
+
+    bool valid_value = validateBetValue(potential_total_round_bet, is_allin);
+    
+    if (!valid_value) {
+        return WRONG_VALUE;
+    }
+
+    updateExpectedBetValues(potential_total_round_bet);
+
+    if (is_allin) {
+        if (need_small_blind) {
+            bet_type = SMALL_BLIND_ALLIN;
+        } else if (need_big_blind) {
+            bet_type = BIG_BLIND_ALLIN;
+        } else if (is_check_or_call) {
+            bet_type = ALLIN_CALL;
+        } else if (is_initial_stage_bet) {
+            bet_type = ALLIN_BET;
+        } else {
+            bet_type = ALLIN_RAISE;
+        }
+
+    } else {
+
+        if (need_small_blind) {
+            bet_type = SMALL_BLIND;
+        } else if (need_big_blind) {
+            bet_type = BIG_BLIND;
+        } else if (is_check_or_call) {
+            bet_type = (amount == 0) ? CHECK : CALL;
+        } else if (is_initial_stage_bet) {
+            bet_type = BET;
+        } else {
+            bet_type = RAISE;
+        }
+    }
+
     if (need_small_blind) {
-        if (!(amount == hand_data->small_blind || is_allin)) { 
+        need_small_blind = false;
+    } else if (need_big_blind) {
+        need_big_blind = false;
+    }
+
+    return bet_type;
+}
+
+
+bool BetValidator::validateBetValue(int total_round_bet, bool is_allin) {
+    if (need_small_blind) {
+        if (!(total_round_bet == hand_data->small_blind || is_allin)) { 
             return false; 
         }
 
     } else if (need_big_blind) {
-        if (!(amount == hand_data->big_blind || is_allin)) {
+        if (!(total_round_bet == hand_data->big_blind || is_allin)) {
             return false; 
         }   
 
     } else if (!is_allin) {  
-        if (amount < to_call) {
+        if (total_round_bet < to_call) {
             // improper call - too little, has to go all-in
             return false;
-        } else if (amount > to_call && amount < min_raise_to) {
+        } else if (total_round_bet > to_call && total_round_bet < min_raise_to) {
             // improper raise
             return false;
         }
@@ -47,18 +120,8 @@ bool BetValidator::validateBet(int amount, bool is_allin) {
 }
 
 
-bool BetValidator::collectBet(int amount, bool is_allin) {
-    if (!validateBet(amount, is_allin)) {
-        return false;
-    }
-
-    if (need_small_blind) {
-        need_small_blind = false;
-    } else if (need_big_blind) {
-        need_big_blind = false;
-    }
-
-    if (amount > to_call) {
+void BetValidator::updateExpectedBetValues(int new_total_round_bet) {
+    if (new_total_round_bet > to_call) {
         // The minimum raise is calculated as:
         // - Current call amount (value 1)
         // - Plus the previous raise amount (value 2)
@@ -66,16 +129,16 @@ bool BetValidator::collectBet(int amount, bool is_allin) {
         // - The call amount increases to the all-in amount
         // - But the previous raise amount stays unchanged - it cannot go lower
         // This preserves minimum "raise by" requirements for future bets
-        int effective_raise_by = amount - to_call;
+        int effective_raise_by = new_total_round_bet - to_call;
         int min_raise_by = min_raise_to - to_call;
 
         // in this formula "amount" is the value (1)
         // the value (2) is the maximum of the two raise_by values, minimum and effective
-        min_raise_to = amount + max(effective_raise_by, min_raise_by);
-        to_call = amount;
+        // effective_raise_by may be lower than min_raise_by when going all-in
+        min_raise_to = \
+            new_total_round_bet + max(effective_raise_by, min_raise_by);
+        to_call = new_total_round_bet;
     }
-
-    return true;
 }
 
 

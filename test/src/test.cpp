@@ -1,7 +1,9 @@
 #include "game_model/SimplePokerGame.h"
+#include "game_model/SimpleObserver.h"
 #include "game_model/interface/IPlayer.h"
 #include "game_model/interface/IObserver.h"
 #include "game_model/Card.h"
+#include "game_model/Combination.h"
 #include <iostream>
 #include <string>
 #include <memory>
@@ -34,188 +36,169 @@ public:
                  << Card::cardIndexToString(cards[1]) << endl;
         }
     }
-
-    void onBetTurn() override {
+    void onBetTurn(int total_bet, int to_call, int min_raise, int player_stack) override {
         if (verbose) {
             cout << name << "'s turn to bet" << endl;
         }
-        // Always bet 10 chips
-        player_bet_attempt(10);
+        
+        // Generate a random number between 0-99
+        int decision = rand() % 100;
+        
+        if (decision < 20) {
+            // try to fold even if can call
+            player_bet_attempt(-1);
+
+            // // Fold or check (if possible)
+            // if (to_call == total_bet) {
+            //     // Check
+            //     player_bet_attempt(0);
+            // } else {
+            //     // Fold
+            //     player_bet_attempt(-1);
+            // }
+
+        } else if (decision < 60) {
+            // Call
+            int call_amount = to_call - total_bet;
+            player_bet_attempt(call_amount);
+
+        } else if (decision < 80) {
+            // Raise by random valid amount
+            if (player_stack > (min_raise - total_bet)) {
+                int min_raise_by_amount = min_raise;
+                int max_raise_by_amount = player_stack;
+                
+                // Generate random raise between min_raise_amount and max_raise_amount
+                int random_additional = \
+                    rand() % (max_raise_by_amount - min_raise_by_amount + 1);
+                int raise_amount = min_raise_by_amount + random_additional;
+                player_bet_attempt(raise_amount);
+
+            } else {
+                // Can't raise, so allin instead
+                player_bet_attempt(player_stack);
+            }
+
+        } else {
+            // All-in
+            player_bet_attempt(player_stack);
+        }
     }
 
     void onIllegalBetOrder(const string& expected_player) override {
         if (verbose) {
             cout << "Illegal bet order, expected " << expected_player << endl;
         }
+        throw runtime_error(
+            "Illegal bet order. Expected: " + expected_player + 
+            ", got: " + name
+        );
     }
 
-    void onIllegalBetValue(int to_call, int min_raise, int player_stack) override {
+    void onIllegalBetValue(int total_bet, int to_call, int min_raise, int player_stack) override {
+        int to_call_amount = min(to_call - total_bet, player_stack);
+
         if (verbose) {
             cout << "Illegal bet value: to_call=" << to_call 
                   << ", min_raise=" << min_raise 
                   << ", stack=" << player_stack << endl;
+            cout << "to_call_amount " << to_call_amount << endl;
         }
-    }
 
+        player_bet_attempt(to_call_amount); 
+    }
     void onBetAccepted(
         const string& player_name,
         BetType bet_type,
-        int amount,
+        int current_bet, int total_bet,
         int new_stack
     ) override {
         if (verbose) {
             string bet_type_str;
+            string action_info;
+            
             switch (bet_type) {
-                case FOLD: bet_type_str = "FOLD"; break;
-                case CHECK: bet_type_str = "CHECK"; break;
-                case CALL: bet_type_str = "CALL"; break;
-                case BET: bet_type_str = "BET"; break;
-                case RAISE: bet_type_str = "RAISE"; break;
-                case SMALL_BLIND: bet_type_str = "SMALL_BLIND"; break;
-                case BIG_BLIND: bet_type_str = "BIG_BLIND"; break;
-                case ALLIN_CALL: bet_type_str = "ALLIN_CALL"; break;
-                case ALLIN_RAISE: bet_type_str = "ALLIN_RAISE"; break;
-                default: bet_type_str = "UNKNOWN";
+                case FOLD: 
+                    bet_type_str = "FOLD"; 
+                    break;
+                case CHECK: 
+                    bet_type_str = "CHECK"; 
+                    break;
+                case CALL: 
+                    bet_type_str = "CALL";
+                    action_info = " " + to_string(current_bet); 
+                    break;
+                case BET: 
+                    bet_type_str = "BET";
+                    action_info = " " + to_string(total_bet);
+                    break;
+                case RAISE: 
+                    bet_type_str = "RAISE";
+                    action_info = " to " + to_string(total_bet);
+                    break;
+                case SMALL_BLIND: 
+                    bet_type_str = "SMALL_BLIND";
+                    action_info = " " + to_string(current_bet);
+                    break;
+                case BIG_BLIND: 
+                    bet_type_str = "BIG_BLIND";
+                    action_info = " " + to_string(current_bet);
+                    break;
+                case ALLIN_CALL: 
+                    bet_type_str = "ALL-IN CALL";
+                    action_info = " " + to_string(current_bet);
+                    break;
+                case ALLIN_BET: 
+                    bet_type_str = "ALL-IN BET";
+                    action_info = " " + to_string(total_bet);
+                    break;
+                case ALLIN_RAISE: 
+                    bet_type_str = "ALL-IN RAISE";
+                    action_info = " to " + to_string(total_bet);
+                    break;
+                default: 
+                    bet_type_str = "UNKNOWN";
             }
             
-            cout << "Bet accepted: " << player_name << " made " 
-                      << bet_type_str << " of " << amount 
-                      << ", new stack: " << new_stack << endl;
-        }
-    }
-};
-
-class SimpleObserver : public IObserver {
-private:
-    ostream& os;
-
-public:
-    string prefix;
-    SimpleObserver(ostream& os = cout, const string& prefix = "[SimpleObserver]: ") : 
-        os(os), prefix(prefix) {
-    }
-
-    void onGameStart(const vector<string>& player_names, const vector<int>& player_stacks) override {
-        os << prefix << "Game started with players: ";
-        for (size_t i = 0; i < player_names.size(); ++i) {
-            os << player_names[i] << " (" << player_stacks[i] << " chips)";
-            if (i < player_names.size() - 1) os << ", ";
-        }
-        os << endl;
-    }
-
-    void onGameEnd(const vector<string>& player_names, const vector<int>& player_stacks) override {
-        os << prefix << "Game ended with final stacks: ";
-        for (size_t i = 0; i < player_names.size(); ++i) {
-            os << player_names[i] << " (" << player_stacks[i] << " chips)";
-            if (i < player_names.size() - 1) os << ", ";
-        }
-        os << endl;
-    }
-
-    void onHandStart(const vector<string>& player_names, const vector<int>& player_stacks) override {
-        os << prefix << "Hand started with players: ";
-        for (size_t i = 0; i < player_names.size(); ++i) {
-            os << player_names[i] << " (" << player_stacks[i] << " chips)";
-            if (i < player_names.size() - 1) os << ", ";
-        }
-        os << endl;
-    }
-
-    void onHandEnd(const vector<string>& names, const vector<int>& stacks, const vector<SPot>& winning_pots) override {
-        os << prefix << "Hand ended with stacks: ";
-        for (size_t i = 0; i < names.size(); ++i) {
-            os << names[i] << " (" << stacks[i] << " chips)";
-            if (i < names.size() - 1) os << ", ";
-        }
-        os << prefix << endl;
-        
-        os << prefix << "Winning pots:" << endl;
-        for (const auto& pot : winning_pots) {
-            os << prefix << "  Pot of " << pot.amount << " chips won by: ";
-            for (size_t i = 0; i < pot.players.size(); ++i) {
-                os << pot.players[i];
-                if (i < pot.players.size() - 1) os << ", ";
+            cout << "Bet accepted: " << player_name << " " << bet_type_str << action_info;
+            if (bet_type != FOLD) {
+                cout << ", new stack: " << new_stack;
             }
-            os << endl;
+            cout << endl;
         }
     }
 
-    void onPreflopStart() override {
-        os << prefix << "Preflop round started" << endl;
-    }
 
-    void onPreflopEnd() override {
-        os << prefix << "Preflop round ended" << endl;
-    }
-
-    void onFlopStart(int card1, int card2, int card3) override {
-        os << prefix << "Flop: " << Card::cardIndexToString(card1) << ", " 
-           << Card::cardIndexToString(card2) << ", " 
-           << Card::cardIndexToString(card3) << endl;
-    }
-
-    void onFlopEnd() override {
-        os << prefix << "Flop round ended" << endl;
-    }
-
-    void onTurnStart(int card) override {
-        os << prefix << "Turn: " << Card::cardIndexToString(card) << endl;
-    }
-
-    void onTurnEnd() override {
-        os << prefix << "Turn round ended" << endl;
-    }
-
-    void onRiverStart(int card) override {
-        os << prefix << "River: " << Card::cardIndexToString(card) << endl;
-    }
-
-    void onRiverEnd() override {
-        os << prefix << "River round ended" << endl;
-    }
-
-    void onShowdown() override {
-        os << prefix << "Showdown!" << endl;
-    }
-
-    void onPlayerHandDealt(const string& player_name, const Hand& cards) override {
-        os << prefix << "Player " << player_name << " was dealt: " 
-           << Card::cardIndexToString(cards[0]) << " " 
-           << Card::cardIndexToString(cards[1]) << endl;
-    }
-
-    void onPlayerBetTurn(const string& player_name) override {
-        os << prefix << "It's " << player_name << "'s turn to bet" << endl;
-    }
-
-    void onPlayerBetAccepted(const string& player_name, BetType bet_type, int amount, int new_stack) override {
-        string bet_type_str;
-        switch (bet_type) {
-            case FOLD: bet_type_str = "FOLD"; break;
-            case CHECK: bet_type_str = "CHECK"; break;
-            case CALL: bet_type_str = "CALL"; break;
-            case BET: bet_type_str = "BET"; break;
-            case RAISE: bet_type_str = "RAISE"; break;
-            case SMALL_BLIND: bet_type_str = "SMALL_BLIND"; break;
-            case BIG_BLIND: bet_type_str = "BIG_BLIND"; break;
-            case ALLIN_CALL: bet_type_str = "ALLIN_CALL"; break;
-            case ALLIN_RAISE: bet_type_str = "ALLIN_RAISE"; break;
-            case WRONG_STATE: bet_type_str = "WRONG_STATE"; break;
-            case WRONG_VALUE: bet_type_str = "WRONG_VALUE"; break;
-            default: bet_type_str = "UNKNOWN";
+    void onShowdown(
+        const vector<int>& community_cards,
+        const vector<string>& player_names,
+        const vector<Hand>& player_hands
+    ) override {
+        if (verbose) {
+            cout << "onShowdown" << endl;
         }
-        
-        os << prefix << player_name << " made " << bet_type_str << " of " << amount 
-           << ", new stack: " << new_stack << endl;
     }
 };
 
 int main() {
+    // Set a seed for the random number generator for reproducible results
+    // Generate two random seeds
+    unsigned int seed_rand = static_cast<unsigned int>(time(nullptr));
+    unsigned int seed_deck = static_cast<unsigned int>(time(nullptr) * 2 + 123);
+
+    seed_rand = 1742775151;
+    seed_deck = 3485550425;
+
+    cout << "Using seed_rand " << seed_rand << endl;
+    cout << "Using seed_deck " << seed_deck << endl;
+
+    // Set the random seed for this run
+    srand(seed_rand);
+
     // Create players with initial stacks of 1000 chips each
-    auto player1 = make_shared<SimplePlayer>("Player1");
-    auto player2 = make_shared<SimplePlayer>("Player2");
-    auto player3 = make_shared<SimplePlayer>("Player3");
+    auto player1 = make_shared<SimplePlayer>("Player1", false);
+    auto player2 = make_shared<SimplePlayer>("Player2", false);
+    auto player3 = make_shared<SimplePlayer>("Player3", false);
     vector<shared_ptr<IPlayer>> players = {player1, player2, player3};
     
     // Create an observer
@@ -226,7 +209,7 @@ int main() {
     vector<int> stacks = {1000, 1000, 1000};
     
     // Create seeded dealer
-    shared_ptr<SimpleDealer> dealer = make_shared<SimpleDealer>(0);
+    shared_ptr<SimpleDealer> dealer = make_shared<SimpleDealer>(seed_deck);
 
     // Create the game with small blind 5, big blind 10
     SimplePokerGame game(stacks, players, 5, 10, observers, dealer);
@@ -234,60 +217,29 @@ int main() {
     // Get signals for controlling the game
     auto launch_signal = game.getLaunchGameSignal();
     auto stop_signal = game.getStopGameSignal();
-    auto advance_signal = game.getAdvanceToNextHandSignal();
+    auto next_hand_signal = game.getNextHandSignal();
     
     // Launch the game
     cout << "Starting the game..." << endl;
     (*launch_signal)();
     
     // Play a few hands
-    this_thread::sleep_for(chrono::seconds(2));
-    cout << "\nAdvancing to next hand..." << endl;
-    (*advance_signal)();
-    
-    this_thread::sleep_for(chrono::seconds(2));
-    cout << "\nAdvancing to next hand..." << endl;
-    (*advance_signal)();
-    
+    for (int i = 0; i < 300; i++) {
+        cout << "\nAdvancing to hand " << i + 1 << endl;
+        (*next_hand_signal)();
+
+        if (game.gameFinished()) {
+            cout << "Game finished" << endl;
+            break;
+        }
+        this_thread::sleep_for(chrono::milliseconds(100));
+    }
+
     // Stop the game
-    this_thread::sleep_for(chrono::seconds(2));
+    this_thread::sleep_for(chrono::seconds(1));
     cout << "\nStopping the game..." << endl;
     (*stop_signal)();
     
     return 0;
 }
 
-
-
-/*
-
-#include <iostream>
-#include "ompeval/Constants.h"  // For HAND_CATEGORY_SHIFT and hand category constants
-
-void printHandType(uint16_t handRank) {
-    // Extract the hand category
-    unsigned category = handRank >> HAND_CATEGORY_SHIFT;
-    
-    // Convert category number to string representation
-    std::string categoryName;
-    switch(category) {
-        case 1: categoryName = "High Card"; break;
-        case 2: categoryName = "Pair"; break;
-        case 3: categoryName = "Two Pair"; break;
-        case 4: categoryName = "Three of a Kind"; break;
-        case 5: categoryName = "Straight"; break;
-        case 6: categoryName = "Flush"; break;
-        case 7: categoryName = "Full House"; break;
-        case 8: categoryName = "Four of a Kind"; break;
-        case 9: categoryName = "Straight Flush"; break;
-        default: categoryName = "Unknown"; break;
-    }
-    
-    std::cout << "Hand category: " << categoryName << " (" << category << ")" << std::endl;
-    std::cout << "Rank within category: " << (handRank & ((1 << HAND_CATEGORY_SHIFT) - 1)) << std::endl;
-}
-
-// Usage example:
-// printHandType(rank0);
-
-*/

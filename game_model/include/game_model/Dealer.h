@@ -22,16 +22,18 @@ public:
     virtual array<int, 3> dealFlop() = 0;
     virtual int dealTurn() = 0;
     virtual int dealRiver() = 0;
+    virtual void reset() = 0;
 };
 
 class SimpleDealer : public IDealer {
 public:
-    SimpleDealer(int seed = -1);
+    SimpleDealer(unsigned seed = 0);
     ~SimpleDealer() override;
     Hand dealHand(const string& player_name) override;
     array<int, 3> dealFlop() override;
     int dealTurn() override;
     int dealRiver() override;
+    void reset() override;
 private:
     Deck deck;
 };

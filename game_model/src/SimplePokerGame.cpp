@@ -18,8 +18,8 @@ SimplePokerGame::SimplePokerGame(
     stop_game_signal(
         make_shared<StopGameSignal>()
     ),
-    advance_to_next_hand_signal(
-        make_shared<AdvanceToNextHandSignal>()
+    start_next_hand_signal(
+        make_shared<StartNextHandSignal>()
     ),
     waiting_for_decision_(false),
     decision_cv_(),
@@ -40,8 +40,8 @@ SimplePokerGame::SimplePokerGame(
         player_names, dealer
     );
 
-    registerGameControlHandlers();
     registerObserverEventHandlers();
+    registerGameControlHandlers();
     registerPlayerEventHandlers();
     registerPlayerActionGameHandlers();
 
@@ -55,8 +55,12 @@ shared_ptr<StopGameSignal> SimplePokerGame::getStopGameSignal() {
     return stop_game_signal;
 }
 
-shared_ptr<AdvanceToNextHandSignal> SimplePokerGame::getAdvanceToNextHandSignal() {
-    return advance_to_next_hand_signal;
+shared_ptr<StartNextHandSignal> SimplePokerGame::getNextHandSignal() {
+    return start_next_hand_signal;
+}
+
+bool SimplePokerGame::gameFinished() {
+    return game_data->gameFinished();
 }
 
 void SimplePokerGame::registerGameControlHandlers() {
@@ -66,8 +70,8 @@ void SimplePokerGame::registerGameControlHandlers() {
     stop_game_signal->connect(
         bind(&SimplePokerGame::onGameStopped, this)
     );
-    advance_to_next_hand_signal->connect(
-        bind(&SimplePokerGame::onAdvanceToNextHand, this)
+    start_next_hand_signal->connect(
+        bind(&SimplePokerGame::onStartNextHand, this)
     );
 }
 
@@ -76,10 +80,19 @@ void SimplePokerGame::onGameLaunched() {
         game_data->getActivePlayerNames(),
         game_data->getActivePlayerStacks()
     );
-
-    startHand();
 }
 
+
+void SimplePokerGame::onStartNextHand() {
+    if (game_data->gameFinished()) {
+        cout << "Game is finished" << endl;
+        return;
+    }
+
+    game_data->initHandData();
+    
+    startHand();
+}
 
 void SimplePokerGame::onGameStopped() {
     game_stopped = true;
@@ -96,51 +109,6 @@ void SimplePokerGame::startHand() {
     );    
     doPreFlop();
 }
-
-void SimplePokerGame::waitForPlayerDecision(const string& player_name) {
-    waiting_for_decision_ = true;
-    game_events.player_events[player_name].on_bet_turn(player_name);
-    {
-        unique_lock<std::mutex> lock(decision_mutex_);
-        decision_cv_.wait(lock, [this] { return !waiting_for_decision_; });
-    }
-}
-
-
-void SimplePokerGame::handlePlayerDecision(const string& player_name, int bet_amount) {
-    std::lock_guard<std::mutex> lock(decision_mutex_);
-
-    const string& expected_player = game_data->getCurrentPlayer();
-    if (player_name != expected_player) {
-        game_events.player_events.at(player_name).on_illegal_bet_order(player_name, expected_player);
-        return;
-    }
-
-    BetResult bet_result = game_data->collectBet(bet_amount);
-
-    if (bet_result.bet_type == WRONG_VALUE) {
-        game_events.player_events.at(player_name).on_illegal_bet_value(
-            game_data->getValueToCall(),
-            game_data->getMinRaise(),
-            game_data->getPlayerStack(player_name)
-        );
-        return;
-    }
-
-    if (bet_result.bet_type == WRONG_STATE) {
-        throw runtime_error("Game is in wrong state");
-    }
-
-    game_events.player_events.at(player_name).on_bet_accepted(
-        player_name,
-        bet_result.bet_type, bet_result.bet_amount,
-        bet_result.new_stack
-    );
-
-    waiting_for_decision_ = false;
-    decision_cv_.notify_all();
-}
-
 
 void SimplePokerGame::doPreFlop() {
     game_events.on_preflop_start();
@@ -165,7 +133,7 @@ void SimplePokerGame::doSmallBlind() {
     BetResult result = game_data->postSmallBlind();
     game_events.player_events[small_blind_player].on_bet_accepted(
         small_blind_player,
-        result.bet_type, result.bet_amount, result.new_stack
+        result.bet_type, result.current_bet, result.total_stage_bet, result.new_stack
     );
 }
 
@@ -175,17 +143,17 @@ void SimplePokerGame::doBigBlind() {
     BetResult result = game_data->postBigBlind();
     game_events.player_events[big_blind_player].on_bet_accepted(
         big_blind_player, 
-        result.bet_type, result.bet_amount, result.new_stack
+        result.bet_type, result.current_bet, result.total_stage_bet, result.new_stack
     );
 }
 
 void SimplePokerGame::doDealHands() {
     game_data->dealPlayerHands();
 
-    for (size_t i = 0; i < players.size(); i++) {
-        game_events.player_events[players[i]->getName()].on_hand_dealt(
-            players[i]->getName(),
-            game_data->getPlayerHand(players[i]->getName())
+    
+    for (const string& player_name : game_data->getActivePlayerNames()) {
+        game_events.player_events[player_name].on_hand_dealt(
+            player_name, game_data->getPlayerHand(player_name)
         );
     }
 }
@@ -234,7 +202,11 @@ void SimplePokerGame::doRiver() {
 }
 
 void SimplePokerGame::doShowdown() {
-    game_events.on_showdown();
+    game_events.on_showdown(
+        game_data->getCommunityCards(),
+        game_data->getActivePlayerNames(),
+        game_data->getHands()
+    );
 
     processHandFinish();
 }
@@ -247,6 +219,59 @@ void SimplePokerGame::collectStageBets() {
     }
 }
 
+void SimplePokerGame::waitForPlayerDecision(const string& player_name) {
+    waiting_for_decision_ = true;
+    int current_stage_bet = game_data->getPlayerCurrentStageBet(player_name);
+    game_events.player_events[player_name].on_bet_turn(
+        player_name, 
+        current_stage_bet,
+        game_data->getValueToCall() - current_stage_bet,
+        game_data->getMinRaiseTo() - current_stage_bet,
+        game_data->getPlayerStack(player_name)
+    );
+
+    {
+        unique_lock<std::recursive_mutex> lock(decision_mutex_);
+        decision_cv_.wait(lock, [this] { return !waiting_for_decision_; });
+    }
+}
+
+void SimplePokerGame::handlePlayerDecision(const string& player_name, int bet_amount) {
+    std::lock_guard<std::recursive_mutex> lock(decision_mutex_);
+
+    const string& expected_player = game_data->getCurrentPlayer();
+    if (player_name != expected_player) {
+        game_events.player_events.at(player_name).on_illegal_bet_order(player_name, expected_player);
+        return;
+    }
+
+    BetResult bet_result = game_data->collectBet(bet_amount);
+
+    if (bet_result.bet_type == WRONG_VALUE) {
+        game_events.player_events.at(player_name).on_illegal_bet_value(
+            game_data->getPlayerCurrentStageBet(player_name),
+            game_data->getValueToCall(),
+            game_data->getMinRaiseTo(),
+            game_data->getPlayerStack(player_name)
+        );
+        return;
+    }
+
+    if (bet_result.bet_type == WRONG_STATE) {
+        throw runtime_error("Game is in wrong state");
+    }
+
+    game_events.player_events.at(player_name).on_bet_accepted(
+        player_name,
+        bet_result.bet_type, bet_result.current_bet, bet_result.total_stage_bet,
+        bet_result.new_stack
+    );
+
+    waiting_for_decision_ = false;
+    decision_cv_.notify_all();
+}
+
+
 bool SimplePokerGame::tryProcessHandFinish() {
     if (game_data->handFinished()) {
         processHandFinish();
@@ -256,7 +281,7 @@ bool SimplePokerGame::tryProcessHandFinish() {
 }
 
 void SimplePokerGame::processHandFinish() {
-    vector<SPot> winning_pots = game_data->allocateWinningPots();
+    vector<SPot> winning_pots = game_data->finalizeCurrentHand();
 
     game_events.on_hand_end(
         game_data->getActivePlayerNames(),
@@ -265,14 +290,6 @@ void SimplePokerGame::processHandFinish() {
     );
 }
 
-
-void SimplePokerGame::onAdvanceToNextHand() {
-    if (game_data->gameFinished()) {
-        return;
-    }
-    game_data->advanceToNextHand();
-    onAdvanceToNextHand();
-}
 
 void SimplePokerGame::registerObserverEventHandlers() {
     for (auto observer : observers) {
@@ -328,7 +345,10 @@ void SimplePokerGame::registerObserverEventHandlers() {
             bind(&IObserver::onRiverEnd, observer)
         );
         game_events.on_showdown.connect(
-            bind(&IObserver::onShowdown, observer)
+            bind(
+                &IObserver::onShowdown, observer,
+                placeholders::_1, placeholders::_2, placeholders::_3
+            )
         );
 
         for (auto player : players) {
@@ -340,12 +360,18 @@ void SimplePokerGame::registerObserverEventHandlers() {
                 )
             );
             game_events.player_events[player_name].on_bet_turn.connect(
-                bind(&IObserver::onPlayerBetTurn, observer, placeholders::_1)
+                bind(
+                    &IObserver::onPlayerBetTurn, observer,
+                    placeholders::_1,
+                    placeholders::_2, placeholders::_3,
+                    placeholders::_4, placeholders::_5
+                )
             );
             game_events.player_events[player_name].on_bet_accepted.connect(
                 bind(
                     &IObserver::onPlayerBetAccepted, observer,
-                    placeholders::_1, placeholders::_2, placeholders::_3, placeholders::_4
+                    placeholders::_1, placeholders::_2, placeholders::_3,
+                    placeholders::_4, placeholders::_5
                 )
             );
         }        
@@ -364,20 +390,24 @@ void SimplePokerGame::registerPlayerEventHandlers() {
         player_events.on_hand_dealt.connect(
             bind(&IPlayer::onHandDealt, player, placeholders::_2)
         );
-
+        
+        // Player gets events only for their own turn
         player_events.on_bet_turn.connect(
-            bind(&IPlayer::onBetTurn, player)
+            bind(&IPlayer::onBetTurn, player,
+                placeholders::_2, placeholders::_3,
+                placeholders::_4, placeholders::_5
+            )
         );
 
         player_events.on_illegal_bet_value.connect(
             bind(&IPlayer::onIllegalBetValue, player, 
-                placeholders::_1, placeholders::_2, placeholders::_3)
+                placeholders::_1, placeholders::_2, placeholders::_3, placeholders::_4)
         );
 
         player_events.on_illegal_bet_order.connect(
             bind(&IPlayer::onIllegalBetOrder, player, placeholders::_2)
         );
-        
+
         // register bet accepted event for each player for each other player and self
         for (size_t j = 0; j < players.size(); j++) {
             const string& other_player_name = players[j]->getName();
@@ -386,7 +416,7 @@ void SimplePokerGame::registerPlayerEventHandlers() {
                 bind(
                     &IPlayer::onBetAccepted, player,
                     placeholders::_1, placeholders::_2,
-                    placeholders::_3, placeholders::_4
+                    placeholders::_3, placeholders::_4, placeholders::_5
                 )
             );
         }

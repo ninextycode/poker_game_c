@@ -4,3 +4,4 @@ build/
 activate
 venv/
 Makefile
+secrets/

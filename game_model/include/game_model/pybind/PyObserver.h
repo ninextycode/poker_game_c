@@ -1,7 +1,6 @@
 #ifndef GAME_MODEL_PYBIND_PYOBSERVER_H
 #define GAME_MODEL_PYBIND_PYOBSERVER_H
 
-#include <pybind11/pybind11.h>
 #include "game_model/interface/IObserver.h"
 
 using namespace std;
@@ -37,22 +36,29 @@ public:
     void onRiverStart(int card) override;
     void onRiverEnd() override;
 
-    void onShowdown() override;
+    void onShowdown(
+        const vector<int>& community_cards,
+        const vector<string>& player_names,
+        const vector<Hand>& player_hands
+    ) override;
+    
     void onPlayerHandDealt(
         const string& player_name,
         const Hand& cards
     ) override;
+    
     void onPlayerBetTurn(
-        const string& player_name
+        const string& player_name,
+        int total_bet, int to_call,
+        int min_raise, int player_stack
     ) override;
+    
     void onPlayerBetAccepted(
         const string& player_name,
         BetType bet_type,
-        int amount,
+        int current_bet, int total_stage_bet,
         int new_stack
     ) override;
 };
-
-
 
 #endif  // GAME_MODEL_PYBIND_PYOBSERVER_H

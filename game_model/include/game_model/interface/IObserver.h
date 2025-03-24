@@ -27,12 +27,24 @@ public:
     virtual void onTurnEnd() = 0;
     virtual void onRiverStart(int card) = 0;
     virtual void onRiverEnd() = 0;
-    virtual void onShowdown() = 0;
+    virtual void onShowdown(
+        const vector<int>& community_cards,
+        const vector<string>& player_names,
+        const vector<Hand>& player_hands
+    ) = 0;
 
     // Player action events
     virtual void onPlayerHandDealt(const string& player_name, const Hand& cards) = 0;
-    virtual void onPlayerBetTurn(const string& player_name) = 0;
-    virtual void onPlayerBetAccepted(const string& player_name, BetType bet_type, int amount, int new_stack) = 0;
+    virtual void onPlayerBetTurn(
+        const string& player_name,
+        int total_bet, int to_call,
+        int min_raise, int player_stack
+    ) = 0;
+    virtual void onPlayerBetAccepted(
+        const string& player_name, BetType bet_type, 
+        int current_bet, int total_stage_bet,
+        int new_stack
+    ) = 0;
 };
 
 #endif  // INTERFACE_IOBSERVER_H    
