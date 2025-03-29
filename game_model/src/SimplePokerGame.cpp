@@ -119,7 +119,10 @@ void SimplePokerGame::doPreFlop() {
     doDealHands();
 
     collectStageBets();
-    game_events.on_preflop_end();
+
+    game_events.on_preflop_end(
+        game_data->getTotalPots()
+    );
 
     if (!tryProcessHandFinish()) {
         game_data->advanceToFlop();
@@ -167,7 +170,9 @@ void SimplePokerGame::doFlop() {
 
     collectStageBets();
 
-    game_events.on_flop_end();
+    game_events.on_flop_end(
+        game_data->getTotalPots()
+    );
 
     if (!tryProcessHandFinish()) {
         game_data->advanceToTurn();
@@ -180,7 +185,9 @@ void SimplePokerGame::doTurn() {
 
     collectStageBets();
 
-    game_events.on_turn_end();
+    game_events.on_turn_end(
+        game_data->getTotalPots()
+    );
 
     if (!tryProcessHandFinish()) {
         game_data->advanceToRiver();
@@ -193,7 +200,9 @@ void SimplePokerGame::doRiver() {
 
     collectStageBets();
 
-    game_events.on_river_end();
+    game_events.on_river_end(
+        game_data->getTotalPots()
+    );
 
     if (!tryProcessHandFinish()) {
         game_data->advanceToShowdown();
@@ -248,10 +257,12 @@ void SimplePokerGame::handlePlayerDecision(const string& player_name, int bet_am
     BetResult bet_result = game_data->collectBet(bet_amount);
 
     if (bet_result.bet_type == WRONG_VALUE) {
+        int current_stage_bet = game_data->getPlayerCurrentStageBet(player_name);
         game_events.player_events.at(player_name).on_illegal_bet_value(
-            game_data->getPlayerCurrentStageBet(player_name),
-            game_data->getValueToCall(),
-            game_data->getMinRaiseTo(),
+            bet_amount,
+            current_stage_bet,
+            game_data->getValueToCall() - current_stage_bet,
+            game_data->getMinRaiseTo() - current_stage_bet,
             game_data->getPlayerStack(player_name)
         );
         return;
@@ -321,7 +332,7 @@ void SimplePokerGame::registerObserverEventHandlers() {
             bind(&IObserver::onPreflopStart, observer)
         );
         game_events.on_preflop_end.connect(
-            bind(&IObserver::onPreflopEnd, observer)
+            bind(&IObserver::onPreflopEnd, observer, placeholders::_1)
         );
         game_events.on_flop_start.connect(
             bind(
@@ -330,19 +341,19 @@ void SimplePokerGame::registerObserverEventHandlers() {
             )
         );
         game_events.on_flop_end.connect(
-            bind(&IObserver::onFlopEnd, observer)
+            bind(&IObserver::onFlopEnd, observer, placeholders::_1)
         );
         game_events.on_turn_start.connect(
             bind(&IObserver::onTurnStart, observer, placeholders::_1)
         );
         game_events.on_turn_end.connect(
-            bind(&IObserver::onTurnEnd, observer)
+            bind(&IObserver::onTurnEnd, observer, placeholders::_1)
         );
         game_events.on_river_start.connect(
             bind(&IObserver::onRiverStart, observer, placeholders::_1)
         );
         game_events.on_river_end.connect(
-            bind(&IObserver::onRiverEnd, observer)
+            bind(&IObserver::onRiverEnd, observer, placeholders::_1)
         );
         game_events.on_showdown.connect(
             bind(
@@ -378,6 +389,7 @@ void SimplePokerGame::registerObserverEventHandlers() {
     }
 }
 
+
 void SimplePokerGame::registerPlayerEventHandlers() {
     // Register handlers of game events by each player
     for (size_t i = 0; i < players.size(); i++) {
@@ -387,6 +399,48 @@ void SimplePokerGame::registerPlayerEventHandlers() {
         // Connect game events to player handlers
         PlayerEvents& player_events = game_events.player_events[player_name];
         
+        // Connect game state events
+        game_events.on_game_start.connect(
+            bind(&IPlayer::onGameStart, player, placeholders::_1, placeholders::_2)
+        );
+        game_events.on_game_end.connect(
+            bind(&IPlayer::onGameEnd, player, placeholders::_1, placeholders::_2)
+        );
+        game_events.on_hand_start.connect(
+            bind(&IPlayer::onHandStart, player, placeholders::_1, placeholders::_2)
+        );
+        game_events.on_hand_end.connect(
+            bind(&IPlayer::onHandEnd, player, placeholders::_1, placeholders::_2, placeholders::_3)
+        );
+        game_events.on_preflop_start.connect(
+            bind(&IPlayer::onPreflopStart, player)
+        );
+        game_events.on_preflop_end.connect(
+            bind(&IPlayer::onPreflopEnd, player, placeholders::_1)
+        );
+        game_events.on_flop_start.connect(
+            bind(&IPlayer::onFlopStart, player, placeholders::_1, placeholders::_2, placeholders::_3)
+        );
+        game_events.on_flop_end.connect(
+            bind(&IPlayer::onFlopEnd, player, placeholders::_1)
+        );
+        game_events.on_turn_start.connect(
+            bind(&IPlayer::onTurnStart, player, placeholders::_1)
+        );
+        game_events.on_turn_end.connect(
+            bind(&IPlayer::onTurnEnd, player, placeholders::_1)
+        );
+        game_events.on_river_start.connect(
+            bind(&IPlayer::onRiverStart, player, placeholders::_1)
+        );
+        game_events.on_river_end.connect(
+            bind(&IPlayer::onRiverEnd, player, placeholders::_1)
+        );
+        game_events.on_showdown.connect(
+            bind(&IPlayer::onShowdown, player, placeholders::_1, placeholders::_2, placeholders::_3)
+        );
+        
+        // Connect player-specific events
         player_events.on_hand_dealt.connect(
             bind(&IPlayer::onHandDealt, player, placeholders::_2)
         );
@@ -401,7 +455,9 @@ void SimplePokerGame::registerPlayerEventHandlers() {
 
         player_events.on_illegal_bet_value.connect(
             bind(&IPlayer::onIllegalBetValue, player, 
-                placeholders::_1, placeholders::_2, placeholders::_3, placeholders::_4)
+                placeholders::_1, placeholders::_2,
+                placeholders::_3, placeholders::_4, placeholders::_5
+            )
         );
 
         player_events.on_illegal_bet_order.connect(
@@ -422,6 +478,7 @@ void SimplePokerGame::registerPlayerEventHandlers() {
         }
     }
 }
+
 
 void SimplePokerGame::registerPlayerActionGameHandlers() {
     // Register handlers of player actions by the game

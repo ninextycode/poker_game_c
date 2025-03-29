@@ -14,57 +14,44 @@
 
 using namespace std;
 
+
 class SimplePlayer : public IPlayer {
 private:
     string name;
-    bool verbose;
 public:
     SimplePlayer(
-        const string& name,
-        bool verbose = false
-    ) : name(name), verbose(verbose) {
+        const string& name
+    ) : name(name) {
 
     }
 
     const string& getName() override {
         return name;
     }
+    
     void onHandDealt(const Hand& cards) override {
-        if (verbose) {
-            cout << name << " received cards: " 
-                 << Card::cardIndexToString(cards[0]) << ", " 
-                 << Card::cardIndexToString(cards[1]) << endl;
-        }
+        // Empty implementation
     }
-    void onBetTurn(int total_bet, int to_call, int min_raise, int player_stack) override {
-        if (verbose) {
-            cout << name << "'s turn to bet" << endl;
-        }
-        
+    
+    void onBetTurn(int total_stage_bet, int to_call, int min_raise, int player_stack) override {
         // Generate a random number between 0-99
         int decision = rand() % 100;
         
-        if (decision < 20) {
+        if (decision < 5) {
             // try to fold even if can call
             player_bet_attempt(-1);
-
-            // // Fold or check (if possible)
-            // if (to_call == total_bet) {
-            //     // Check
-            //     player_bet_attempt(0);
-            // } else {
-            //     // Fold
-            //     player_bet_attempt(-1);
-            // }
-
+        } else if (decision < 20) {
+            // check-fold
+            player_bet_attempt(to_call > 0 ? -1 : 0);
+    
         } else if (decision < 60) {
             // Call
-            int call_amount = to_call - total_bet;
+            int call_amount = min(to_call, player_stack);
             player_bet_attempt(call_amount);
 
         } else if (decision < 80) {
             // Raise by random valid amount
-            if (player_stack > (min_raise - total_bet)) {
+            if (player_stack > min_raise) {
                 int min_raise_by_amount = min_raise;
                 int max_raise_by_amount = player_stack;
                 
@@ -85,98 +72,80 @@ public:
         }
     }
 
-    void onIllegalBetOrder(const string& expected_player) override {
-        if (verbose) {
-            cout << "Illegal bet order, expected " << expected_player << endl;
-        }
-        throw runtime_error(
-            "Illegal bet order. Expected: " + expected_player + 
-            ", got: " + name
-        );
-    }
+    void onIllegalBetValue(int attempted_bet, int total_stage_bet, int to_call, int min_raise, int player_stack) override {
+        int to_call_amount = min(to_call, player_stack);
 
-    void onIllegalBetValue(int total_bet, int to_call, int min_raise, int player_stack) override {
-        int to_call_amount = min(to_call - total_bet, player_stack);
-
-        if (verbose) {
-            cout << "Illegal bet value: to_call=" << to_call 
-                  << ", min_raise=" << min_raise 
-                  << ", stack=" << player_stack << endl;
-            cout << "to_call_amount " << to_call_amount << endl;
-        }
-
+        cout << "Illegal bet value " << attempted_bet << ": to_call=" << to_call 
+                << ", min_raise=" << min_raise 
+                << ", stack=" << player_stack << endl;
+        cout << "to_call_amount " << to_call_amount << endl;
+        
         player_bet_attempt(to_call_amount); 
     }
+    
     void onBetAccepted(
         const string& player_name,
         BetType bet_type,
-        int current_bet, int total_bet,
+        int current_bet, int total_stage_bet,
         int new_stack
     ) override {
-        if (verbose) {
-            string bet_type_str;
-            string action_info;
-            
-            switch (bet_type) {
-                case FOLD: 
-                    bet_type_str = "FOLD"; 
-                    break;
-                case CHECK: 
-                    bet_type_str = "CHECK"; 
-                    break;
-                case CALL: 
-                    bet_type_str = "CALL";
-                    action_info = " " + to_string(current_bet); 
-                    break;
-                case BET: 
-                    bet_type_str = "BET";
-                    action_info = " " + to_string(total_bet);
-                    break;
-                case RAISE: 
-                    bet_type_str = "RAISE";
-                    action_info = " to " + to_string(total_bet);
-                    break;
-                case SMALL_BLIND: 
-                    bet_type_str = "SMALL_BLIND";
-                    action_info = " " + to_string(current_bet);
-                    break;
-                case BIG_BLIND: 
-                    bet_type_str = "BIG_BLIND";
-                    action_info = " " + to_string(current_bet);
-                    break;
-                case ALLIN_CALL: 
-                    bet_type_str = "ALL-IN CALL";
-                    action_info = " " + to_string(current_bet);
-                    break;
-                case ALLIN_BET: 
-                    bet_type_str = "ALL-IN BET";
-                    action_info = " " + to_string(total_bet);
-                    break;
-                case ALLIN_RAISE: 
-                    bet_type_str = "ALL-IN RAISE";
-                    action_info = " to " + to_string(total_bet);
-                    break;
-                default: 
-                    bet_type_str = "UNKNOWN";
-            }
-            
-            cout << "Bet accepted: " << player_name << " " << bet_type_str << action_info;
-            if (bet_type != FOLD) {
-                cout << ", new stack: " << new_stack;
-            }
-            cout << endl;
-        }
+        // Empty implementation
     }
-
 
     void onShowdown(
         const vector<int>& community_cards,
         const vector<string>& player_names,
         const vector<Hand>& player_hands
     ) override {
-        if (verbose) {
-            cout << "onShowdown" << endl;
-        }
+        // Empty implementation
+    }
+    
+    void onGameStart(const vector<string>& player_names, const vector<int>& player_stacks) override {
+        // Empty implementation
+    }
+    
+    void onGameEnd(const vector<string>& player_names, const vector<int>& player_stacks) override {
+        // Empty implementation
+    }
+    
+    void onPreflopStart() override {
+        // Empty implementation
+    }
+    
+    void onPreflopEnd(const vector<SPot>& pots) override {
+        // Empty implementation
+    }
+    
+    void onFlopStart(int card1, int card2, int card3) override {
+        // Empty implementation
+    }
+    
+    void onFlopEnd(const vector<SPot>& pots) override {
+        // Empty implementation
+    }
+    
+    void onTurnStart(int card) override {
+        // Empty implementation
+    }
+    
+    void onTurnEnd(const vector<SPot>& pots) override {
+        // Empty implementation
+    }
+    
+    void onRiverStart(int card) override {
+        // Empty implementation
+    }
+    
+    void onRiverEnd(const vector<SPot>& pots) override {
+        // Empty implementation
+    }
+    
+    void onHandStart(const vector<string>& player_names, const vector<int>& player_stacks) override {
+        // Empty implementation
+    }
+    
+    void onHandEnd(const vector<string>& names, const vector<int>& stacks, const vector<SPot>& winning_pots) override {
+        // Empty implementation
     }
 };
 
@@ -186,8 +155,8 @@ int main() {
     unsigned int seed_rand = static_cast<unsigned int>(time(nullptr));
     unsigned int seed_deck = static_cast<unsigned int>(time(nullptr) * 2 + 123);
 
-    seed_rand = 1742775151;
-    seed_deck = 3485550425;
+    // seed_rand = 1742775151;
+    // seed_deck = 3485550425;
 
     cout << "Using seed_rand " << seed_rand << endl;
     cout << "Using seed_deck " << seed_deck << endl;
@@ -196,9 +165,9 @@ int main() {
     srand(seed_rand);
 
     // Create players with initial stacks of 1000 chips each
-    auto player1 = make_shared<SimplePlayer>("Player1", false);
-    auto player2 = make_shared<SimplePlayer>("Player2", false);
-    auto player3 = make_shared<SimplePlayer>("Player3", false);
+    auto player1 = make_shared<SimplePlayer>("Player1");
+    auto player2 = make_shared<SimplePlayer>("Player2");
+    auto player3 = make_shared<SimplePlayer>("Player3");
     vector<shared_ptr<IPlayer>> players = {player1, player2, player3};
     
     // Create an observer

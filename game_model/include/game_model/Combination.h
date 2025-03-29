@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 #include "game_model/Card.h"
+#include "game_model/hand_data/Hand.h"
 
 using namespace std;
 

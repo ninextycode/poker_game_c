@@ -67,11 +67,12 @@ void PyObserver::onPreflopStart() {
     );
 }
 
-void PyObserver::onPreflopEnd() {
+void PyObserver::onPreflopEnd(const vector<SPot>& pots) {
     PYBIND11_OVERRIDE_PURE(
         void,
         IObserver,
-        onPreflopEnd
+        onPreflopEnd,
+        pots
     );
 }
 
@@ -86,11 +87,12 @@ void PyObserver::onFlopStart(int card1, int card2, int card3) {
     );
 }
 
-void PyObserver::onFlopEnd() {
+void PyObserver::onFlopEnd(const vector<SPot>& pots) {
     PYBIND11_OVERRIDE_PURE(
         void,
         IObserver,
-        onFlopEnd
+        onFlopEnd,
+        pots
     );
 }
 
@@ -103,11 +105,12 @@ void PyObserver::onTurnStart(int card) {
     );
 }
 
-void PyObserver::onTurnEnd() {
+void PyObserver::onTurnEnd(const vector<SPot>& pots) {
     PYBIND11_OVERRIDE_PURE(
         void,
         IObserver,
-        onTurnEnd
+        onTurnEnd,
+        pots
     );
 }
 
@@ -120,11 +123,12 @@ void PyObserver::onRiverStart(int card) {
     );
 }
 
-void PyObserver::onRiverEnd() {
+void PyObserver::onRiverEnd(const vector<SPot>& pots) {
     PYBIND11_OVERRIDE_PURE(
         void,
         IObserver,
-        onRiverEnd
+        onRiverEnd,
+        pots
     );
 }
 
@@ -158,7 +162,7 @@ void PyObserver::onPlayerHandDealt(
 
 void PyObserver::onPlayerBetTurn(
     const string& player_name,
-    int total_bet, int to_call,
+    int total_stage_bet, int to_call,
     int min_raise, int player_stack
 ) {
     PYBIND11_OVERRIDE_PURE(
@@ -166,7 +170,7 @@ void PyObserver::onPlayerBetTurn(
         IObserver,
         onPlayerBetTurn,
         player_name,
-        total_bet,
+        total_stage_bet,
         to_call,
         min_raise,
         player_stack

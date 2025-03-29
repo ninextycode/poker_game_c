@@ -28,13 +28,13 @@ public:
         const vector<SPot>& winning_pots
     ) override;
     void onPreflopStart() override;
-    void onPreflopEnd() override;
+    void onPreflopEnd(const vector<SPot>& pots) override;
     void onFlopStart(int card1, int card2, int card3) override;
-    void onFlopEnd() override;
+    void onFlopEnd(const vector<SPot>& pots) override;
     void onTurnStart(int card) override;
-    void onTurnEnd() override;
+    void onTurnEnd(const vector<SPot>& pots) override;
     void onRiverStart(int card) override;
-    void onRiverEnd() override;
+    void onRiverEnd(const vector<SPot>& pots) override;
 
     void onShowdown(
         const vector<int>& community_cards,
@@ -49,7 +49,7 @@ public:
     
     void onPlayerBetTurn(
         const string& player_name,
-        int total_bet, int to_call,
+        int total_stage_bet, int to_call,
         int min_raise, int player_stack
     ) override;
     

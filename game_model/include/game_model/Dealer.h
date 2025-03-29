@@ -7,7 +7,7 @@
  */
 
 #include "game_model/Deck.h"
-#include "game_model/Card.h"
+#include "game_model/hand_data/Hand.h"
 #include <array>
 #include <string>
 #include <map>

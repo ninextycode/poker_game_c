@@ -1,5 +1,5 @@
-#ifndef GAME_MODEL_BETTYPE_H
-#define GAME_MODEL_BETTYPE_H
+#ifndef GAME_MODEL_HAND_DATA_BETTYPE_H
+#define GAME_MODEL_HAND_DATA_BETTYPE_H
 
 
 enum BetType {
@@ -19,4 +19,4 @@ enum BetType {
     ALLIN_RAISE
 };
 
-#endif  // GAME_MODEL_BETTYPE_H
+#endif  // GAME_MODEL_HAND_DATA_BETTYPE_H

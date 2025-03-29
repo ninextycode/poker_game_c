@@ -2,18 +2,13 @@
 #define GAME_MODEL_HAND_DATA_BET_COLLECTOR_H
 
 #include <vector>
+#include "game_model/hand_data/Pot.h"
+
 
 using namespace std;
 
 
 class HandData;
-
-
-class Pot {
-public:
-    vector<int> players;
-    int amount = 0;
-};
 
 
 class BetCollector {
@@ -29,22 +24,23 @@ public:
 
     void advanceToNextStage();
 
-    vector<Pot> getTotalPots();
-    vector<Pot> getPotsBeforeCurrentStage();
+    vector<Pot> getTotalPots() const;
+    vector<Pot> getPotsBeforeCurrentStage() const;
 
-    vector<Pot> getWinningsPots(vector<int> hand_ranks);
+    vector<Pot> getWinningsPots(vector<int> hand_ranks) const;
 
     int getPreviousRoundsPlayerBet(int player_idx);
     int getCurrentStageBet(int player_idx);
     int getTotalPlayerBet(int player_idx);
 
 private:
-    int getCutoffBet(const vector<int>& bets);
-    vector<Pot> buildPots(vector<int> bets);
+    int getCutoffBet(const vector<int>& bets) const;
+    vector<Pot> buildPots(vector<int> bets) const;
 
     HandData* hand_data;
     vector<int> current_round_player_bets;
     vector<int> prev_rounds_player_bets;
+    vector<int> total_player_bets;
 };
 
 

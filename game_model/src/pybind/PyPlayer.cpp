@@ -13,6 +13,32 @@ const std::string& PyPlayer::getName() {
     );
 }
 
+
+void PyPlayer::onHandStart(
+    const std::vector<std::string>& player_names, const std::vector<int>& player_stacks
+) {
+    PYBIND11_OVERRIDE_PURE(
+        void,
+        IPlayer,
+        onHandStart,
+        player_names,
+        player_stacks
+    );
+}
+
+void PyPlayer::onHandEnd(
+    const std::vector<std::string>& names, const std::vector<int>& stacks, const std::vector<SPot>& winning_pots
+) {
+    PYBIND11_OVERRIDE_PURE(
+        void,
+        IPlayer,
+        onHandEnd,
+        names,
+        stacks,
+        winning_pots
+    );
+}
+
 void PyPlayer::onHandDealt(const Hand& cards) {
     PYBIND11_OVERRIDE_PURE(
         void,               // Return type
@@ -23,13 +49,13 @@ void PyPlayer::onHandDealt(const Hand& cards) {
 }
 
 void PyPlayer::onBetTurn(
-    int total_bet, int to_call, int min_raise, int player_stack
+    int total_stage_bet, int to_call, int min_raise, int player_stack
 ) {
     PYBIND11_OVERRIDE_PURE(
         void,
         IPlayer,
         onBetTurn,
-        total_bet,
+        total_stage_bet,
         to_call,
         min_raise,
         player_stack
@@ -39,7 +65,7 @@ void PyPlayer::onBetTurn(
 void PyPlayer::onIllegalBetOrder(
     const std::string& expected_player
 ) {
-    PYBIND11_OVERRIDE_PURE(
+    PYBIND11_OVERRIDE(
         void,
         IPlayer,
         onIllegalBetOrder,
@@ -48,12 +74,15 @@ void PyPlayer::onIllegalBetOrder(
 }
 
 void PyPlayer::onIllegalBetValue(
-    int total_stage_bet, int to_call, int min_raise, int player_stack
+    int attempted_bet,
+    int total_stage_bet,
+    int to_call, int min_raise, int player_stack
 ) {
     PYBIND11_OVERRIDE_PURE(
         void,
         IPlayer,
         onIllegalBetValue,
+        attempted_bet,
         total_stage_bet,
         to_call,
         min_raise,
@@ -100,5 +129,102 @@ void PyPlayer::makeBetAttempt(int bet_value) {
         IPlayer,
         makeBetAttempt,
         bet_value
+    );
+}
+
+void PyPlayer::onGameStart(
+    const std::vector<std::string>& player_names, const std::vector<int>& player_stacks
+) {
+    PYBIND11_OVERRIDE_PURE(
+        void,
+        IPlayer,
+        onGameStart,
+        player_names,
+        player_stacks
+    );
+}
+
+void PyPlayer::onGameEnd(
+    const std::vector<std::string>& player_names, const std::vector<int>& player_stacks
+) {
+    PYBIND11_OVERRIDE_PURE(
+        void,
+        IPlayer,
+        onGameEnd,
+        player_names,
+        player_stacks
+    );
+}
+
+void PyPlayer::onPreflopStart() {
+    PYBIND11_OVERRIDE_PURE(
+        void,
+        IPlayer,
+        onPreflopStart
+    );
+}
+
+void PyPlayer::onPreflopEnd(const std::vector<SPot>& pots) {
+    PYBIND11_OVERRIDE_PURE(
+        void,
+        IPlayer,
+        onPreflopEnd,
+        pots
+    );
+}
+
+void PyPlayer::onFlopStart(int card1, int card2, int card3) {
+    PYBIND11_OVERRIDE_PURE(
+        void,
+        IPlayer,
+        onFlopStart,
+        card1,
+        card2,
+        card3
+    );
+}
+
+void PyPlayer::onFlopEnd(const std::vector<SPot>& pots) {
+    PYBIND11_OVERRIDE_PURE(
+        void,
+        IPlayer,
+        onFlopEnd,
+        pots
+    );
+}
+
+void PyPlayer::onTurnStart(int card) {
+    PYBIND11_OVERRIDE_PURE(
+        void,
+        IPlayer,
+        onTurnStart,
+        card
+    );
+}
+
+void PyPlayer::onTurnEnd(const std::vector<SPot>& pots) {
+    PYBIND11_OVERRIDE_PURE(
+        void,
+        IPlayer,
+        onTurnEnd,
+        pots
+    );
+}
+
+void PyPlayer::onRiverStart(int card) {
+    PYBIND11_OVERRIDE_PURE(
+        void,
+        IPlayer,
+        onRiverStart,
+        card
+    );
+}
+
+void PyPlayer::onRiverEnd(const std::vector<SPot>& pots) {
+    PYBIND11_OVERRIDE_PURE(
+        void,
+        IPlayer,
+        onRiverEnd,
+        pots
     );
 }

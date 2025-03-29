@@ -4,21 +4,31 @@
 
 using namespace std;
 
+class Base {
+public:
+    virtual void hello() const {
+        cout << "Base" << endl;
+    }
+    
+    virtual ~Base() {}  // Virtual destructor for proper cleanup
+};
+
+class Subclass : public Base {
+public:
+    void hello() const override {
+        cout << "Subclass" << endl;
+    }
+};
+
+void greet(Base b) {
+    b.hello();
+}
+
 
 int main() {
-    vector<string> v0 = {"a", "b", "c"};
-    vector<string> v1 = v0;
-    
-    for (size_t i = 0; i < v0.size(); ++i) {
-        cout << v0[i] << " " << v1[i] << " " << endl;
-    }
-    
-    vector<string> v2 = move(v0);
-
-    cout << "move" << endl;
-    for (size_t i = 0; i < v2.size(); ++i) {
-        cout << v2[i] << endl;
-    }
-
+    Base b;
+    Subclass s;
+    greet(b);
+    greet(s);
     return 0;
 }

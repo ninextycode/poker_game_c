@@ -3,6 +3,7 @@
 
 #include "game_model/hand_data/HandData.h"
 #include "game_model/Dealer.h"
+#include "game_model/SPot.h"
 #include <vector>
 #include <string>
 #include <memory>
@@ -10,13 +11,6 @@
 #include <list>
 
 using namespace std;
-
-
-class SPot {
-public:
-    vector<string> players;
-    int amount = 0;
-};
 
 
 /**

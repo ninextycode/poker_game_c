@@ -3,12 +3,12 @@
 
 #include <boost/signals2.hpp>
 #include <vector>
-#include "game_model/Card.h"
+#include <unordered_map>
+#include "game_model/hand_data/Hand.h"
 #include "game_model/SimplePokerGame.h"
 #include "game_model/Combination.h"
 #include "game_model/GameData.h"
-#include <unordered_map>
-#include <game_model/BetType.h>
+#include "game_model/hand_data/BetType.h"
 
 
 using namespace boost::signals2;
@@ -28,6 +28,8 @@ using GameStartSignal = \
         const vector<int>& player_stacks
     )>;
 using GameEndSignal = \
+
+
     signal<void(
         const vector<string>& player_names,
         const vector<int>& player_stacks
@@ -44,14 +46,14 @@ using HandEndSignal = \
         const vector<SPot>& winning_pots
     )>;
 using PreflopStartSignal = signal<void()>;
-using PreflopEndSignal = signal<void()>;
+using PreflopEndSignal = signal<void(const vector<SPot>& pots)>;
 using FlopStartSignal = \
     signal<void(int card1, int card2, int card3)>;
-using FlopEndSignal = signal<void()>;
+using FlopEndSignal = signal<void(const vector<SPot>& pots)>;
 using TurnStartSignal = signal<void(int card)>;
-using TurnEndSignal = signal<void()>;
+using TurnEndSignal = signal<void(const vector<SPot>& pots)>;
 using RiverStartSignal = signal<void(int card)>;
-using RiverEndSignal = signal<void()>;
+using RiverEndSignal = signal<void(const vector<SPot>& pots)>;
 using ShowdownSignal = signal<void(
     const vector<int>& community_cards,
     const vector<string>& player_names,
@@ -64,9 +66,13 @@ using PlayerHandDealtSignal = \
 // Player action signals
 // Sent to the player by the game
 using PlayerBetTurnSignal = signal<void(
-    const string& player_name, int total_bet, int to_call, int min_raise, int player_stack
+    const string& player_name, int total_stage_bet, int to_call, int min_raise, int player_stack
 )>;
-using PlayerIllegalBetValueSignal = signal<void(int total_stage_bet, int to_call, int min_raise, int player_stack)>;
+using PlayerIllegalBetValueSignal = signal<void(
+    int attempted_bet,
+    int total_stage_bet,
+    int to_call, int min_raise, int player_stack
+)>;
 using PlayerIllegalBetOrderSignal = \
     signal<void(const string& player_name, const string& expected_player_name)>;
 using PlayerBetAcceptedSignal = \

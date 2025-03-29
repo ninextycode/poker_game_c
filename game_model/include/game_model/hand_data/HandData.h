@@ -6,8 +6,8 @@
 #include "game_model/hand_data/ActionTurnTracker.h"
 #include "game_model/hand_data/GameCards.h"
 #include "game_model/Card.h"
-#include "game_model/Stage.h"
-#include "game_model/BetType.h"
+#include "game_model/hand_data/Stage.h"
+#include "game_model/hand_data/BetType.h"
 #include <vector>
 
 

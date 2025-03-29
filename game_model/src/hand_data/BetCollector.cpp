@@ -7,7 +7,8 @@
 BetCollector::BetCollector(HandData* hand_data):
     hand_data(hand_data),
     current_round_player_bets(hand_data->n_players, 0),
-    prev_rounds_player_bets(hand_data->n_players, 0) {
+    prev_rounds_player_bets(hand_data->n_players, 0),
+    total_player_bets(hand_data->n_players, 0) {
 }
 
 
@@ -25,12 +26,13 @@ int BetCollector::getCurrentStageBet(int player_idx) {
 
 
 int BetCollector::getTotalPlayerBet(int player_idx) {
-    return current_round_player_bets[player_idx] + prev_rounds_player_bets[player_idx];
+    return total_player_bets[player_idx];
 }
 
 
 void BetCollector::collectBet(int player_id, int amount) {
     current_round_player_bets[player_id] += amount;
+    total_player_bets[player_id] += amount;
 }
 
 void BetCollector::advanceToNextStage() {
@@ -41,29 +43,19 @@ void BetCollector::advanceToNextStage() {
 }
 
 
-vector<Pot> BetCollector::getTotalPots() {
-    vector<Pot> pots;
-    vector<int> bets(hand_data->n_players, 0);
-    for (int i = 0; i < hand_data->n_players; i++) {
-        bets[i] = current_round_player_bets[i] + prev_rounds_player_bets[i];
-    }
-    return buildPots(bets);
+vector<Pot> BetCollector::getTotalPots() const {
+    return buildPots(total_player_bets);
 }
 
 
-vector<Pot> BetCollector::getPotsBeforeCurrentStage() {
-    vector<Pot> pots;
-    vector<int> bets(hand_data->n_players, 0);
-    for (int i = 0; i < hand_data->n_players; i++) {
-        bets[i] = prev_rounds_player_bets[i];
-    }
-    return buildPots(bets);
+vector<Pot> BetCollector::getPotsBeforeCurrentStage() const {
+    return buildPots(prev_rounds_player_bets);
 }
 
 
 // get the cutoff for the pot with the most participants, pot with widest participation
 // this is the minimum bet that players have to match to participate in the pot
-int BetCollector::getCutoffBet(const vector<int>& bets) {
+int BetCollector::getCutoffBet(const vector<int>& bets) const {
     int cutoff_bet = -1;
     for (size_t i = 0; i < bets.size(); i++) {
         if (hand_data->player_folded[i] || bets[i] == 0) {
@@ -76,7 +68,7 @@ int BetCollector::getCutoffBet(const vector<int>& bets) {
 }
 
 
-vector<Pot> BetCollector::buildPots(vector<int> bets) {
+vector<Pot> BetCollector::buildPots(vector<int> bets) const {
     vector<Pot> pots;
 
     int cutoff_bet = getCutoffBet(bets);
@@ -101,7 +93,7 @@ vector<Pot> BetCollector::buildPots(vector<int> bets) {
 }
 
 
-vector<Pot> BetCollector::getWinningsPots(vector<int> hand_ranks) {
+vector<Pot> BetCollector::getWinningsPots(vector<int> hand_ranks) const {
     vector<Pot> pots = getTotalPots();
     vector<Pot> winnings_pots;
 

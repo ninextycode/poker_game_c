@@ -1,7 +1,7 @@
 #ifndef GAME_MODEL_HAND_DATA_BET_VALIDATOR_H
 #define GAME_MODEL_HAND_DATA_BET_VALIDATOR_H
 
-#include "game_model/BetType.h"
+#include "game_model/hand_data/BetType.h"
 
 
 class HandData;

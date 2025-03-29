@@ -1,8 +1,7 @@
 #ifndef GAME_MODEL_HAND_DATA_GAMECARDS_H
 #define GAME_MODEL_HAND_DATA_GAMECARDS_H
 
-#include "game_model/Card.h"
-#include "game_model/Combination.h"
+#include "game_model/hand_data/Hand.h"
 #include <vector>
 
 

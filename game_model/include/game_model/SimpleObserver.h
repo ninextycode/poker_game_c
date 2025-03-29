@@ -10,32 +10,35 @@
 
 class SimpleObserver : public IObserver {
 public:
-    SimpleObserver(ostream& os = cout, const string& prefix = "[SimpleObserver]: ");
+    SimpleObserver(const string& prefix = "[SimpleObserver]: ");
+    SimpleObserver(ostream& os, const string& prefix);
 
     void onGameStart(const vector<string>& player_names, const vector<int>& player_stacks) override;
     void onGameEnd(const vector<string>& player_names, const vector<int>& player_stacks) override;
     void onHandStart(const vector<string>& player_names, const vector<int>& player_stacks) override;
     void onHandEnd(const vector<string>& names, const vector<int>& stacks, const vector<SPot>& winning_pots) override;
     void onPreflopStart() override;
-    void onPreflopEnd() override;
+    void onPreflopEnd(const vector<SPot>& pots) override;
     void onFlopStart(int card1, int card2, int card3) override;
-    void onFlopEnd() override;
+    void onFlopEnd(const vector<SPot>& pots) override;
     void onTurnStart(int card) override;
-    void onTurnEnd() override;
+    void onTurnEnd(const vector<SPot>& pots) override;
     void onRiverStart(int card) override;
-    void onRiverEnd() override;
+    void onRiverEnd(const vector<SPot>& pots) override;
     void onShowdown(
         const vector<int>& community_cards,
         const vector<string>& player_names,
         const vector<Hand>& player_hands
     ) override;
     void onPlayerHandDealt(const string& player_name, const Hand& cards) override;
-    void onPlayerBetTurn(const string& player_name, int total_bet, int to_call, int min_raise, int player_stack) override;
-    void onPlayerBetAccepted(const string& player_name, BetType bet_type, int current_bet, int total_bet, int new_stack) override;
+    void onPlayerBetTurn(const string& player_name, int total_stage_bet, int to_call, int min_raise, int player_stack) override;
+    void onPlayerBetAccepted(const string& player_name, BetType bet_type, int current_bet, int total_stage_bet, int new_stack) override;
 
 private:   
     ostream& os;
     string prefix;
+
+    void printHandPots(const vector<SPot>& pots);
 };
 
 #endif  // GAME_MODEL_SIMPLEOBSERVER_H

@@ -4,6 +4,10 @@ SimpleObserver::SimpleObserver(ostream& os, const string& prefix) :
     os(os), prefix(prefix) {
 }
 
+SimpleObserver::SimpleObserver(const string& prefix) : 
+    SimpleObserver(cout, prefix) {
+}
+
 void SimpleObserver::onGameStart(const vector<string>& player_names, const vector<int>& player_stacks) {
     os << prefix << "Game started with players: ";
     for (size_t i = 0; i < player_names.size(); ++i) {
@@ -58,8 +62,9 @@ void SimpleObserver::onPreflopStart() {
     os << prefix << "Preflop round started" << endl;
 }
 
-void SimpleObserver::onPreflopEnd() {
+void SimpleObserver::onPreflopEnd(const vector<SPot>& pots) {
     os << prefix << "Preflop round ended" << endl;
+    printHandPots(pots);
 }
 
 void SimpleObserver::onFlopStart(int card1, int card2, int card3) {
@@ -68,24 +73,27 @@ void SimpleObserver::onFlopStart(int card1, int card2, int card3) {
        << Card::cardIndexToString(card3) << endl;
 }
 
-void SimpleObserver::onFlopEnd() {
+void SimpleObserver::onFlopEnd(const vector<SPot>& pots) {
     os << prefix << "Flop round ended" << endl;
+    printHandPots(pots);
 }
 
 void SimpleObserver::onTurnStart(int card) {
     os << prefix << "Turn: " << Card::cardIndexToString(card) << endl;
 }
 
-void SimpleObserver::onTurnEnd() {
+void SimpleObserver::onTurnEnd(const vector<SPot>& pots) {
     os << prefix << "Turn round ended" << endl;
+    printHandPots(pots);
 }
 
 void SimpleObserver::onRiverStart(int card) {
     os << prefix << "River: " << Card::cardIndexToString(card) << endl;
 }
 
-void SimpleObserver::onRiverEnd() {
+void SimpleObserver::onRiverEnd(const vector<SPot>& pots) {
     os << prefix << "River round ended" << endl;
+    printHandPots(pots);
 }
 
 void SimpleObserver::onShowdown(
@@ -120,11 +128,12 @@ void SimpleObserver::onPlayerHandDealt(const string& player_name, const Hand& ca
        << Card::cardIndexToString(cards[1]) << endl;
 }
 
-void SimpleObserver::onPlayerBetTurn(const string& player_name, int total_bet, int to_call, int min_raise, int player_stack) {
+void SimpleObserver::onPlayerBetTurn(const string& player_name, int total_stage_bet, int to_call, int min_raise, int player_stack) {
     os << prefix << "It's " << player_name << "'s turn to bet" << endl;
 }
 
-void SimpleObserver::onPlayerBetAccepted(const string& player_name, BetType bet_type, int current_bet, int total_bet, int new_stack) {
+
+void SimpleObserver::onPlayerBetAccepted(const string& player_name, BetType bet_type, int current_bet, int total_stage_bet, int new_stack) {
     string bet_type_str;
     string action_info;
     
@@ -146,42 +155,55 @@ void SimpleObserver::onPlayerBetAccepted(const string& player_name, BetType bet_
 
         case BET: 
             bet_type_str = "BET";
-            action_info = " " + to_string(total_bet);
+            action_info = " " + to_string(total_stage_bet);
             break;
         case ALLIN_BET: 
             bet_type_str = "ALL-IN BET";
-            action_info = " " + to_string(total_bet);
+            action_info = " " + to_string(total_stage_bet);
             break;
 
         case CALL: 
             bet_type_str = "CALL";
             action_info = \
-                " with " + to_string(current_bet) + " to " + to_string(total_bet); 
+                " with " + to_string(current_bet) + " to " + to_string(total_stage_bet); 
             break;
         case ALLIN_CALL: 
             bet_type_str = "ALL-IN CALL";
             action_info = \
-                " with " + to_string(current_bet) + " to " + to_string(total_bet); 
+                " with " + to_string(current_bet) + " to " + to_string(total_stage_bet); 
             break;
 
         case RAISE: 
             bet_type_str = "RAISE";
             action_info = \
-                " with " + to_string(current_bet) + " to " + to_string(total_bet);
+                " with " + to_string(current_bet) + " to " + to_string(total_stage_bet);
             break;
         case ALLIN_RAISE: 
             bet_type_str = "ALL-IN RAISE";
             action_info = \
-                " with " + to_string(current_bet) + " to " + to_string(total_bet);
+                " with " + to_string(current_bet) + " to " + to_string(total_stage_bet);
             break;
         default: 
             bet_type_str = "UNKNOWN";
     }
     
-    cout << prefix << "Bet accepted: " \
+    os << prefix << "Bet accepted: " \
          << player_name << " " << bet_type_str << action_info;
     if (bet_type != FOLD) {
-        cout << ", new stack: " << new_stack;
+        os << ", new stack: " << new_stack;
     }
-    cout << endl;
+    os << endl;
+}
+
+
+void SimpleObserver::printHandPots(const vector<SPot>& pots) {
+    for (size_t pot_i = 0; pot_i < pots.size(); ++pot_i) {
+        const SPot& pot = pots[pot_i];
+        os << prefix << "Pot #" << (pot_i+1) << " of " << pot.amount << " chips contested by: ";
+        for (size_t i = 0; i < pot.players.size(); ++i) {
+            os << pot.players[i];
+            if (i < pot.players.size() - 1) os << ", ";
+        }
+        os << endl;
+    }
 }

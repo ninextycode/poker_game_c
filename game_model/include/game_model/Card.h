@@ -37,16 +37,5 @@ private:
     int suit;  // 0-3 (s,h,c,d)
 };
 
-typedef array<int, 2> Hand;
-// struct Hand {
-//     int& operator[](size_t index) {
-//         return cards[index];
-//     }
-//     int operator[](size_t index) const {
-//         return cards[index];
-//     }
-//     int cards[2];
-// };
-
 
 #endif  // GAME_MODEL_CARD_H

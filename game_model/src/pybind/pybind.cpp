@@ -1,10 +1,15 @@
 #include "game_model/SimplePokerGame.h"
 #include "game_model/Card.h"
+#include "game_model/hand_data/Hand.h"
 #include "game_model/GameData.h"
-#include "game_model/BetType.h"
+#include "game_model/SPot.h"
+#include "game_model/hand_data/BetType.h"
 #include "game_model/SimpleObserver.h"
 #include "game_model/pybind/PyPlayer.h"
 #include "game_model/pybind/PyObserver.h"
+#include "game_model/Combination.h"
+#include "game_model/hand_data/Pot.h"
+#include <string>
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 #include <pybind11/functional.h>
@@ -15,7 +20,64 @@ namespace py = pybind11;
 using namespace pybind11::literals;
 
 
+
+
+// Custom stream buffer that wraps a Python writable object.
+class PyStreamBuf : public std::streambuf {
+public:
+    // Constructor takes a Python object that must have a write() method.
+    PyStreamBuf(py::object py_obj)
+        : py_write(py_obj.attr("write"))
+    {}
+
+protected:
+    // This function is called for each character inserted into the stream.
+    int overflow(int c) override {
+        if (c != EOF) {
+            // Convert the character to a Python string and write it.
+            char ch = static_cast<char>(c);
+            py_write(py::str(string(1, ch)));
+        }
+        return c;
+    }
+
+    // Write a sequence of characters directly to the Python object.
+    std::streamsize xsputn(const char* s, std::streamsize n) override {
+        try {
+            py_write(std::string(s, n));
+        } catch (py::error_already_set &e) {
+            return 0;  // On error, report that 0 characters were written.
+        }
+        return n;
+    }
+
+private:
+    py::object py_write;
+};
+
+
+// OStreamWrapper extends std::ostream. It takes a Python writable object
+// as a constructor argument and sets up the stream buffer to forward writes.
+class OStreamWrapper : public std::ostream {
+private:
+    PyStreamBuf streambuf;  // Our custom stream buffer.
+public:
+    // Constructor accepts a Python file-like object.
+    // We initialize the base std::ostream with a null pointer, then assign our stream buffer.
+    OStreamWrapper(py::object py_file)
+        : std::ostream(nullptr),
+            streambuf(py_file)
+    {
+        // Set the custom stream buffer as the underlying buffer for std::ostream.
+        this->rdbuf(&streambuf);
+    }
+};
+
+
 PYBIND11_MODULE(game_model_py, m) {      
+    py::class_<OStreamWrapper>(m, "OStreamWrapper")
+        .def(py::init<py::object>(), "Initialize with a Python writable object");
+
     // Define the Signal class
     py::class_<signal<void()>, shared_ptr<signal<void()>>>(
         m, "Signal"
@@ -26,14 +88,75 @@ PYBIND11_MODULE(game_model_py, m) {
     m.attr("StopGameSignal") = m.attr("Signal");
     m.attr("LaunchGameSignal") = m.attr("Signal");
     m.attr("StartNextHandSignal") = m.attr("Signal");
+    
+    // Expose Card class
+    py::class_<Card>(m, "Card")
+        .def(py::init<int>())
+        .def(py::init<int, int>())
+        .def(py::init<const std::string&>())
+        .def("getRank", &Card::getRank)
+        .def("getSuit", &Card::getSuit)
+        .def("__int__", [](const Card &c) { return static_cast<int>(c); })
+        .def("__str__", [](const Card &c) { return static_cast<string>(c); })
+        .def_static("cardIndexToString", &Card::cardIndexToString)
+        .def_static("cardStringToIndex", &Card::cardStringToIndex);
           
     py::class_<Hand>(m, "Hand")
         .def("__getitem__", [](const Hand &h, size_t i) { return h[i]; } )
         .def("__setitem__", [](Hand &h, size_t i, int v) { h[i] = v; } );
+    
+    // Expose Pot class
+    py::class_<Pot>(m, "Pot")
+        .def(py::init<>())
+        .def_readwrite("players", &Pot::players)
+        .def_readwrite("amount", &Pot::amount);
+        
+    // Define SPot for use in Python
+    py::class_<SPot>(m, "SPot")
+        .def(py::init<>())
+        .def_readwrite("players", &SPot::players)
+        .def_readwrite("amount", &SPot::amount);
+
+    // Expose CombinationType enum
+    py::enum_<CombinationType>(m, "CombinationType")
+        .value("FOLDED", CombinationType::FOLDED)
+        .value("HIGH_CARD", CombinationType::HIGH_CARD)
+        .value("PAIR", CombinationType::PAIR)
+        .value("TWO_PAIR", CombinationType::TWO_PAIR)
+        .value("THREE_OF_A_KIND", CombinationType::THREE_OF_A_KIND)
+        .value("STRAIGHT", CombinationType::STRAIGHT)
+        .value("FLUSH", CombinationType::FLUSH)
+        .value("FULL_HOUSE", CombinationType::FULL_HOUSE)
+        .value("FOUR_OF_A_KIND", CombinationType::FOUR_OF_A_KIND)
+        .value("STRAIGHT_FLUSH", CombinationType::STRAIGHT_FLUSH)
+        .value("ROYAL_FLUSH", CombinationType::ROYAL_FLUSH)
+        .export_values();
+        
+    // Expose Combination class
+    py::class_<Combination>(m, "Combination")
+        .def_static("calculateCombination", &Combination::calculateCombination)
+        .def_static("calculateCombinations", &Combination::calculateCombinations)
+        .def_static("combinationTypeToString", &Combination::combinationTypeToString)
+        .def_static("folded", &Combination::folded)
+        .def("getType", &Combination::getType)
+        .def("getKickers", &Combination::getKickers, py::return_value_policy::reference_internal)
+        .def("__str__", [](const Combination &c) { return static_cast<string>(c); });
 
     py::class_<IPlayer, PyPlayer, shared_ptr<IPlayer>>(m, "IPlayer")
         .def(py::init<>())
         .def("getName", &IPlayer::getName)
+        .def("onGameStart", &IPlayer::onGameStart)
+        .def("onGameEnd", &IPlayer::onGameEnd)
+        .def("onHandStart", &IPlayer::onHandStart)
+        .def("onHandEnd", &IPlayer::onHandEnd)
+        .def("onPreflopStart", &IPlayer::onPreflopStart)
+        .def("onPreflopEnd", &IPlayer::onPreflopEnd)
+        .def("onFlopStart", &IPlayer::onFlopStart)
+        .def("onFlopEnd", &IPlayer::onFlopEnd)
+        .def("onTurnStart", &IPlayer::onTurnStart)
+        .def("onTurnEnd", &IPlayer::onTurnEnd)
+        .def("onRiverStart", &IPlayer::onRiverStart)
+        .def("onRiverEnd", &IPlayer::onRiverEnd)
         .def("onHandDealt", &IPlayer::onHandDealt)
         .def("onBetTurn", &IPlayer::onBetTurn)
         .def("onIllegalBetOrder", &IPlayer::onIllegalBetOrder)
@@ -63,9 +186,14 @@ PYBIND11_MODULE(game_model_py, m) {
 
     // Expose SimpleObserver
     py::class_<SimpleObserver, IObserver, shared_ptr<SimpleObserver>>(m, "SimpleObserver")
-        .def(py::init<std::ostream&, const std::string&>(),
-             py::arg("os") = py::module_::import("sys").attr("stdout"),
+        .def(py::init<const std::string&>(),
              py::arg("prefix") = "[SimpleObserver]: ")
+        .def(py::init<std::ostream&, const std::string&>(),
+             py::arg("os"),
+             py::arg("prefix"))
+        .def(py::init([](OStreamWrapper& wrapper, const std::string& prefix = "[SimpleObserver]: ") {
+             return std::make_shared<SimpleObserver>(wrapper, prefix);
+         }), py::arg("wrapper"), py::arg("prefix") = "[SimpleObserver]: ")
         .def("onGameStart", &SimpleObserver::onGameStart)
         .def("onGameEnd", &SimpleObserver::onGameEnd)
         .def("onHandStart", &SimpleObserver::onHandStart)
@@ -83,12 +211,6 @@ PYBIND11_MODULE(game_model_py, m) {
         .def("onPlayerBetTurn", &SimpleObserver::onPlayerBetTurn)
         .def("onPlayerBetAccepted", &SimpleObserver::onPlayerBetAccepted);
 
-    // Define SPot for use in Python
-    py::class_<SPot>(m, "SPot")
-        .def(py::init<>())
-        .def_readwrite("players", &SPot::players)
-        .def_readwrite("amount", &SPot::amount);
-        
     // Expose BetType enum
     py::enum_<BetType>(m, "BetType")
         .value("WRONG_STATE", BetType::WRONG_STATE)
