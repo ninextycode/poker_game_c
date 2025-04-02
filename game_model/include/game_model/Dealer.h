@@ -11,13 +11,18 @@
 #include <array>
 #include <string>
 #include <map>
+#include <iostream>
+
 
 using namespace std;
 
 class IDealer {
 public:
     IDealer() {};
-    virtual ~IDealer() {};
+    virtual ~IDealer(){
+        cout << "Dealer at " << static_cast<const void*>(this) << " destroyed" << endl;
+    };
+    
     virtual Hand dealHand(const string& player_name) = 0;
     virtual array<int, 3> dealFlop() = 0;
     virtual int dealTurn() = 0;

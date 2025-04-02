@@ -72,12 +72,15 @@ const vector<Hand>& GameCards::getHands() const {
     return player_hands;
 }
 
+
+#include "game_model/Combination.h"
+#include <iostream>
 vector<int> GameCards::getHandRanks() {
     vector<int> ranks(player_hands.size(), 0);
 
-    ompeval::Hand board(community_cards[0]);
+    ompeval::Hand board(ompeval::Hand::empty());
 
-    for (size_t comm_i = 1; comm_i < community_cards.size(); comm_i++) {
+    for (size_t comm_i = 0; comm_i < community_cards.size(); comm_i++) {
         int card = community_cards[comm_i];
         board += ompeval::Hand(card);
     }

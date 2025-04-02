@@ -26,7 +26,7 @@ enum CombinationType {
 
 class Combination {
 public:
-    static CombinationType getCombinationType(int ompeval_rank);
+    static CombinationType ompEvalRankToCombinationType(int ompeval_rank);
     static Combination calculateCombination(const vector<int>& cards);
     static vector<Combination> calculateCombinations(
         const vector<int>& community_cards, const vector<Hand>& player_hands

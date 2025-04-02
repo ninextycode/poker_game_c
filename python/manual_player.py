@@ -1,6 +1,5 @@
 import game_model_py as gm
 from ai_game.game_recorder import GameRecorder
-from ai_game.openai_poker_chat import make_completion_request, get_assistant_message, system_prompt
 
 
 class ManualPlayer(gm.IPlayer):
@@ -28,7 +27,7 @@ class ManualPlayer(gm.IPlayer):
 
     def onBetTurn(self, total_stage_bet, to_call, min_raise, player_stack):
         self.recorder.onBetTurn(total_stage_bet, to_call, min_raise, player_stack)
-        print(self.recorder.hand_event_blocks[-1][-1])  # print the last event - call for the player to bet
+        print(self.recorder.handealerd_event_blocks[-1][-1])  # print the last event - call for the player to bet
         # self.makeBetAttempt(-1)
         # self.makeBetAttempt should be called manually by the player object owner
 
@@ -102,5 +101,3 @@ class ManualPlayer(gm.IPlayer):
 
     def onShowdown(self, community_cards, player_names, player_hands):
         self.recorder.onShowdown(community_cards, player_names, player_hands)
-
-

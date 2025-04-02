@@ -3,7 +3,7 @@ import sqlalchemy as sa
 import logging
 from sqlalchemy.orm import Session
 import poker_database.schema as schema
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, Optional, Set, Tuple
 from poker_database import config
 from poker_database.utils import get_session
 import time
@@ -293,6 +293,7 @@ class DatabaseObserver(gm.IObserver):
 
     def onTurnStart(self, card: int) -> None:
         """Record turn card"""
+        self.current_stage = schema.Stage.TURN
         self.current_hand.community_turn = card
         self.get_session().flush()
 
@@ -313,7 +314,7 @@ class DatabaseObserver(gm.IObserver):
         self._record_pots(pots)
 
 
-    def onShowdown(self, community_cards: List[int], player_names: List[str], player_hands: List[gm.Hand]) -> None:
+    def onShowdown(self, community_cards: List[int], player_names: List[str], player_hands: List[Tuple[int, int]]) -> None:
         """Record showdown details including hand combinations"""
         self.current_stage = schema.Stage.SHOWDOWN
         
@@ -354,7 +355,7 @@ class DatabaseObserver(gm.IObserver):
         
         session.flush()
 
-    def onPlayerHandDealt(self, player_name: str, cards: gm.Hand) -> None:
+    def onPlayerHandDealt(self, player_name: str, cards: Tuple[int, int]) -> None:
         """Record player's hole cards"""
 
             

@@ -1,4 +1,5 @@
 #include "game_model/pybind/PySimplePokerGame.h"
+#include "game_model/pybind/PyDealer.h"
 #include "game_model/Card.h"
 #include "game_model/hand_data/Hand.h"
 #include "game_model/GameData.h"
@@ -9,6 +10,7 @@
 #include "game_model/pybind/PyObserver.h"
 #include "game_model/Combination.h"
 #include "game_model/hand_data/Pot.h"
+
 #include <string>
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
@@ -103,9 +105,9 @@ PYBIND11_MODULE(game_model_py, m) {
         .def_static("cardIndexToString", &Card::cardIndexToString)
         .def_static("cardStringToIndex", &Card::cardStringToIndex);
           
-    py::class_<Hand>(m, "Hand")
-        .def("__getitem__", [](const Hand &h, size_t i) { return h[i]; } )
-        .def("__setitem__", [](Hand &h, size_t i, int v) { h[i] = v; } );
+    py::class_<Hand>(m, "Hand");  // expose array of 2 ints under alias "Hand"
+        // .def("__getitem__", [](const Hand &h, size_t i) { return h[i]; } )
+        // .def("__setitem__", [](Hand &h, size_t i, int v) { h[i] = v; } );
     
     // Expose Pot class
     py::class_<Pot>(m, "Pot")
@@ -234,15 +236,35 @@ PYBIND11_MODULE(game_model_py, m) {
 
     // Expose SimplePokerGame
     py::class_<PySimplePokerGame>(m, "SimplePokerGame")
-        .def(py::init<vector<int>, vector<shared_ptr<IPlayer>>, int, int, vector<shared_ptr<IObserver>>>(),
-             py::arg("player_stacks"),
-             py::arg("players"),
-             py::arg("small_blind"),
-             py::arg("big_blind"),
-             py::arg("observers") = vector<shared_ptr<IObserver>>())
+        .def(
+            py::init<
+                vector<int>,
+                vector<shared_ptr<IPlayer>>,
+                int, int,
+                vector<shared_ptr<IObserver>>,
+                shared_ptr<IDealer>
+            >(),
+            
+            py::arg("player_stacks"),
+            py::arg("players"),
+            py::arg("small_blind"),
+            py::arg("big_blind"),
+            py::arg("observers") = vector<shared_ptr<IObserver>>(),
+            py::arg("dealer") = nullptr,
+            py::keep_alive<1, 7>()  // keep the dealer alive while the game is alive
+        )
         .def("getLaunchGameSignal", &PySimplePokerGame::getLaunchGameSignal)
         .def("getStopGameSignal", &PySimplePokerGame::getStopGameSignal)
         .def("getNextHandSignal", &PySimplePokerGame::getNextHandSignal)
         .def("isGameActive", &PySimplePokerGame::isGameActive)
         .def("gameFinished", &PySimplePokerGame::gameFinished);
+
+
+    py::class_<IDealer, PyDealer, shared_ptr<IDealer>>(m, "IDealer")
+        .def(py::init<>())
+        .def("dealFlop", &IDealer::dealFlop)
+        .def("dealTurn", &IDealer::dealTurn)
+        .def("dealRiver", &IDealer::dealRiver)
+        .def("dealHand", &IDealer::dealHand)
+        .def("reset", &IDealer::reset);
 }

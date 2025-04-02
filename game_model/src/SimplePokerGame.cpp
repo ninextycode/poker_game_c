@@ -31,6 +31,18 @@ SimplePokerGame::SimplePokerGame(
         player_names.push_back(players[i]->getName());
     }
 
+    // Check that player names are unique
+    for (size_t i = 0; i < player_names.size(); i++) {
+        for (size_t j = i + 1; j < player_names.size(); j++) {
+            if (player_names[i] == player_names[j]) {
+                throw logic_error(
+                    "Player names must be unique: '" + player_names[i] + 
+                    "' appears more than once"
+                );
+            }
+        }
+    }
+
     if (dealer == nullptr) {
         dealer = make_shared<SimpleDealer>();
     }
@@ -261,7 +273,7 @@ void SimplePokerGame::handlePlayerDecision(const string& player_name, int bet_am
     }
 
     const string& expected_player = game_data->getCurrentPlayer();
-    
+
     if (player_name != expected_player) {
         game_events.player_events.at(player_name).on_illegal_bet_order(player_name, expected_player);
         return;

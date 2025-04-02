@@ -6,7 +6,7 @@
 #include <array>
 
 
-CombinationType Combination::getCombinationType(int ompeval_rank) {
+CombinationType Combination::ompEvalRankToCombinationType(int ompeval_rank) {
     if (ompeval_rank < 0) {
         return FOLDED;
     }

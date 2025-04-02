@@ -1,10 +1,10 @@
 import game_model_py as gm
 from ai_game.game_recorder import GameRecorder
-from ai_game.openai_poker_chat import make_completion_request, get_assistant_message, system_prompt
+from ai_game.openai_poker_chat import make_completion_request, get_assistant_message, system_prompts
 
 
 class AIChatPlayer(gm.IPlayer):
-    def __init__(self, name, chat_client):
+    def __init__(self, name, chat_client, verbose=False, system_prompt=None):
         super().__init__()
         self.chat_client = chat_client
         self.recorder = GameRecorder(name)
@@ -12,11 +12,18 @@ class AIChatPlayer(gm.IPlayer):
         self.hand = []
         self.community_cards = []
         self.name = name
+        self.verbose = verbose
+        
+        self.system_prompt = system_prompt
+        if system_prompt is None:
+            self.system_prompt = str(system_prompts.default_system_prompt)
+
         self.reset()
+
 
     def reset(self):
         self.recorder = GameRecorder(self.name)
-        self.message_list = [{"role": "system", "content": system_prompt}]
+        self.message_list = [{"role": "system", "content": self.system_prompt}]
         self.hand = []
         self.community_cards = []
 
@@ -70,13 +77,14 @@ class AIChatPlayer(gm.IPlayer):
         self.message_list.append(prompt)
         self.message_list.append(get_assistant_message(message.content))
 
-        print()
-        print(self.getName())
-        for message in self.message_list:
-            print(message['role'])
-            print(message['content'])   
-            print("-------------------------")
-        print()
+        if self.verbose:
+            print()
+            print(self.getName())
+            for message in self.message_list:
+                print(message['role'])
+                print(message['content'])   
+                print("-------------------------")
+            print()
 
     
     def onIllegalBetOrder(self, expected_player):
@@ -91,8 +99,8 @@ class AIChatPlayer(gm.IPlayer):
         # Correct the bet value
         if attempted_bet < to_call:
             # If attempted bet is less than minimum call, fold
-            corrected_bet = -1
-            print(f"Bet too low to call. Folding.")
+            corrected_bet = min(to_call, player_stack)
+            print(f"Bet too low to call. Increasing to {corrected_bet}.")
         elif attempted_bet < to_call + min_raise and attempted_bet > to_call:
             # If attempted bet is more than call but less than minimum raise, call
             corrected_bet = min(to_call, player_stack)
