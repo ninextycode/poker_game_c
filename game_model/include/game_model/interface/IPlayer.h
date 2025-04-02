@@ -27,7 +27,10 @@ public:
     };
     
     // Game state events
-    virtual void onGameStart(const vector<string>& player_names, const vector<int>& player_stacks) = 0;
+    virtual void onGameStart(
+        const vector<string>& player_names, const vector<int>& player_stacks,
+        int small_blind, int big_blind
+    ) = 0;
     virtual void onGameEnd(const vector<string>& player_names, const vector<int>& player_stacks) = 0;
     virtual void onPreflopStart() = 0;
     virtual void onPreflopEnd(const vector<SPot>& pots) = 0;
@@ -46,7 +49,7 @@ public:
     
     // Error handling
     virtual void onIllegalBetOrder(const string& expected_player) {
-        throw runtime_error(
+        throw logic_error(
             "Illegal bet order. Expected: " + expected_player + 
             ", got: " + getName()
         );

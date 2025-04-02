@@ -36,6 +36,10 @@ public:
     bool gameFinished();
     bool isGameActive() { return !game_stopped; }
 
+protected:
+    // make this methods virtual to allow python version to release GIL
+    virtual void waitForDecisionConditionVariable(); 
+
 private: 
     void registerGameControlHandlers();
     void registerObserverEventHandlers();

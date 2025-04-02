@@ -25,7 +25,8 @@ using StartNextHandSignal = signal<void()>;
 using GameStartSignal = \
     signal<void(
         const vector<string>& player_names,
-        const vector<int>& player_stacks
+        const vector<int>& player_stacks,
+        int small_blind, int big_blind
     )>;
 using GameEndSignal = \
 

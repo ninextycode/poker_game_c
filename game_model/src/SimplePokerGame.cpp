@@ -78,15 +78,18 @@ void SimplePokerGame::registerGameControlHandlers() {
 void SimplePokerGame::onGameLaunched() {
     game_events.on_game_start(
         game_data->getActivePlayerNames(),
-        game_data->getActivePlayerStacks()
+        game_data->getActivePlayerStacks(),
+        game_data->getSmallBlind(),
+        game_data->getBigBlind()
     );
 }
 
 
 void SimplePokerGame::onStartNextHand() {
     if (game_data->gameFinished()) {
-        cout << "Game is finished" << endl;
-        return;
+        throw logic_error(
+            "Game is finished, cannot start next hand"
+        );
     }
 
     game_data->initHandData();
@@ -239,16 +242,26 @@ void SimplePokerGame::waitForPlayerDecision(const string& player_name) {
         game_data->getPlayerStack(player_name)
     );
 
-    {
-        unique_lock<std::recursive_mutex> lock(decision_mutex_);
-        decision_cv_.wait(lock, [this] { return !waiting_for_decision_; });
-    }
+    waitForDecisionConditionVariable();
+}
+
+void SimplePokerGame::waitForDecisionConditionVariable() {
+    std::unique_lock<std::recursive_mutex> lock(decision_mutex_);
+    decision_cv_.wait(lock, [this] { return !waiting_for_decision_; });
 }
 
 void SimplePokerGame::handlePlayerDecision(const string& player_name, int bet_amount) {
     std::lock_guard<std::recursive_mutex> lock(decision_mutex_);
 
+    if (game_data->stageFinished()) {
+        throw logic_error(
+            "Game is in wrong state, stage finished, but " + 
+            player_name + " tried to bet"
+        );
+    }
+
     const string& expected_player = game_data->getCurrentPlayer();
+    
     if (player_name != expected_player) {
         game_events.player_events.at(player_name).on_illegal_bet_order(player_name, expected_player);
         return;
@@ -269,7 +282,7 @@ void SimplePokerGame::handlePlayerDecision(const string& player_name, int bet_am
     }
 
     if (bet_result.bet_type == WRONG_STATE) {
-        throw runtime_error("Game is in wrong state");
+        throw runtime_error("Game is in an unexpected wrong state");
     }
 
     game_events.player_events.at(player_name).on_bet_accepted(
@@ -307,7 +320,8 @@ void SimplePokerGame::registerObserverEventHandlers() {
         game_events.on_game_start.connect(
             bind(
                 &IObserver::onGameStart, observer,
-                placeholders::_1, placeholders::_2
+                placeholders::_1, placeholders::_2,
+                placeholders::_3, placeholders::_4
             )
         );
         game_events.on_game_end.connect(
@@ -401,7 +415,11 @@ void SimplePokerGame::registerPlayerEventHandlers() {
         
         // Connect game state events
         game_events.on_game_start.connect(
-            bind(&IPlayer::onGameStart, player, placeholders::_1, placeholders::_2)
+            bind(
+                &IPlayer::onGameStart, player,
+                placeholders::_1, placeholders::_2,
+                placeholders::_3, placeholders::_4
+            )
         );
         game_events.on_game_end.connect(
             bind(&IPlayer::onGameEnd, player, placeholders::_1, placeholders::_2)

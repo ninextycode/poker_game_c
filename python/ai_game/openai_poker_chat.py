@@ -1,10 +1,14 @@
 import json
 from openai import OpenAI
-from poker_ai_response import PokerAIResponse
+from ai_game.poker_ai_response import PokerAIResponse
 import os
 
-system_prompt = """
+professional_player_prompt = """
 You are a professional poker player with extensive experience in high-stakes games.
+
+You play in aggressive style. 
+You really like to see the showdown and you are not afraid to put your chips in the middle.
+You fold only when you are absolutely sure that you are beaten. You are not afraid to bluff.
 
 Your expertise includes:
 - Texas Hold'em strategy (cash games and tournaments)
@@ -13,6 +17,17 @@ Your expertise includes:
 - Making optimal decisions based on position, stack sizes, and game dynamics
 - Understanding of GTO (Game Theory Optimal) concepts
 
+Respond as a thoughtful poker professional.
+"""
+
+amateur_player_prompt = """
+You are an amateur poker player with limited experience in Texas Hold'em cash games.
+You like to play aggressively, bluff and call out the bluffs of your opponents.
+You like to see the showdown and you are not afraid to put your chips in the middle.
+"""
+
+
+common_prompt = """
 When analyzing hands:
 - Provide clear reasoning behind decisions
 - Consider multiple perspectives and potential lines of play
@@ -20,9 +35,8 @@ When analyzing hands:
 - Back up advice with mathematical reasoning when appropriate
 - Be honest about spots where there's no clear "correct" answer
 
-Respond as a thoughtful poker professional who understands both the technical aspects and psychological elements of the game. Your goal is to help players improve their decision-making process and overall poker strategy.
-
 You are making decisions in a Texas Hold'em cash game.
+
 You need to choose an action and return an integer representing your decision:
 -1: Fold
 0: Check
@@ -38,8 +52,8 @@ For example, "I raise by 20 chips to the total of 30" is the correct format if y
 In case of an error, set 'success' to False and provide an 'error_message'.
 """
 
-json_info = """
 
+json_info = """
 JSON OUTPUT FORMAT:
 {
    "bet_amount": <integer value>,
@@ -49,13 +63,15 @@ JSON OUTPUT FORMAT:
 }
 """
 
+
+system_prompt = amateur_player_prompt + "\n" + common_prompt
 system_prompt_json = system_prompt + "\n" + json_info
 
-openai_model = "gpt-4o"
+openai_model = "gpt-4o-mini"
 deepseek_model = "deepseek-chat"
 openai_url = "https://api.openai.com/v1/"
 deepseek_url = "https://api.deepseek.com"
-secrets_folder = "../secrets"
+secrets_folder = os.getenv("SECRETS_DIR", "./secrets")
 
 def create_openai_client():
     """Create an OpenAI client with the API key."""

@@ -1,0 +1,41 @@
+services:
+
+  postgres_service:
+    image: postgres:17.4
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB_FILE: /run/secrets/database
+      POSTGRES_USER_FILE: /run/secrets/user
+      POSTGRES_PASSWORD_FILE: /run/secrets/password
+    networks:
+      - postgres_network
+    volumes:
+      - postgres_volume:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    secrets:
+      - database
+      - user
+      - password
+
+  adminer_service:
+    image: adminer:5.1.0
+    restart: unless-stopped
+    ports:
+      - 8080:8080
+    networks:
+      - postgres_network
+
+volumes:
+  postgres_volume:
+
+networks:
+  postgres_network:
+
+secrets:
+  database:
+    file: ./secrets/postgres/database.txt
+  user:
+    file: ./secrets/postgres/user.txt
+  password:
+    file: ./secrets/postgres/password.txt

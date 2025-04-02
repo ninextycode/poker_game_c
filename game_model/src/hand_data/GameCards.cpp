@@ -45,21 +45,21 @@ void GameCards::setRiver(int card) {
 
 array<int, 3> GameCards::getFlop() {
     if (community_cards.size() < 3) {
-        throw runtime_error("Flop not yet set");
+        throw out_of_range("Flop not yet set");
     }
     return {community_cards[0], community_cards[1], community_cards[2]};
 }
 
 int GameCards::getTurn() {
     if (community_cards.size() < 4) {
-        throw runtime_error("Turn not yet set");
+        throw logic_error("Turn not yet set");
     }
     return community_cards[3];
 }
 
 int GameCards::getRiver() {
     if (community_cards.size() < 5) {
-        throw runtime_error("River not yet set");
+        throw out_of_range("River not yet set");
     }
     return community_cards[4];
 }

@@ -2,6 +2,11 @@
 #define GAME_MODEL_HAND_DATA_BETTYPE_H
 
 
+#include <string>
+
+using namespace std;
+
+
 enum BetType {
     WRONG_STATE = -2,
     WRONG_VALUE = -1,
@@ -18,5 +23,8 @@ enum BetType {
     ALLIN_BET,
     ALLIN_RAISE
 };
+
+string betTypeToString(BetType type);
+
 
 #endif  // GAME_MODEL_HAND_DATA_BETTYPE_H

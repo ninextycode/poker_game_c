@@ -126,6 +126,14 @@ BetResult GameData::postBigBlind() {
     return bet_result;
 }
 
+int GameData::getSmallBlind() const {
+    return small_blind; 
+}
+
+int GameData::getBigBlind() const {
+    return big_blind; 
+}
+
 void GameData::dealPlayerHands() {
     // Deal cards to each player
     for (const string& name : active_player_names) {
@@ -187,7 +195,7 @@ Stage GameData::advanceToNextStage() {
         case Stage::RIVER:
             return advanceToShowdown();
         case Stage::SHOWDOWN:
-            throw runtime_error("Cannot advance beyond river");
+            throw logic_error("Cannot advance beyond river");
         default:
             throw runtime_error("Invalid stage " + to_string((int) current_stage));
     }

@@ -6,3 +6,5 @@ venv/
 Makefile
 secrets/
 __pycache__/
+python/scripts/
+logs/

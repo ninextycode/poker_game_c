@@ -34,31 +34,31 @@ ActionTurnTracker::~ActionTurnTracker() {
 
 
 void ActionTurnTracker::smallBlind() {
-    runtimeErrorIfRoundEnded();
+    throwErrorIfRoundEnded();
     advanceToNextPlayer();
 }
 
 void ActionTurnTracker::bigBlind() {
-    runtimeErrorIfRoundEnded();
+    throwErrorIfRoundEnded();
     advanceToNextPlayer(true);
 }
 
 
 void ActionTurnTracker::betOrRaise() {
-    runtimeErrorIfRoundEnded();
+    throwErrorIfRoundEnded();
     updateEndPlayerAfterRaise();
     advanceToNextPlayer();
 }
 
 
 void ActionTurnTracker::checkOrCall() {
-    runtimeErrorIfRoundEnded();
+    throwErrorIfRoundEnded();
     advanceToNextPlayer();
 }
 
 
 void ActionTurnTracker::fold() {
-    runtimeErrorIfRoundEnded();
+    throwErrorIfRoundEnded();
     advanceToNextPlayer();
 }
 
@@ -68,9 +68,9 @@ int ActionTurnTracker::getCurrentPlayerIdx() {
 }
 
 
-void ActionTurnTracker::runtimeErrorIfRoundEnded() {
+void ActionTurnTracker::throwErrorIfRoundEnded() {
     if (current_player_idx == -1) {
-        throw runtime_error("No player can bet in this round");
+        throw logic_error("No player can bet in this round");
     }
 }
 
@@ -120,15 +120,14 @@ void ActionTurnTracker::advanceToNextPlayer(bool bb_ignore_end_of_round_check) {
         return;
     }
 
-    int n_checked = 0;
+    int prev_idx = current_player_idx;
     current_player_idx = (current_player_idx + 1) % hand_data->n_players;
     
-    while (!canBet(current_player_idx) && n_checked < hand_data->n_players) {
+    while (!canBet(current_player_idx) && prev_idx != current_player_idx) {
         current_player_idx = (current_player_idx + 1) % hand_data->n_players;
-        n_checked++;
     }
 
-    if (n_checked >= hand_data->n_players) {
+    if (current_player_idx == prev_idx) {
         current_player_idx = -1;  // all players are all-in or folded
     }
 }

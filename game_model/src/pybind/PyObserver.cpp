@@ -8,14 +8,17 @@
 
 void PyObserver::onGameStart(
     const vector<string>& player_names,
-    const vector<int>& player_stacks
+    const vector<int>& player_stacks,
+    int small_blind, int big_blind
 ) {
     PYBIND11_OVERRIDE_PURE(
         void,
         IObserver,
         onGameStart,
         player_names,
-        player_stacks
+        player_stacks,
+        small_blind,
+        big_blind
     );
 }
 

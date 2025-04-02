@@ -1,4 +1,4 @@
-#include "game_model/SimplePokerGame.h"
+#include "game_model/pybind/PySimplePokerGame.h"
 #include "game_model/Card.h"
 #include "game_model/hand_data/Hand.h"
 #include "game_model/GameData.h"
@@ -82,7 +82,9 @@ PYBIND11_MODULE(game_model_py, m) {
     py::class_<signal<void()>, shared_ptr<signal<void()>>>(
         m, "Signal"
     )
-        .def("__call__", static_cast<void (signal<void()>::*)()>(&signal<void()>::operator()));
+        .def("__call__",
+            static_cast<void (signal<void()>::*)()>(&signal<void()>::operator())
+        );
 
     // Add aliases for signal types
     m.attr("StopGameSignal") = m.attr("Signal");
@@ -108,6 +110,7 @@ PYBIND11_MODULE(game_model_py, m) {
     // Expose Pot class
     py::class_<Pot>(m, "Pot")
         .def(py::init<>())
+        .def(py::init<const vector<int>&, int>())
         .def_readwrite("players", &Pot::players)
         .def_readwrite("amount", &Pot::amount);
         
@@ -188,10 +191,10 @@ PYBIND11_MODULE(game_model_py, m) {
     py::class_<SimpleObserver, IObserver, shared_ptr<SimpleObserver>>(m, "SimpleObserver")
         .def(py::init<const std::string&>(),
              py::arg("prefix") = "[SimpleObserver]: ")
-        .def(py::init<std::ostream&, const std::string&>(),
+        .def(py::init<std::ostream*, const std::string&>(),
              py::arg("os"),
              py::arg("prefix"))
-        .def(py::init([](OStreamWrapper& wrapper, const std::string& prefix = "[SimpleObserver]: ") {
+        .def(py::init([](OStreamWrapper* wrapper, const std::string& prefix = "[SimpleObserver]: ") {
              return std::make_shared<SimpleObserver>(wrapper, prefix);
          }), py::arg("wrapper"), py::arg("prefix") = "[SimpleObserver]: ")
         .def("onGameStart", &SimpleObserver::onGameStart)
@@ -230,16 +233,16 @@ PYBIND11_MODULE(game_model_py, m) {
         .export_values();
 
     // Expose SimplePokerGame
-    py::class_<SimplePokerGame>(m, "SimplePokerGame")
+    py::class_<PySimplePokerGame>(m, "SimplePokerGame")
         .def(py::init<vector<int>, vector<shared_ptr<IPlayer>>, int, int, vector<shared_ptr<IObserver>>>(),
              py::arg("player_stacks"),
              py::arg("players"),
              py::arg("small_blind"),
              py::arg("big_blind"),
              py::arg("observers") = vector<shared_ptr<IObserver>>())
-        .def("getLaunchGameSignal", &SimplePokerGame::getLaunchGameSignal)
-        .def("getStopGameSignal", &SimplePokerGame::getStopGameSignal)
-        .def("getNextHandSignal", &SimplePokerGame::getNextHandSignal)
-        .def("isGameActive", &SimplePokerGame::isGameActive)
-        .def("gameFinished", &SimplePokerGame::gameFinished);
+        .def("getLaunchGameSignal", &PySimplePokerGame::getLaunchGameSignal)
+        .def("getStopGameSignal", &PySimplePokerGame::getStopGameSignal)
+        .def("getNextHandSignal", &PySimplePokerGame::getNextHandSignal)
+        .def("isGameActive", &PySimplePokerGame::isGameActive)
+        .def("gameFinished", &PySimplePokerGame::gameFinished);
 }

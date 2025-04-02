@@ -15,7 +15,10 @@ public:
     virtual ~IObserver() {};
 
     // Game state events
-    virtual void onGameStart(const vector<string>& player_names, const vector<int>& player_stacks) = 0;
+    virtual void onGameStart(
+        const vector<string>& player_names, const vector<int>& player_stacks,
+        int small_blind, int big_blind
+    ) = 0;
     virtual void onGameEnd(const vector<string>& player_names, const vector<int>& player_stacks) = 0;
     virtual void onHandStart(const vector<string>& player_names, const vector<int>& player_stacks) = 0;
     virtual void onHandEnd(const vector<string>& names, const vector<int>& stacks, const vector<SPot>& winning_pots) = 0;

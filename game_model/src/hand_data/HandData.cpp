@@ -168,7 +168,7 @@ BetResult HandData::collectBet(int amount) {
             action_turn_tracker.betOrRaise();
             break;
         default:
-            throw std::runtime_error("Invalid bet type");
+            throw runtime_error("Invalid bet type");
         }
     }
 
@@ -251,7 +251,7 @@ void HandData::calculateWinnings() {
             }
         }
     } else {
-        throw std::runtime_error("Hand is not finished");
+        throw logic_error("Hand has not finished");
     }
 
     this->winning_pots = bet_collector.getWinningsPots(

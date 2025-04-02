@@ -16,7 +16,10 @@ public:
     using IPlayer::IPlayer;
     const string& getName() override;
 
-    void onGameStart(const vector<string>& player_names, const vector<int>& player_stacks) override;
+    void onGameStart(
+        const vector<string>& player_names, const vector<int>& player_stacks,
+        int small_blind, int big_blind
+    ) override;
     void onGameEnd(const vector<string>& player_names, const vector<int>& player_stacks) override;
     
     void onPreflopStart() override;

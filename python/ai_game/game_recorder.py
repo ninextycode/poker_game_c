@@ -25,13 +25,14 @@ class GameRecorder:
             return "[folded]"
         return f"[{self._card_to_string(hand[0])}, {self._card_to_string(hand[1])}]"
     
-    def onGameStart(self, player_names, player_stacks):
+    def onGameStart(self, player_names, player_stacks, small_blind, big_blind):
         player_info = []
         for i in range(len(player_names)):
             player_info.append(f"{player_names[i]}:{player_stacks[i]}")
         
         players_str = ", ".join(player_info)
         event = f"Game Start: players=[{players_str}]"
+        event += f", small blind: {small_blind}, big blind: {big_blind}"
         self.record_event(event)
 
     def onGameEnd(self, player_names, player_stacks):
@@ -100,7 +101,7 @@ class GameRecorder:
             f"Stack: {player_stack}, " + \
             f"To call, need to bet {to_call} more, " + \
             f"Minimum raise is by {min_raise} (to {min_raise + total_stage_bet}), " + \
-            f"\"{self.player_name}\"'s total bet on this betting round is {total_stage_bet}"
+            f"{self.player_name} total bet on this betting round is {total_stage_bet}"
         self.record_event(event)
 
     def onBetAccepted(self, player_name, bet_type, current_bet, total_stage_bet, new_stack):

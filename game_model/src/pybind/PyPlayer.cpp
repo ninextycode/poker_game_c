@@ -133,14 +133,17 @@ void PyPlayer::makeBetAttempt(int bet_value) {
 }
 
 void PyPlayer::onGameStart(
-    const std::vector<std::string>& player_names, const std::vector<int>& player_stacks
+    const std::vector<std::string>& player_names, const std::vector<int>& player_stacks,
+    int small_blind, int big_blind
 ) {
     PYBIND11_OVERRIDE_PURE(
         void,
         IPlayer,
         onGameStart,
         player_names,
-        player_stacks
+        player_stacks,
+        small_blind,
+        big_blind
     );
 }
 

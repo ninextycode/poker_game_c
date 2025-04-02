@@ -29,7 +29,7 @@ void Deck::destroyCard(int card) {
             cards[i] = -1;
         }
     }
-    throw runtime_error("Card " + to_string(card) + " does not exist");
+    throw out_of_range("Card " + to_string(card) + " does not exist");
 }
 
 int Deck::drawCard() {
@@ -38,7 +38,7 @@ int Deck::drawCard() {
     }
 
     if (cards.size() == 0) {
-        throw runtime_error("No more cards in deck");
+        throw out_of_range("No more cards in deck");
     }
     
     int card = cards.back();

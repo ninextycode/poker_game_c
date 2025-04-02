@@ -25,7 +25,7 @@ public:
     
 private:
     void advanceToNextPlayer(bool bb_ignore_end_of_round_check = false);  
-    void runtimeErrorIfRoundEnded();
+    void throwErrorIfRoundEnded();
     void updateEndPlayerAfterRaise();  
     
     HandData* hand_data;

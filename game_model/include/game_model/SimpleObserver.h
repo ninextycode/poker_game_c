@@ -11,9 +11,12 @@
 class SimpleObserver : public IObserver {
 public:
     SimpleObserver(const string& prefix = "[SimpleObserver]: ");
-    SimpleObserver(ostream& os, const string& prefix);
+    SimpleObserver(ostream* os, const string& prefix);
 
-    void onGameStart(const vector<string>& player_names, const vector<int>& player_stacks) override;
+    void onGameStart(
+        const vector<string>& player_names, const vector<int>& player_stacks,
+        int small_blind, int big_blind
+    ) override;
     void onGameEnd(const vector<string>& player_names, const vector<int>& player_stacks) override;
     void onHandStart(const vector<string>& player_names, const vector<int>& player_stacks) override;
     void onHandEnd(const vector<string>& names, const vector<int>& stacks, const vector<SPot>& winning_pots) override;
@@ -34,8 +37,11 @@ public:
     void onPlayerBetTurn(const string& player_name, int total_stage_bet, int to_call, int min_raise, int player_stack) override;
     void onPlayerBetAccepted(const string& player_name, BetType bet_type, int current_bet, int total_stage_bet, int new_stack) override;
 
-private:   
-    ostream& os;
+    void switchStream(ostream* os); 
+
+private:
+    ostream& get_os();
+    ostream* os;
     string prefix;
 
     void printHandPots(const vector<SPot>& pots);

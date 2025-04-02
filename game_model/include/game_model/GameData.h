@@ -71,6 +71,9 @@ public:
 
     bool gameFinished();
 
+    int getSmallBlind() const;
+    int getBigBlind() const;
+
 private:    
     SPot convertPot(const Pot& pot);
 

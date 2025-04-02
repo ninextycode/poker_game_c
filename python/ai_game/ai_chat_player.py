@@ -1,6 +1,6 @@
 import game_model_py as gm
-from game_recorder import GameRecorder
-from openai_poker_chat import make_completion_request, get_assistant_message, system_prompt
+from ai_game.game_recorder import GameRecorder
+from ai_game.openai_poker_chat import make_completion_request, get_assistant_message, system_prompt
 
 
 class AIChatPlayer(gm.IPlayer):
@@ -70,7 +70,6 @@ class AIChatPlayer(gm.IPlayer):
         self.message_list.append(prompt)
         self.message_list.append(get_assistant_message(message.content))
 
-
         print()
         print(self.getName())
         for message in self.message_list:
@@ -119,8 +118,8 @@ class AIChatPlayer(gm.IPlayer):
         self.recorder.onBetAccepted(player_name, bet_type, current_bet, total_stage_bet, new_stack)
 
 
-    def onGameStart(self, player_names, player_stacks):
-        self.recorder.onGameStart(player_names, player_stacks)
+    def onGameStart(self, player_names, player_stacks, small_blind, big_blind):
+        self.recorder.onGameStart(player_names, player_stacks, small_blind, big_blind)
 
     def onGameEnd(self, player_names, player_stacks):
         self.recorder.onGameEnd(player_names, player_stacks)
