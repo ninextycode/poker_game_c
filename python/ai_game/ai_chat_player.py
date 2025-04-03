@@ -94,30 +94,38 @@ class AIChatPlayer(gm.IPlayer):
 
     def onIllegalBetValue(self, attempted_bet, total_stage_bet, to_call, min_raise, player_stack):
         # Print warning
-        print(f"Warning: Illegal bet value {attempted_bet} from stack of {player_stack}. Correcting bet.")
+        message_lines = [
+            f"Warning: Illegal bet value {attempted_bet} from stack of {player_stack}. Correcting bet."
+        ]
         
         # Correct the bet value
         if attempted_bet < to_call:
             # If attempted bet is less than minimum call, fold
             corrected_bet = min(to_call, player_stack)
-            print(f"Bet too low to call. Increasing to {corrected_bet}.")
+            message_lines.append(f"Bet too low to call. Increasing to {corrected_bet}.")
         elif attempted_bet < to_call + min_raise and attempted_bet > to_call:
             # If attempted bet is more than call but less than minimum raise, call
             corrected_bet = min(to_call, player_stack)
-            print(f"Bet too low for a raise. Calling {corrected_bet}.")
+            message_lines.append(f"Bet too low for a raise. Calling {corrected_bet}.")
         elif attempted_bet > player_stack:
             # If attempted bet is more than player stack, all-in
             corrected_bet = player_stack
-            print(f"Bet exceeds stack. Going all-in with {player_stack}.")
+            message_lines.append(f"Bet exceeds stack. Going all-in with {player_stack}.")
         else:
             # This should not happen but just in case
             corrected_bet = min(to_call, player_stack)
-            print(f"Unhandled case. Defaulting to call {corrected_bet}.")
+            message_lines.append(f"Unhandled case. Defaulting to call {corrected_bet}.")
 
-        self.recorder.record_event(
-            f"{self.getName()}: Illegal bet value: {attempted_bet} from stack of {player_stack}. Corrected to {corrected_bet}."
+        message_lines.append(
+            f"{self.getName()}: Illegal bet value: {attempted_bet} " + 
+            f"from stack of {player_stack}. Corrected to {corrected_bet}."
         )
-                
+
+        for l in message_lines: 
+            self.recorder.record_event(l)
+            
+        print("\n".join(message_lines))
+
         # Make corrected bet
         self.makeBetAttempt(corrected_bet)
 

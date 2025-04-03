@@ -36,6 +36,10 @@ public:
     bool gameFinished();
     bool isGameActive() { return !game_stopped; }
 
+    int getNActivePlayers();
+    const vector<string>& getActivePlayerNames();
+    vector<int> getActivePlayerStacks();
+
 protected:
     // make this methods virtual to allow python version to release GIL
     virtual void waitForDecisionConditionVariable(); 

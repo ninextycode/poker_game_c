@@ -110,7 +110,6 @@ vector<Pot> BetCollector::getWinningsPots(vector<int> hand_ranks) const {
                 best_rank = hand_ranks[player_idx];
                 winnings_pot.players = {player_idx};
             } else if (hand_ranks[player_idx] == best_rank) {
-                winnings_pot.players.clear();
                 winnings_pot.players.push_back(player_idx);
             }
         }
@@ -122,7 +121,7 @@ vector<Pot> BetCollector::getWinningsPots(vector<int> hand_ranks) const {
 }
 
 
-vector<int> BetCollector::winningsPotsToWinnings(int n_players, vector<Pot> winnings_pots) {
+vector<int> BetCollector::winningsPotsToWinnings(int n_players, const vector<Pot>& winnings_pots) {
     vector<int> wins(n_players, 0);
 
     for (size_t i = 0; i < winnings_pots.size(); i++) {

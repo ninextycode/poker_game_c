@@ -75,6 +75,18 @@ bool SimplePokerGame::gameFinished() {
     return game_data->gameFinished();
 }
 
+int SimplePokerGame::getNActivePlayers() {
+    return game_data->getActivePlayerNames().size();
+}
+
+const vector<string>& SimplePokerGame::getActivePlayerNames() {
+    return game_data->getActivePlayerNames();
+}
+
+vector<int> SimplePokerGame::getActivePlayerStacks() {
+    return game_data->getActivePlayerStacks();
+}
+
 void SimplePokerGame::registerGameControlHandlers() {
     launch_game_signal->connect(
         bind(&SimplePokerGame::onGameLaunched, this)

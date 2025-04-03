@@ -14,7 +14,7 @@ class HandData;
 class BetCollector {
 public:
     static vector<int> winningsPotsToWinnings(
-        int n_players, vector<Pot> winnings_pots
+        int n_players, const vector<Pot>& winnings_pots
     );
 
     BetCollector(HandData* hand_data);

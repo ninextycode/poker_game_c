@@ -257,7 +257,10 @@ PYBIND11_MODULE(game_model_py, m) {
         .def("getStopGameSignal", &PySimplePokerGame::getStopGameSignal)
         .def("getNextHandSignal", &PySimplePokerGame::getNextHandSignal)
         .def("isGameActive", &PySimplePokerGame::isGameActive)
-        .def("gameFinished", &PySimplePokerGame::gameFinished);
+        .def("gameFinished", &PySimplePokerGame::gameFinished)
+        .def("getNActivePlayers", &PySimplePokerGame::getNActivePlayers)
+        .def("getActivePlayerNames", &PySimplePokerGame::getActivePlayerNames)
+        .def("getActivePlayerStacks", &PySimplePokerGame::getActivePlayerStacks);
 
 
     py::class_<IDealer, PyDealer, shared_ptr<IDealer>>(m, "IDealer")

@@ -72,9 +72,6 @@ const vector<Hand>& GameCards::getHands() const {
     return player_hands;
 }
 
-
-#include "game_model/Combination.h"
-#include <iostream>
 vector<int> GameCards::getHandRanks() {
     vector<int> ranks(player_hands.size(), 0);
 

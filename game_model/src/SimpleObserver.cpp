@@ -1,7 +1,7 @@
 #include "game_model/SimpleObserver.h"
 
 SimpleObserver::SimpleObserver(ostream* os, const string& prefix) : 
-    os(os), prefix(prefix) {
+    os(os), prefix(prefix), hand_count(0), community_cards() {
 }
 
 SimpleObserver::SimpleObserver(const string& prefix) : 
@@ -42,38 +42,50 @@ void SimpleObserver::onGameEnd(const vector<string>& player_names, const vector<
 }
 
 void SimpleObserver::onHandStart(const vector<string>& player_names, const vector<int>& player_stacks) {
-    get_os() << prefix << "Hand started with players: ";
+    int hand_ord = hand_count + 1;
+    community_cards.clear();
+
+    get_os() << prefix << "Hand #" << hand_ord << " started" << endl;
+    get_os() << prefix << "Players: " << endl;
     for (size_t i = 0; i < player_names.size(); ++i) {
-        get_os() << player_names[i];
+        get_os() << prefix << "  " << player_names[i];
         if (i == player_names.size() - 1) {
-            get_os() << " (dealer)";
+            get_os() << prefix << "(dealer)";
         }
-        get_os() << " (" << player_stacks[i] << " chips)";
-        if (i < player_names.size() - 1) get_os() << ", ";
+        get_os() << prefix << ": " << player_stacks[i] << " chips" << endl;
     }
-    get_os() << endl;
 }
 
 void SimpleObserver::onHandEnd(const vector<string>& names, const vector<int>& stacks, const vector<SPot>& winning_pots) {
-    get_os() << prefix << "Hand ended with stacks: ";
-    for (size_t i = 0; i < names.size(); ++i) {
-        get_os() << names[i] << " (" << stacks[i] << " chips)";
-        if (i < names.size() - 1) get_os() << ", ";
-    }
-    get_os() << endl;
+    int hand_ord = hand_count + 1;
     
     get_os() << prefix << "Winning pots:" << endl;
     for (const auto& pot : winning_pots) {
-        get_os() << prefix << "  Pot of " << pot.amount << " chips won by: ";
+        get_os() << prefix << "  Pot of " << pot.amount << " chips ";
+
+        if (pot.players.size() > 1) {
+            get_os() <<"split between: ";
+        } else {
+            get_os() <<"won by: ";
+        }
+
         for (size_t i = 0; i < pot.players.size(); ++i) {
             get_os() << pot.players[i];
             if (i < pot.players.size() - 1) get_os() << ", ";
         }
         get_os() << endl;
     }
+    
+    get_os() << prefix << "New stacks:" << endl;
+    for (size_t i = 0; i < names.size(); ++i) {
+        get_os() << "  " << names[i] << ": " << stacks[i] << " chips" << endl;
+    }
 
+    get_os() << prefix << "Hand #" << hand_ord << " ended" << endl;
     // separate hands with a new line
     get_os() << endl;
+
+    hand_count++;
 }
 
 void SimpleObserver::onPreflopStart() {
@@ -89,6 +101,10 @@ void SimpleObserver::onFlopStart(int card1, int card2, int card3) {
     get_os() << prefix << "Flop: " << Card::cardIndexToString(card1) << ", " 
        << Card::cardIndexToString(card2) << ", " 
        << Card::cardIndexToString(card3) << endl;
+    
+    community_cards.push_back(card1);
+    community_cards.push_back(card2);
+    community_cards.push_back(card3);
 }
 
 void SimpleObserver::onFlopEnd(const vector<SPot>& pots) {
@@ -98,6 +114,8 @@ void SimpleObserver::onFlopEnd(const vector<SPot>& pots) {
 
 void SimpleObserver::onTurnStart(int card) {
     get_os() << prefix << "Turn: " << Card::cardIndexToString(card) << endl;
+    community_cards.push_back(card);
+    this->logCommunityCards();
 }
 
 void SimpleObserver::onTurnEnd(const vector<SPot>& pots) {
@@ -107,6 +125,8 @@ void SimpleObserver::onTurnEnd(const vector<SPot>& pots) {
 
 void SimpleObserver::onRiverStart(int card) {
     get_os() << prefix << "River: " << Card::cardIndexToString(card) << endl;
+    community_cards.push_back(card);
+    this->logCommunityCards();
 }
 
 void SimpleObserver::onRiverEnd(const vector<SPot>& pots) {
@@ -120,16 +140,12 @@ void SimpleObserver::onShowdown(
     const vector<Hand>& player_hands
 ) {
     get_os() << prefix << "Showdown!" << endl;
-    get_os() << prefix << "Community cards: ";
-    for (size_t i = 0; i < community_cards.size(); ++i) {
-        get_os() << Card::cardIndexToString(community_cards[i]);
-        if (i < community_cards.size() - 1) get_os() << ", ";
-    }
+    this->logCommunityCards();
 
     vector<Combination> player_combinations = \
         Combination::calculateCombinations(community_cards, player_hands);
 
-    get_os() << endl << prefix << "Player hands: " << endl;
+    get_os() << prefix << "Player hands: " << endl;
     for (size_t i = 0; i < player_names.size(); ++i) {
         get_os() << prefix << "  " << player_names[i] << ": ";
         if (player_hands[i][0] != -1) {
@@ -198,4 +214,13 @@ void SimpleObserver::printHandPots(const vector<SPot>& pots) {
         }
         get_os() << endl;
     }
+}
+
+void SimpleObserver::logCommunityCards() {
+    get_os() << prefix << "Community cards: ";
+    for (size_t i = 0; i < community_cards.size(); ++i) {
+        get_os() << Card::cardIndexToString(community_cards[i]);
+        if (i < community_cards.size() - 1) get_os() << ", ";
+    }
+    get_os() << endl;
 }

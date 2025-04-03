@@ -40,9 +40,15 @@ public:
     void switchStream(ostream* os); 
 
 private:
+    void logCommunityCards();
+
     ostream& get_os();
     ostream* os;
     string prefix;
+
+    int hand_count;
+
+    vector<int> community_cards;
 
     void printHandPots(const vector<SPot>& pots);
 };
