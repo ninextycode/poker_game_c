@@ -9,7 +9,3 @@ class PokerAIResponse(BaseModel):
     reasoning: str
     success: bool 
     error_message: Optional[str]
-
-
-    
-PokerAIResponse.json_schema = PokerAIResponse.model_json_schema()

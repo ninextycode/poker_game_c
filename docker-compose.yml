@@ -1,4 +1,14 @@
 services:
+  redis_service:
+    restart: unless-stopped
+    image: redis:alpine
+    volumes:
+      - redis_volume:/data
+    command: redis-server --appendonly yes
+    ports:
+      - "6379:6379"
+    networks:
+      - poker_network
 
   postgres_service:
     image: postgres:17.4
@@ -8,7 +18,7 @@ services:
       POSTGRES_USER_FILE: /run/secrets/user
       POSTGRES_PASSWORD_FILE: /run/secrets/password
     networks:
-      - postgres_network
+      - poker_network
     volumes:
       - postgres_volume:/var/lib/postgresql/data
     ports:
@@ -24,13 +34,14 @@ services:
     ports:
       - 8080:8080
     networks:
-      - postgres_network
+      - poker_network
 
 volumes:
   postgres_volume:
-
+  redis_volume:
+  
 networks:
-  postgres_network:
+  poker_network:
 
 secrets:
   database:

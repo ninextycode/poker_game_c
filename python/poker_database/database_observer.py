@@ -12,8 +12,6 @@ import time
 logger = logging.getLogger(__name__)
 
 
-
-
 class DatabaseObserver(gm.IObserver):
     """
     This class is an observer that records game events to a database.
@@ -128,8 +126,6 @@ class DatabaseObserver(gm.IObserver):
 
     def _update_hand_players_final_stacks(self, player_names: List[str], player_stacks: List[int]) -> None:
         """Update hand players with their final stacks"""
-
-            
         session = self.get_session()
         for name, stack in zip(player_names, player_stacks):
             player_id = self._get_player_id(name)
@@ -278,12 +274,12 @@ class DatabaseObserver(gm.IObserver):
         self._record_pots(pots)
 
 
-    def onFlopStart(self, card1: int, card2: int, card3: int) -> None:
+    def onFlopStart(self, card0: int, card1: int, card2: int) -> None:
         """Record flop cards"""
         self.current_stage = schema.Stage.FLOP
+        self.current_hand.community_flop_0 = card0
         self.current_hand.community_flop_1 = card1
         self.current_hand.community_flop_2 = card2
-        self.current_hand.community_flop_3 = card3
         self.get_session().flush()
 
 

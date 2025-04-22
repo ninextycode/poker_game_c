@@ -1,0 +1,96 @@
+.appContainer {
+  max-width: 800px;
+  margin: 0 auto;
+  padding: 20px;
+  font-family: Arial, sans-serif;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.title {
+  color: #333;
+  margin-bottom: 20px;
+}
+
+.controls {
+  margin: 20px 0;
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  justify-content: center;
+  width: 100%;
+}
+
+.inputGroup {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.inputLabel {
+  font-weight: bold;
+  color: #333;
+}
+
+.textInput {
+  padding: 9px 12px;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  font-size: 16px;
+  width: 150px;
+}
+
+.fetchButton {
+  padding: 10px 20px;
+  font-size: 16px;
+  background-color: #1e88e5; /* Blue color */
+  color: white;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background-color 0.3s;
+}
+
+.fetchButton:hover {
+  background-color: #1565c0; /* Darker blue on hover */
+}
+
+.fetchButton:disabled {
+  background-color: #90caf9; /* Lighter blue when disabled */
+  cursor: not-allowed;
+}
+
+.errorMessage {
+  color: #d32f2f;
+  margin: 10px 0;
+  padding: 10px;
+  border-radius: 4px;
+  background-color: #ffebee;
+  width: 100%;
+  text-align: center;
+}
+
+.errorText {
+  color: #d32f2f;
+}
+
+.outputContainer {
+  margin-top: 20px;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.outputField {
+  width: 100%;
+  min-height: 300px;
+  padding: 12px;
+  font-family: monospace;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  resize: vertical;
+  text-align: left;
+}

@@ -1,5 +1,6 @@
 import sqlalchemy as sa
-from sqlalchemy.orm import relationship, DeclarativeBase
+from sqlalchemy.orm import relationship, DeclarativeBase, Mapped
+from sqlalchemy.orm.collections import mapped_collection
 import enum
 from datetime import datetime, timezone
 from sqlalchemy.ext.associationproxy import association_proxy
@@ -76,7 +77,7 @@ class Player(Base):
     name = sa.Column(sa.String(100), nullable=False, index=True)
     
     # Relationships
-    hands_played = relationship("HandPlayer", back_populates="player")
+    hands_played: Mapped[list["HandPlayer"]] = relationship("HandPlayer", back_populates="player")
 
 
 class Hand(Base):
@@ -124,17 +125,22 @@ class Hand(Base):
     reached_showdown = sa.Column(sa.Boolean, default=False)
     
     # Relationships
-    players = relationship(
+    players: Mapped[list["HandPlayer"]] = relationship(
         "HandPlayer", back_populates="hand", lazy="joined",
         cascade="all, delete-orphan", order_by="HandPlayer.seat_number"
     )
-    actions = relationship(
+    actions: Mapped[list["Action"]] = relationship(
         "Action", back_populates="hand", order_by="Action.action_no", lazy="joined",
         cascade="all, delete-orphan"
     )
-    pots = relationship(
+    pots: Mapped[list["Pot"]] = relationship(
         "Pot", back_populates="hand",
         order_by="Pot.pot_index", cascade="all, delete-orphan",
+        lazy="joined"
+    )
+    winning_pots: Mapped[list["PotDistribution"]] = relationship(
+        "PotDistribution", back_populates="hand",
+        order_by="PotDistribution.pot_index", cascade="all, delete-orphan",
         lazy="joined"
     )
 
@@ -169,7 +175,7 @@ class HandPlayer(Base):
     starting_stack = sa.Column(sa.Integer, nullable=False)
     hand_card_0 = sa.Column(sa.Integer, nullable=True)
     hand_card_1 = sa.Column(sa.Integer, nullable=True)
-    final_stack = sa.Column(sa.Integer, nullable=True)
+    final_stack = sa.Column(sa.Integer, nullable=True) # TODO change to false
     net_change = sa.Column(sa.Integer, nullable=True)
     
     # Showdown information
@@ -182,9 +188,11 @@ class HandPlayer(Base):
     was_all_in = sa.Column(sa.Boolean, default=False)
     
     # Relationships
-    hand = relationship("Hand", back_populates="players")
-    player = relationship("Player", back_populates="hands_played")
+    hand: Mapped["Hand"] = relationship("Hand", back_populates="players")
+    player: Mapped["Player"] = relationship("Player", back_populates="hands_played")
     
+    # Proxy property to access player name directly
+    name = association_proxy("player", "name")
 
 
 class Action(Base):
@@ -205,16 +213,17 @@ class Action(Base):
     amount = sa.Column(sa.Integer, nullable=False) 
     
     # Relationships
-    hand = relationship("Hand", back_populates="actions")
-    player = relationship("Player")
+    hand: Mapped["Hand"] = relationship("Hand", back_populates="actions")
+    player: Mapped["Player"] = relationship("Player", lazy="joined")
     # Optional timing information - how long the action took in milliseconds
     decision_time_ms = sa.Column(sa.Integer, nullable=True)
+    
 
 class PotDistribution(Base):
     """
     Tracks how pot money is distributed to winners at the end of a hand.
     Useful for complex scenarios with multiple pots, split pots, or partial wins.
-    Records which players won which portions of the total pot amount.
+    Records which players won which amount of chips and from which pot.
     """
     __tablename__ = "pot_distributions"
     
@@ -225,8 +234,8 @@ class PotDistribution(Base):
     pot_index = sa.Column(sa.Integer, nullable=False)  # 0 - "main", 1... - "side"
     
     # Relationships
-    hand = relationship("Hand")
-    player = relationship("Player")
+    hand: Mapped["Hand"] = relationship("Hand", back_populates="winning_pots")
+    player: Mapped["Player"] = relationship("Player")
 
 
 class HandGroup(Base):
@@ -240,11 +249,12 @@ class HandGroup(Base):
     created_at = sa.Column(sa.DateTime, default=lambda : datetime.now(timezone.utc))
     
     # Relationship to associate hands in a specific order
-    hand_group_hands = relationship(
+    hand_group_hands: Mapped[list["HandGroupHand"]] = relationship(
         "HandGroupHand",
         back_populates="hand_group",
         cascade="all, delete-orphan",
-        order_by="HandGroupHand.hand_index"
+        order_by="HandGroupHand.hand_index",
+        lazy="joined",
     )
 
 
@@ -255,20 +265,19 @@ class HandGroupHand(Base):
     a specific order within each group.
     """
     __tablename__ = "hand_group_hands"
-    id = sa.Column(sa.Integer, primary_key=True)
-    hand_group_id = sa.Column(sa.Integer, sa.ForeignKey('hand_groups.id'), nullable=False)
-    hand_id = sa.Column(sa.Integer, sa.ForeignKey('hands.hand_id'), nullable=False)
+    hand_group_id = sa.Column(sa.Integer, sa.ForeignKey('hand_groups.id'), primary_key=True)
+    hand_id = sa.Column(sa.Integer, sa.ForeignKey('hands.hand_id'), primary_key=True)
     hand_index = sa.Column(sa.Integer, nullable=False)  # Defines the order within the group
     
-    hand_group = relationship("HandGroup", back_populates="hand_group_hands")
-    hand = relationship("Hand")
+    hand_group: Mapped["HandGroup"] = relationship("HandGroup", back_populates="hand_group_hands")
+    hand: Mapped["Hand"] = relationship("Hand")
 
 
 class Pot(Base):
     """
     Represents a pot of chips in a poker hand that players compete for.
     Tracks main pot and side pots separately with their amounts and eligible players.
-    Records which betting stage created the pot and its position in the pot hierarchy.
+    Records which betting stage created the pot.
     Folded players are not considered as contestants for the pot.
     """
     __tablename__ = "pots"
@@ -281,10 +290,10 @@ class Pot(Base):
     amount = sa.Column(sa.Integer, nullable=False)  # Total chips in this pot
     
     # Relationships
-    hand = relationship("Hand", back_populates="pots")
+    hand: Mapped["Hand"] = relationship("Hand", back_populates="pots")
         
     # Relationship to PotContestant as a private collection.
-    _pot_contestants = relationship("PotContestant", back_populates="pot", cascade="all, delete-orphan")
+    _pot_contestants: Mapped[list["PotContestant"]] = relationship("PotContestant", back_populates="pot", cascade="all, delete-orphan")
     # Association proxy gives you a list of Player objects from the PotContestant entries.
     contestants = association_proxy("_pot_contestants", "player")
 
@@ -300,5 +309,5 @@ class PotContestant(Base):
     player_id = sa.Column(sa.Integer, sa.ForeignKey("players.player_id"), primary_key=True)
     
     # Relationships back to Pot and Player
-    pot = relationship("Pot", back_populates="_pot_contestants")
-    player = relationship("Player")
+    pot: Mapped["Pot"] = relationship("Pot", back_populates="_pot_contestants")
+    player: Mapped["Player"] = relationship("Player")
