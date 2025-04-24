@@ -20,9 +20,16 @@ SessionLocal = sa.orm.sessionmaker(
 )
 
 
-def get_session():
+def get_session_dependency():
     db = SessionLocal()
     try:
         yield db
     finally:
         db.close()
+
+
+def get_session():
+    global _engine
+    if _engine is None:
+        init_sqlalchemy_engine()
+    return sa.orm.Session(_engine, expire_on_commit=False)

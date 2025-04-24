@@ -55,7 +55,7 @@ interface CardProps extends CardBaseProps {
     faceDown?: boolean; // More explicit than an enum
 }
 
-function Card(props: CardProps) {
+export function Card(props: CardProps) {
     const { card, faceDown, ...rest } = props;
     
     // Logic for which component to render
@@ -69,6 +69,41 @@ function Card(props: CardProps) {
         // No card and not face down - render empty placeholder
         return <EmptyCard {...rest} />;
     }
+}
+
+
+interface CardSpanProps {
+    card: CardModel;
+}
+
+export function CardSpan({ card }: CardSpanProps) {
+    // Define color based on suit
+    const suitColorClasses = {
+        h: 'text-red-500',
+        d: 'text-blue-600',
+        c: 'text-green-600',
+        s: 'text-black'
+    };
+    
+    // Define suit symbols
+    const suitSymbols = {
+        h: '\u2665\uFE0E', // Heart (U+2665)
+        d: '\u2666\uFE0E', // Diamond (U+2666)
+        c: '\u2663\uFE0E', // Club (U+2663)
+        s: '\u2660\uFE0E'  // Spade (U+2660)
+    };
+    // \uFE0E postfix make it color-able
+    
+    return (
+        <span 
+            className={
+                `bg-white rounded px-1 py-0.5 inline-flex items-center font-bold shadow-sm
+                ${suitColorClasses[card.suit]}`
+            }
+        >
+            {card.rank}{suitSymbols[card.suit]}
+        </span>
+    );
 }
 
 export default Card;

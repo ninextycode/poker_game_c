@@ -66,7 +66,8 @@ public:
 
     bool handFinished();
 
-    vector<SPot> finalizeCurrentHand();
+    vector<SPot> finalizeCurrentHandStacks();
+    void preparePlayersForNextHand();
     vector<int> getHandRanks();
 
     bool gameFinished();
@@ -79,7 +80,6 @@ private:
 
     int getNActivePlayers();
     void updatePlayerIndices();
-    void movePlayersForNextHand();
 
     int small_blind;
     int big_blind;

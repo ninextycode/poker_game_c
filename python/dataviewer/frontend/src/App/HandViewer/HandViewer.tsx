@@ -1,10 +1,8 @@
 import { useState } from 'react';
-import styles from './HandViewer.module.css';
 import { getHandHistory } from 'src/client/sdk.gen';
 import InteractiveTable from 'src/components/InteractiveTable/InteractiveTable';
 import HandGroupPicker from 'src/components/HandGroupPicker/HandGroupPicker'
 import { HandGroup, HandHistoryResponse } from 'src/client/index'
-import { Hand } from 'src/components/classes/Card';
 
 
 
@@ -40,7 +38,7 @@ interface HandIdInputFormProps {
 }
 
 function HandIdInputForm({ onHandRequested }: HandIdInputFormProps) {
-    const [handId, setHandId] = useState<number>(476);
+    const [handId, setHandId] = useState<number>(501);
     
     function handleHandIdChange(e: React.ChangeEvent<HTMLInputElement>) {
         setHandId(parseInt(e.target.value, 10));

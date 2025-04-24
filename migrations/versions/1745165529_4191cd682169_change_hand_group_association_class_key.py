@@ -18,18 +18,6 @@ branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
 
-    # old
-    # __tablename__ = "hand_group_hands"
-    # id = sa.Column(sa.Integer, primary_key=True)
-    # hand_group_id = sa.Column(sa.Integer, sa.ForeignKey('hand_groups.id'), nullable=False)
-    # hand_id = sa.Column(sa.Integer, sa.ForeignKey('hands.hand_id'), nullable=False)
-
-    # new
-    # __tablename__ = "hand_group_hands"
-    # hand_group_id = sa.Column(sa.Integer, sa.ForeignKey('hand_groups.id'), primary_key=True)
-    # hand_id = sa.Column(sa.Integer, sa.ForeignKey('hands.hand_id'), primary_key=True)
-    # hand_index = sa.Column(sa.Integer, nullable=False)  # Defines the order within the group
-
 
 def upgrade() -> None:
     print(f"running upgrade for revision {revision}")

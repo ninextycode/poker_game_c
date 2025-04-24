@@ -14,6 +14,19 @@ export type HttpValidationError = {
     detail?: Array<ValidationError>;
 };
 
+export type HandCombination = {
+    combination_type: HandCombinationTypeStr;
+    sorted_cards: [
+        number,
+        number,
+        number,
+        number,
+        number
+    ];
+};
+
+export type HandCombinationTypeStr = 'HIGH_CARD' | 'PAIR' | 'TWO_PAIR' | 'THREE_OF_A_KIND' | 'STRAIGHT' | 'FLUSH' | 'FULL_HOUSE' | 'FOUR_OF_A_KIND' | 'STRAIGHT_FLUSH' | 'ROYAL_FLUSH';
+
 export type HandGroup = {
     name: string;
     group_id: number;
@@ -41,6 +54,7 @@ export type HandInfo = {
     community_cards: Array<number>;
     pots_after_stage: Array<Array<Pot>>;
     winning_pots: Array<PotWinning>;
+    hand_combinations: Array<HandCombination | null>;
 };
 
 export type HandState = {

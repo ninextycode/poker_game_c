@@ -29,6 +29,8 @@ export class Card {
     }
 
     static fromInt(code: number): Card | undefined {
+        // TODO find better encoding for missing and face down cards
+        // now negative card is "face down"
         if (code < 0) {
             return undefined;
         }

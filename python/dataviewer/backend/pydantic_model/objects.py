@@ -1,6 +1,12 @@
 from decimal import Decimal
 from pydantic import BaseModel, ConfigDict
 import poker_database.schema as db_schema
+import enum
+
+HandCombinationTypeStr = enum.Enum(
+    "HandCombinationTypeStr", 
+    [(c_t.name, c_t.name) for c_t in db_schema.HandCombinationType]
+)
 
 
 class BaseModelValidate(BaseModel, validate_assignment=True):
@@ -34,9 +40,15 @@ class HandState(BaseModelValidate):
     last_action: Action | None
 
     def copy(self) -> "HandState":
+        # sets last_action to None - as indended 
         self_copy = self.model_copy(deep=True)
         self_copy.last_action = None
         return self_copy
+
+
+class HandCombination(BaseModelValidate):
+    combination_type: HandCombinationTypeStr # type: ignore
+    sorted_cards: tuple[int, int, int, int, int]
 
 
 class HandInfo(BaseModelValidate):
@@ -49,7 +61,8 @@ class HandInfo(BaseModelValidate):
     # use a list for pots from after preflop to after river 
     pots_after_stage: list[list[Pot]]
     winning_pots: list[PotWinning]
-
+    hand_combinations: list[HandCombination | None]
+    
 
 class HandHistoryResponse(BaseModelValidate):
     info: HandInfo

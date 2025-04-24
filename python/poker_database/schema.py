@@ -53,7 +53,7 @@ class ActionType(enum.Enum):
     ALLIN_RAISE = "ALLIN_RAISE"
 
 
-class HandCombination(enum.Enum):
+class HandCombinationType(enum.Enum):
     HIGH_CARD = 0
     PAIR = 1
     TWO_PAIR = 2
@@ -125,7 +125,7 @@ class Hand(Base):
     reached_showdown = sa.Column(sa.Boolean, default=False)
     
     # Relationships
-    players: Mapped[list["HandPlayer"]] = relationship(
+    hand_players: Mapped[list["HandPlayer"]] = relationship(
         "HandPlayer", back_populates="hand", lazy="joined",
         cascade="all, delete-orphan", order_by="HandPlayer.seat_number"
     )
@@ -184,11 +184,12 @@ class HandPlayer(Base):
     best_card_2 = sa.Column(sa.Integer, nullable=True)
     best_card_3 = sa.Column(sa.Integer, nullable=True)
     best_card_4 = sa.Column(sa.Integer, nullable=True)
-    hand_combination_type = sa.Column(psql.ENUM(HandCombination), nullable=True)
+    hand_combination_type = sa.Column(psql.ENUM(HandCombinationType), nullable=True)
     was_all_in = sa.Column(sa.Boolean, default=False)
-    
+    reached_showdown = sa.Column(sa.Boolean, default=False)
+
     # Relationships
-    hand: Mapped["Hand"] = relationship("Hand", back_populates="players")
+    hand: Mapped["Hand"] = relationship("Hand", back_populates="hand_players")
     player: Mapped["Player"] = relationship("Player", back_populates="hands_played")
     
     # Proxy property to access player name directly

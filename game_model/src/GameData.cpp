@@ -60,7 +60,7 @@ void GameData::updatePlayerIndices() {
 }
 
 
-void GameData::movePlayersForNextHand() {
+void GameData::preparePlayersForNextHand() {
     const string& last_front_player = active_player_names.front();
 
     vector<string> new_active_player_names;
@@ -260,7 +260,7 @@ const vector<int>& GameData::getCommunityCards() {
     return hand_data->getCommunityCards();
 }
 
-vector<SPot> GameData::finalizeCurrentHand() {
+vector<SPot> GameData::finalizeCurrentHandStacks() {
     hand_data->calculateWinnings();
 
     vector<Pot> hand_pots = hand_data->getWinningsPots();
@@ -275,8 +275,6 @@ vector<SPot> GameData::finalizeCurrentHand() {
     for (size_t i = 0; i < active_player_names.size(); i++) {
         player_stack_map.at(active_player_names[i]) = final_stacks[i];
     }
-
-    movePlayersForNextHand();
 
     return game_pots;
 }

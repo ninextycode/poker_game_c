@@ -15,6 +15,7 @@ logger = logging.getLogger(__name__)
 class DatabaseObserver(gm.IObserver):
     """
     This class is an observer that records game events to a database.
+    TODO # Get the ID without committing doesnt seem to work
     """
     def __init__(self, hand_group_name=None):
         """
@@ -28,7 +29,10 @@ class DatabaseObserver(gm.IObserver):
         self.hand_group = None
         self.current_hand = None
         self.current_stage = None
+        # This is a general Player object shared among hands
         self.player_cache = {}  # Cache player records to avoid repeated lookups
+        # This is a record for information related to this specific player in this specific hand
+        self.hand_player_cache = {}  # Cache HandPlayer records for current hand
         self.action_counter = 0  # To track the sequence of actions within a hand
         self._session = None
         self.bet_start_times = {}  # Add this to track when each player's turn starts
@@ -76,14 +80,25 @@ class DatabaseObserver(gm.IObserver):
         if player is None:
             player = schema.Player(name=player_name)
             session.add(player)
-            session.flush()  # Get the ID without committing
-        
+            session.flush()            
         self.player_cache[player_name] = player
         return player
     
     def _get_player_id(self, player_name: str) -> int:
         """Get player ID by name, creating if necessary"""
         return self._get_or_create_player(player_name).player_id
+
+    def _get_hand_player(self, player_name: str) -> schema.HandPlayer:
+        """
+        Get a hand player from cache.
+        """
+        if not self.current_hand:
+            logger.warning("Attempted to get HandPlayer with no active hand")
+            return None
+            
+        # Create a cache key using player_name (we'll use player_id internally)
+        player_id = self._get_player_id(player_name)
+        return self.hand_player_cache[player_id]
         
     def _record_action(self, player_name: str, action_type: schema.ActionType, amount: int, decision_time_ms: Optional[int] = None) -> None:
         """Record a player action to the database"""
@@ -92,6 +107,7 @@ class DatabaseObserver(gm.IObserver):
             return
             
         player_id = self._get_player_id(player_name)
+        # player = self._get_or_create_player(player_name)
         session = self.get_session()
         
         action = schema.Action(
@@ -126,14 +142,8 @@ class DatabaseObserver(gm.IObserver):
 
     def _update_hand_players_final_stacks(self, player_names: List[str], player_stacks: List[int]) -> None:
         """Update hand players with their final stacks"""
-        session = self.get_session()
         for name, stack in zip(player_names, player_stacks):
-            player_id = self._get_player_id(name)
-            hand_player = session.query(schema.HandPlayer).filter_by(
-                hand_id=self.current_hand.hand_id,
-                player_id=player_id
-            ).first()
-            
+            hand_player = self._get_hand_player(name)
             if hand_player:
                 hand_player.final_stack = stack
                 hand_player.net_change = stack - hand_player.starting_stack
@@ -222,6 +232,9 @@ class DatabaseObserver(gm.IObserver):
                 starting_stack=stack
             )
             session.add(hand_player)
+            
+            # Add to the cache using player_id as the key
+            self.hand_player_cache[player_id] = hand_player
         
         # If this hand is part of a group, create the association
         if self.hand_group_name is not None:
@@ -262,6 +275,7 @@ class DatabaseObserver(gm.IObserver):
         self.current_hand = None
         self.current_stage = None
         self.bet_start_times = {}  # Clear any leftover timing data
+        self.hand_player_cache = {}  # Clear the hand player cache
 
 
     def onPreflopStart(self) -> None:
@@ -320,52 +334,43 @@ class DatabaseObserver(gm.IObserver):
         # Calculate hand combinations for all players
         combinations = gm.Combination.calculateCombinations(community_cards, player_hands)
         
-        session = self.get_session()
         # Update player hands and combinations
         for player_name, hand, combination in zip(player_names, player_hands, combinations):
-            # Skip if player folded (hand will have -1 values)
-            if hand[0] == -1 or hand[1] == -1:
+            hand_player = self._get_hand_player(player_name)
+            # Mark if this player reached showdown (not folded)
+            folded = (hand[0] == -1 or hand[1] == -1)
+            hand_player.reached_showdown = not folded
+            
+            # Skip remaining processing if player folded
+            if folded:
                 continue
                 
-            player_id = self._get_player_id(player_name)
-            hand_player = session.query(schema.HandPlayer).filter_by(
-                hand_id=self.current_hand.hand_id,
-                player_id=player_id
-            ).first()
+            # Update hole cards
+            hand_player.hand_card_0 = hand[0] 
+            hand_player.hand_card_1 = hand[1] 
             
-            if hand_player:
-                # Update hole cards
-                hand_player.hand_card_0 = hand[0] 
-                hand_player.hand_card_1 = hand[1] 
-                
-                # Record combination information
-                kickers = combination.getKickers()
-                combo_type = combination.getType()
-                
-                # Map C++ enum to database enum
-                hand_player.hand_combination_type = schema.HandCombination[combo_type.name]
-                
-                # Store best cards (up to 5)
-                for i in range(min(5, len(kickers))):
-                    setattr(hand_player, f"best_card_{i}", kickers[i])
-        
-        session.flush()
+            # Record combination information
+            kickers = combination.getKickers()
+            combo_type = combination.getType()
+            
+            # Map C++ enum to database enum
+            hand_player.hand_combination_type = schema.HandCombinationType[combo_type.name]
+            # Store best cards that make a combination
+            hand_player.best_card_0 = kickers[0]
+            hand_player.best_card_1 = kickers[1]
+            hand_player.best_card_2 = kickers[2]
+            hand_player.best_card_3 = kickers[3]
+            hand_player.best_card_4 = kickers[4]
+    
+        self.get_session().flush()
 
     def onPlayerHandDealt(self, player_name: str, cards: Tuple[int, int]) -> None:
         """Record player's hole cards"""
-
-            
-        session = self.get_session()
-        player_id = self._get_player_id(player_name)
-        hand_player = session.query(schema.HandPlayer).filter_by(
-            hand_id=self.current_hand.hand_id,
-            player_id=player_id
-        ).first()
-        
+        hand_player = self._get_hand_player(player_name)
         if hand_player:
             hand_player.hand_card_0 = cards[0] 
             hand_player.hand_card_1 = cards[1]  
-            session.flush()
+            self.get_session().flush()
 
     def onPlayerBetTurn(self, player_name: str, total_stage_bet: int, to_call: int, 
                        min_raise: int, player_stack: int) -> None:
@@ -378,6 +383,12 @@ class DatabaseObserver(gm.IObserver):
         """Record player bet action with timing information"""
         action_type = schema.ActionType[bet_type.name]
             
+        # Check if player went all-in (stack is 0) and it's not a fold
+        if new_stack == 0 and action_type != schema.ActionType.FOLD:
+            # Get HandPlayer and set all-in flag immediately
+            hand_player = self._get_hand_player(player_name)
+            hand_player.was_all_in = True
+        
         # Calculate decision time if we have a start time
         decision_time_ms = None
         if player_name in self.bet_start_times:

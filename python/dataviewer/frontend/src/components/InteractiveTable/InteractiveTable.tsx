@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import Table from '../Table/Table';
-import styles from './InteractiveTable.module.css';
 import { HandState, HandInfo } from '../../client';
 
 interface InteractiveTableProps {
@@ -44,7 +43,7 @@ function InteractiveTable({
     }
 
     return (
-        <div className={styles.interactiveTableContainer}>
+        <div className="flex flex-col w-full bg-gray-50 rounded-lg shadow-md">
             <div>
                 <h2 className="text-lg font-semibold text-center py-2">
                     Hand Visualization ID: {handInfo.hand_id}
@@ -52,21 +51,24 @@ function InteractiveTable({
             </div>
 
             {currentTableState ? (
-                <Table handInfo={handInfo} handState={currentTableState} />
+                <Table
+                    handInfo={handInfo} handState={currentTableState} 
+                    finalState={currentStateIndex === (handStates.length - 1)}
+                />
             ) : (
-                <div className={styles.noDataMessage}>No hand data available</div>
+                <div className="p-8 text-center text-gray-500 bg-gray-100 m-4">No hand data available</div>
             )}
             
-            <div className={styles.navigationContainer}>
-                <div className={styles.status}>
+            <div className="flex items-center gap-6 p-3 px-4 border-t border-gray-200 bg-gray-100 justify-end">
+                <div className="text-gray-700 flex items-center">
                     Hand {currentStateIndex + 1} / {handStates.length}
                 </div>
                 
-                <div className={styles.controls}>
+                <div className="flex gap-1">
                     <button 
                         onClick={onPrevHand} 
                         disabled={!onPrevHand}
-                        className={styles.controlButton}
+                        className="bg-white border border-gray-300 rounded p-1.5 px-3 cursor-pointer hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed"
                         title="Previous Hand"
                     >
                         ⏮️
@@ -74,7 +76,7 @@ function InteractiveTable({
                     <button 
                         onClick={goToFirstAction} 
                         disabled={currentStateIndex === 0}
-                        className={styles.controlButton}
+                        className="bg-white border border-gray-300 rounded p-1.5 px-3 cursor-pointer hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed"
                         title="First Action"
                     >
                         ⏪
@@ -82,7 +84,7 @@ function InteractiveTable({
                     <button 
                         onClick={goToPreviousAction} 
                         disabled={currentStateIndex === 0}
-                        className={styles.controlButton}
+                        className="bg-white border border-gray-300 rounded p-1.5 px-3 cursor-pointer hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed"
                         title="Previous Action"
                     >
                         ◀️
@@ -90,7 +92,7 @@ function InteractiveTable({
                     <button 
                         onClick={goToNextAction}
                         disabled={currentStateIndex === handStates.length - 1}
-                        className={styles.controlButton}
+                        className="bg-white border border-gray-300 rounded p-1.5 px-3 cursor-pointer hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed"
                         title="Next Action"
                     >
                         ▶️
@@ -98,7 +100,7 @@ function InteractiveTable({
                     <button 
                         onClick={goToLastAction}
                         disabled={currentStateIndex === handStates.length - 1}
-                        className={styles.controlButton}
+                        className="bg-white border border-gray-300 rounded p-1.5 px-3 cursor-pointer hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed"
                         title="Last Action"
                     >
                         ⏩
@@ -106,7 +108,7 @@ function InteractiveTable({
                     <button 
                         onClick={onNextHand}
                         disabled={!onNextHand}
-                        className={styles.controlButton}
+                        className="bg-white border border-gray-300 rounded p-1.5 px-3 cursor-pointer hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed"
                         title="Next Hand"
                     >
                         ⏭️

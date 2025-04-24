@@ -329,14 +329,15 @@ bool SimplePokerGame::tryProcessHandFinish() {
 }
 
 void SimplePokerGame::processHandFinish() {
-    vector<SPot> winning_pots = game_data->finalizeCurrentHand();
+    vector<SPot> winning_pots = game_data->finalizeCurrentHandStacks();
 
-    // TODO should add players who lost and have stack of zero to event data
     game_events.on_hand_end(
         game_data->getActivePlayerNames(),
         game_data->getActivePlayerStacks(),
         winning_pots
     );
+
+    game_data->preparePlayersForNextHand();
 }
 
 

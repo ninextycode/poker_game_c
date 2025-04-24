@@ -5,7 +5,7 @@ from dataviewer.backend.pydantic_model import HandHistoryResponse, HandGroupsDat
 from dataviewer.backend.pydantic_model import HandStateBuilder, HandGroupsBuilder
 
 import poker_database.schema as orm_schema
-from poker_database.utils import get_session
+from poker_database.utils import get_session_dependency
 import redis.asyncio
 import sqlalchemy as sa
 import json
@@ -25,7 +25,7 @@ async def read_root():
 
 
 @app.get("/hand_groups/", response_model=HandGroupsData, operation_id="get_hand_groups")
-async def return_hand_groups(session: sa.orm.Session = Depends(get_session)):
+async def return_hand_groups(session: sa.orm.Session = Depends(get_session_dependency)):
     hand_groups = session.scalars(sa.select(orm_schema.HandGroup)).unique().all()
     hand_ids = sorted(session.scalars(sa.select(orm_schema.Hand.hand_id)).all())
     logger.info("hand_groups", hand_groups)
@@ -34,7 +34,7 @@ async def return_hand_groups(session: sa.orm.Session = Depends(get_session)):
 
 
 @app.get("/hands/{hand_id}/history", response_model=HandHistoryResponse, operation_id="get_hand_history")
-async def return_hand_states(hand_id: int, session: sa.orm.Session = Depends(get_session)):
+async def return_hand_states(hand_id: int, session: sa.orm.Session = Depends(get_session_dependency)):
     # Check if states are cached in Redis
     use_caching = False
     cache_key = f"hand_states:{hand_id}"

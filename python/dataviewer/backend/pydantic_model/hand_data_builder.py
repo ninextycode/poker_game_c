@@ -14,7 +14,7 @@ class HandStateBuilder:
 
     def build(self) -> HandHistoryResponse:
         self.player_names = [
-            p.name for p in self.orm_hand_data.players
+            p.name for p in self.orm_hand_data.hand_players
         ]
         response = HandHistoryResponse(
             info=self._build_hand_info(),
@@ -28,12 +28,12 @@ class HandStateBuilder:
 
         stage = db_schema.Stage.PREFLOP
         zero_stage_bets = [
-            Decimal(0) for _ in self.orm_hand_data.players
+            Decimal(0) for _ in self.orm_hand_data.hand_players
         ]
         first_state = HandState(
             player_stacks=[
                 p.starting_stack
-                for p in self.orm_hand_data.players
+                for p in self.orm_hand_data.hand_players
             ],
             player_folded=set(),
             stage=stage,
@@ -50,11 +50,24 @@ class HandStateBuilder:
             hand_state_list.extend(new_hand_states)
             hand_state = new_hand_states[-1]
 
-        last_state = hand_state_list[-1].copy()
-        last_state.player_stacks = [
+        if self.orm_hand_data.reached_showdown:
+            # Before showdown, some betting stages might have been skipped due to all-in situations
+            # where no further actions were taken. We need to add hand states for these skipped stages
+            # as they won't be created when iterating through actions, but cards were still dealt
+            last_state = hand_state_list[-1]
+            while last_state.stage.value < db_schema.Stage.RIVER.value:
+                next_stage = db_schema.Stage(last_state.stage.value + 1)
+                last_state = self._update_stage(last_state, next_stage)
+                hand_state_list.append(last_state)
+
+        final_state = hand_state_list[-1].copy()
+        final_state.player_stacks = [
             p.final_stack if p.final_stack is not None else 0
-            for p in self.orm_hand_data.players
+            for p in self.orm_hand_data.hand_players
         ]
+        final_state.stage_bets = list(zero_stage_bets)
+
+        hand_state_list.append(final_state)
 
         return hand_state_list
 
@@ -66,6 +79,7 @@ class HandStateBuilder:
         """
         new_states = []
         
+        # will clear old last_action value
         new_state = hand_state.copy()
 
         # create new HandState just for the betting stage transition
@@ -102,11 +116,15 @@ class HandStateBuilder:
         dealer_position = self.orm_hand_data.dealer_seat
         player_cards = [
             (p.hand_card_0, p.hand_card_1)
-            for p in self.orm_hand_data.players
+            for p in self.orm_hand_data.hand_players
         ]
 
         community_cards = []
-        last_stage = self.orm_hand_data.last_action_stage
+        if self.orm_hand_data.reached_showdown:
+            last_stage = db_schema.Stage.SHOWDOWN
+        else:
+            last_stage = self.orm_hand_data.last_action_stage
+        
         logger.debug('this is a debug message')
         print("last_stage", last_stage)
         if last_stage.value >= db_schema.Stage.FLOP.value:
@@ -155,6 +173,24 @@ class HandStateBuilder:
                     pot_idx=pot.pot_index
                 )
             )
+        
+        hand_combinations = []
+        for player in self.orm_hand_data.hand_players:
+            if player.hand_combination_type is None:
+                hand_combinations.append(None)
+            else:
+                hand_combinations.append(
+                    HandCombination(
+                        combination_type=player.hand_combination_type.name,
+                        sorted_cards=(
+                            player.best_card_0,
+                            player.best_card_1,
+                            player.best_card_2,
+                            player.best_card_3,
+                            player.best_card_4
+                        )
+                    )
+                )
 
         hand_info = HandInfo(
             hand_id=self.orm_hand_data.hand_id,
@@ -163,10 +199,7 @@ class HandStateBuilder:
             player_cards=player_cards,
             community_cards=community_cards,
             pots_after_stage=pots_after_stage_list,
-            # pots_after_preflop=pots_after_stage.get(db_schema.Stage.PREFLOP, None),
-            # pots_after_flop=pots_after_stage.get(db_schema.Stage.FLOP, None),
-            # pots_after_turn=pots_after_stage.get(db_schema.Stage.TURN, None),
-            # pots_after_river=pots_after_stage.get(db_schema.Stage.RIVER, None),
+            hand_combinations=hand_combinations,
             winning_pots=winning_pots
         )
         return hand_info
