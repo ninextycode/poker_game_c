@@ -1,5 +1,5 @@
-[submodule "ompeval"]
-	path = ompeval
+[submodule "extern/ompeval"]
+	path = extern/ompeval
 	url = git@github.com:ninextycode/omp_eval.git
 [submodule "extern/pybind11"]
 	path = extern/pybind11
