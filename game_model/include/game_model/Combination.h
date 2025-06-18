@@ -1,5 +1,4 @@
-#ifndef GAME_MODEL_COMBINATION_H
-#define GAME_MODEL_COMBINATION_H 
+#pragma once
 
 #include <string>
 #include <vector>
@@ -49,6 +48,3 @@ private:
 
     static vector<int> findStraight(const vector<int>& sorted_cards);
 };
-
-
-#endif // GAME_MODEL_COMBINATION_H

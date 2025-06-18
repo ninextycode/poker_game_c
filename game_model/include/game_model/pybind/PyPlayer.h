@@ -1,5 +1,4 @@
-#ifndef GAME_MODEL_PYBIND_PYPLAYER_H
-#define GAME_MODEL_PYBIND_PYPLAYER_H
+#pragma once
 
 #include "game_model/interface/IPlayer.h"
 #include "game_model/hand_data/Hand.h"
@@ -68,5 +67,3 @@ public:
 
     void makeBetAttempt(int bet_value) override;
 };
-
-#endif // GAME_MODEL_PYBIND_PYPLAYER_H

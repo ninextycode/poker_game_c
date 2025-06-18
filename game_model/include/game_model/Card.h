@@ -1,5 +1,4 @@
-#ifndef GAME_MODEL_CARD_H
-#define GAME_MODEL_CARD_H
+#pragma once
 
 #include <vector>
 #include <array>
@@ -36,6 +35,3 @@ private:
     int rank;  // 0-12 (2 to Ace)
     int suit;  // 0-3 (s,h,c,d)
 };
-
-
-#endif  // GAME_MODEL_CARD_H

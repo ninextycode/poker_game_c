@@ -1,5 +1,4 @@
-#ifndef GAME_MODEL_PYBIND_PYDEALER_H
-#define GAME_MODEL_PYBIND_PYDEALER_H
+#pragma once
 
 #include "game_model/Dealer.h"
 
@@ -18,5 +17,3 @@ public:
     int dealRiver() override;
     void reset() override;
 };
-
-#endif  // GAME_MODEL_PYBIND_PYDEALER_H

@@ -1,5 +1,4 @@
-#ifndef GAME_MODEL_INTERFACE_IPLAYER_H
-#define GAME_MODEL_INTERFACE_IPLAYER_H
+#pragma once
 
 #include <string>
 #include <iostream>
@@ -88,5 +87,3 @@ public:
 
     PlayerBetAttempt player_bet_attempt;
 };
-
-#endif  // INTERFACE_IPLAYER_H

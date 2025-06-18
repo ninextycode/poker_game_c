@@ -1,5 +1,4 @@
-#ifndef GAME_MODEL_SPOT_H
-#define GAME_MODEL_SPOT_H
+#pragma once
 
 #include <vector>
 #include <string>
@@ -14,6 +13,3 @@ public:
     // amount of chips in the pot  
     int amount = 0;
 };
-    
-
-#endif  // GAME_MODEL_SPOT_H

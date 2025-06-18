@@ -1,5 +1,4 @@
-#ifndef GAME_MODEL_HAND_DATA_BET_COLLECTOR_H
-#define GAME_MODEL_HAND_DATA_BET_COLLECTOR_H
+#pragma once
 
 #include <vector>
 #include "game_model/hand_data/Pot.h"
@@ -42,7 +41,3 @@ private:
     vector<int> prev_rounds_player_bets;
     vector<int> total_player_bets;
 };
-
-
-
-#endif  // GAME_MODEL_HAND_DATA_BET_COLLECTOR_H

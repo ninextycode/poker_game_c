@@ -1,5 +1,4 @@
-#ifndef GAME_MODEL_PYBIND_PYOBSERVER_H
-#define GAME_MODEL_PYBIND_PYOBSERVER_H
+#pragma once
 
 #include "game_model/interface/IObserver.h"
 
@@ -61,5 +60,3 @@ public:
         int new_stack
     ) override;
 };
-
-#endif  // GAME_MODEL_PYBIND_PYOBSERVER_H

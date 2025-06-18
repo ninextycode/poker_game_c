@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.15)
 project(poker_bot CXX)
 
-set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 if(NOT CMAKE_BUILD_TYPE)
@@ -17,8 +17,9 @@ set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
 set(PYTHON_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/python_lib)
 
-add_subdirectory(ompeval/src)
+add_subdirectory(extern/ompeval/src)
 
 add_subdirectory(extern/pybind11)
+add_subdirectory(extern/game_algorithms)
 add_subdirectory(game_model/src)
 add_subdirectory(test/src)

@@ -1,5 +1,4 @@
-#ifndef GAME_MODEL_GAMEDATA_H
-#define GAME_MODEL_GAMEDATA_H
+#pragma once
 
 #include "game_model/hand_data/HandData.h"
 #include "game_model/Dealer.h"
@@ -90,5 +89,3 @@ private:
     shared_ptr<IDealer> dealer;
     unique_ptr<HandData> hand_data;
 };
-
-#endif  // GAME_MODEL_GAMEDATA_H

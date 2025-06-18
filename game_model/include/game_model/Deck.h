@@ -1,5 +1,4 @@
-#ifndef GAME_MODEL_DECK_H
-#define GAME_MODEL_DECK_H
+#pragma once
 
 #include <vector>
 #include <random>
@@ -20,5 +19,3 @@ private:
     random_device rd;
     mt19937 gen;
 };
-
-#endif  // GAME_MODEL_DECK_H

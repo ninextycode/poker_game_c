@@ -1,5 +1,4 @@
-#ifndef GAME_MODEL_HAND_DATA_POT_H
-#define GAME_MODEL_HAND_DATA_POT_H
+#pragma once
 
 #include <vector>
 #include <string>
@@ -14,8 +13,3 @@ public:
     vector<int> players;
     int amount = 0;
 };
-
-
-
-
-#endif  // GAME_MODEL_HAND_DATA_POT_H

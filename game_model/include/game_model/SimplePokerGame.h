@@ -1,6 +1,4 @@
-#ifndef GAME_MODEL_GAME_H
-#define GAME_MODEL_GAME_H
-
+#pragma once
 
 #include "game_model/GameData.h"
 #include "game_model/GameEvents.h"
@@ -85,5 +83,3 @@ private:
 
     bool game_stopped;
 };
-
-#endif // GAME_MODEL_GAME_H

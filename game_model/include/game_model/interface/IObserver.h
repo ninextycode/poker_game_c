@@ -1,5 +1,4 @@
-#ifndef GAME_MODEL_INTERFACE_IOBSERVER_H
-#define GAME_MODEL_INTERFACE_IOBSERVER_H
+#pragma once
 
 #include <string>
 #include <vector>
@@ -49,5 +48,3 @@ public:
         int new_stack
     ) = 0;
 };
-
-#endif  // INTERFACE_IOBSERVER_H    

@@ -1,5 +1,4 @@
-#ifndef GAME_MODEL_DEALER_H
-#define GAME_MODEL_DEALER_H
+#pragma once
 
 /**
  * Dealer class is responsible for dealing cards to players.
@@ -42,5 +41,3 @@ public:
 private:
     Deck deck;
 };
-
-#endif  // GAME_MODEL_DEALER_H

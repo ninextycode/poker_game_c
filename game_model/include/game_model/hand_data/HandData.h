@@ -1,5 +1,4 @@
-#ifndef GAME_MODEL_HAND_DATA_HANDDATA_H
-#define GAME_MODEL_HAND_DATA_HANDDATA_H
+#pragma once
 
 #include "game_model/hand_data/BetCollector.h"
 #include "game_model/hand_data/BetValidator.h"
@@ -99,6 +98,3 @@ private:
     BetCollector bet_collector;
     GameCards game_cards;
 };
-
-
-#endif  // GAME_MODEL_HAND_DATA_HANDDATA_H

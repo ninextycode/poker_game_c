@@ -1,5 +1,4 @@
-#ifndef GAME_MODEL_SIMPLEOBSERVER_H
-#define GAME_MODEL_SIMPLEOBSERVER_H 
+#pragma once
 
 #include "game_model/interface/IObserver.h"
 #include "game_model/Card.h"
@@ -52,5 +51,3 @@ private:
 
     void printHandPots(const vector<SPot>& pots);
 };
-
-#endif  // GAME_MODEL_SIMPLEOBSERVER_H

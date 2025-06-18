@@ -1,5 +1,4 @@
-#ifndef GAME_MODEL_HAND_DATA_ACTION_TURN_TRACKER_H
-#define GAME_MODEL_HAND_DATA_ACTION_TURN_TRACKER_H
+#pragma once
 
 #include <vector>
 
@@ -34,5 +33,3 @@ private:
     int small_blind_idx;
     int big_blind_idx;
 };
-
-#endif  // GAME_MODEL_HAND_DATA_ACTION_TURN_TRACKER_H

@@ -1,5 +1,4 @@
-#ifndef GAME_MODEL_HAND_DATA_GAMECARDS_H
-#define GAME_MODEL_HAND_DATA_GAMECARDS_H
+#pragma once
 
 #include "game_model/hand_data/Hand.h"
 #include <vector>
@@ -36,5 +35,3 @@ private:
     vector<Hand> player_hands;
     vector<int> community_cards;
 };
-
-#endif  // GAME_MODEL_HAND_DATA_GAMECARDS_H

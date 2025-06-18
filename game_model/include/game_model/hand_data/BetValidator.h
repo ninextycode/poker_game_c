@@ -1,5 +1,4 @@
-#ifndef GAME_MODEL_HAND_DATA_BET_VALIDATOR_H
-#define GAME_MODEL_HAND_DATA_BET_VALIDATOR_H
+#pragma once
 
 #include "game_model/hand_data/BetType.h"
 
@@ -31,6 +30,3 @@ private:
     bool need_small_blind;
     bool need_big_blind;
 };
-
-
-#endif  // GAME_MODEL_HAND_DATA_BET_VALIDATOR_H

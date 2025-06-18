@@ -1,5 +1,4 @@
-#ifndef GAME_MODEL_HAND_DATA_STAGE_H
-#define GAME_MODEL_HAND_DATA_STAGE_H
+#pragma once
 
 enum Stage {
     PREFLOP = 0,
@@ -8,5 +7,3 @@ enum Stage {
     RIVER,
     SHOWDOWN
 };
-
-#endif // GAME_MODEL_HAND_DATA_STAGE_H

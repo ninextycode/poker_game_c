@@ -1,5 +1,4 @@
-#ifndef GAME_MODEL_GAMEEVENTS_H
-#define GAME_MODEL_GAMEEVENTS_H
+#pragma once
 
 #include <boost/signals2.hpp>
 #include <vector>
@@ -106,6 +105,3 @@ struct GameEvents {
     RiverEndSignal on_river_end;
     ShowdownSignal on_showdown;
 };
-
-
-#endif  // GAME_MODEL_GAMEEVENTS_H

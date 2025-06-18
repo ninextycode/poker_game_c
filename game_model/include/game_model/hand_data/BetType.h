@@ -1,6 +1,4 @@
-#ifndef GAME_MODEL_HAND_DATA_BETTYPE_H
-#define GAME_MODEL_HAND_DATA_BETTYPE_H
-
+#pragma once
 
 #include <string>
 
@@ -25,6 +23,3 @@ enum BetType {
 };
 
 string betTypeToString(BetType type);
-
-
-#endif  // GAME_MODEL_HAND_DATA_BETTYPE_H

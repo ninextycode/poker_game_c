@@ -40,7 +40,7 @@ class HandState(BaseModelValidate):
     last_action: Action | None
 
     def copy(self) -> "HandState":
-        # sets last_action to None - as indended 
+        # sets last_action to None - as intended 
         self_copy = self.model_copy(deep=True)
         self_copy.last_action = None
         return self_copy
