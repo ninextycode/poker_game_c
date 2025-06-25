@@ -1,7 +1,7 @@
 #include "game_model/Combination.h"
 #include "ompeval/Constants.h"  // For HAND_CATEGORY_SHIFT and hand category constants
 #include <stdexcept>
-#include "game_model/Card.h"
+#include "game_model/hand_data/Card.h"
 #include <algorithm>
 #include <array>
 

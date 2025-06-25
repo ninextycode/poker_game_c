@@ -29,11 +29,11 @@ BetType BetValidator::collectBet(int amount) {
     }
 
     int player_idx = hand_data->getCurrentPlayerIdx();
-    if (player_idx < 0 || hand_data->player_folded[player_idx]) {
+    if (player_idx < 0 || hand_data->players[player_idx].folded) {
         return bet_type;
     }
 
-    if (amount > hand_data->player_stacks[player_idx]) {
+    if (amount > hand_data->players[player_idx].stack) {
         return WRONG_VALUE;
     }
 
@@ -44,7 +44,7 @@ BetType BetValidator::collectBet(int amount) {
 
     int potential_total_round_bet =\
         hand_data->getCurrentStageBet(player_idx) + amount;
-    bool is_allin = amount == hand_data->player_stacks[player_idx];
+    bool is_allin = amount == hand_data->players[player_idx].stack;
     bool is_check_or_call = potential_total_round_bet <= to_call;
     bool is_initial_stage_bet = to_call == 0 && amount > 0;
 

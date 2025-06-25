@@ -13,3 +13,9 @@ public:
     vector<int> players;
     int amount = 0;
 };
+
+
+struct PotEquity {
+    Pot pot;
+    vector<double> equity;
+};

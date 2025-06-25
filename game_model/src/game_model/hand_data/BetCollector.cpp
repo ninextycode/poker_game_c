@@ -58,7 +58,7 @@ vector<Pot> BetCollector::getPotsBeforeCurrentStage() const {
 int BetCollector::getCutoffBet(const vector<int>& bets) const {
     int cutoff_bet = -1;
     for (size_t i = 0; i < bets.size(); i++) {
-        if (hand_data->player_folded[i] || bets[i] == 0) {
+        if (hand_data->players[i].folded || bets[i] == 0) {
             continue;
         } else {
             cutoff_bet = cutoff_bet < 0 ? bets[i] : min(cutoff_bet, bets[i]);
@@ -80,7 +80,7 @@ vector<Pot> BetCollector::buildPots(vector<int> bets) const {
                 int value = min(bets[i], cutoff_bet);
                 pot.amount += value;
                 bets[i] -= value;
-                if (!hand_data->player_folded[i]) {
+                if (!hand_data->players[i].folded) {
                     pot.players.push_back(i);
                 }
             }
@@ -103,7 +103,7 @@ vector<Pot> BetCollector::getWinningsPots(vector<int> hand_ranks) const {
         winnings_pot.amount = pots[i].amount;
         int best_rank = numeric_limits<int>::min();
         for (int player_idx : pots[i].players) {
-            if (hand_data->player_folded[player_idx]) {
+            if (hand_data->players[player_idx].folded) {
                 continue;
             }
             if (hand_ranks[player_idx] > best_rank) {

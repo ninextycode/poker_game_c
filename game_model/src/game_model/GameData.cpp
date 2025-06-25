@@ -85,7 +85,7 @@ void GameData::preparePlayersForNextHand() {
 
 
 bool GameData::stageFinished() {
-    return hand_data->getCurrentPlayerIdx() == -1;
+    return hand_data->stageFinished();
 }
 
 const string& GameData::getCurrentPlayer() {    
@@ -225,7 +225,7 @@ SPot GameData::convertPot(const Pot& pot) {
 }
 
 vector<SPot> GameData::getTotalPots() {
-    vector<Pot> hand_pots = hand_data->getTotalPots();
+    vector<Pot> hand_pots = hand_data->getPots();
     vector<SPot> game_pots;
     
     for (const auto& pot : hand_pots) {

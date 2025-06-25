@@ -98,8 +98,8 @@ void ActionTurnTracker::advanceToNextStage() {
 
 bool ActionTurnTracker::canBet(int player_idx) {
     return (
-        !hand_data->player_allin[player_idx] && 
-        !hand_data->player_folded[player_idx]
+        !hand_data->players[player_idx].allin && 
+        !hand_data->players[player_idx].folded
     );
 }
 

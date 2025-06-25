@@ -6,8 +6,22 @@ using namespace std;
 
 class HandData;
 
-
+/**
+ * ActionTurnTracker manages the order of player actions during a betting round.
+ * 
+ * This class is responsible for:
+ * - Tracking which player should act next
+ * - Managing the end-of-round conditions (when all players have acted)
+ * - Handling special cases for blinds, raises, and heads-up play
+ * - Determining when a betting round is complete
+ * - Advancing to the next stage when appropriate
+ * 
+ * The tracker maintains current_player_idx to know whose turn it is,
+ * and end_player_idx to know when the betting round should end.
+ */
 class ActionTurnTracker {
+    friend class HandData;
+    
 public:
     ActionTurnTracker(HandData* hand_data);
     ~ActionTurnTracker();

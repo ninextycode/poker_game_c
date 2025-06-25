@@ -4,11 +4,29 @@
 #include "game_model/hand_data/BetValidator.h"
 #include "game_model/hand_data/ActionTurnTracker.h"
 #include "game_model/hand_data/GameCards.h"
-#include "game_model/Card.h"
+#include "game_model/hand_data/Card.h"
 #include "game_model/hand_data/Stage.h"
 #include "game_model/hand_data/BetType.h"
 #include <vector>
 
+
+
+/**
+ * PlayerState struct consolidates all player-related data for better data locality
+ */
+struct PlayerState {
+    int stack;
+    bool folded;
+    bool allin;
+    Hand hand;
+    
+    PlayerState(int initial_stack) 
+        : stack(initial_stack),
+        folded(false),
+        allin(false),
+        hand({-1, -1}) 
+    {}
+};
 
 
 /**
@@ -30,6 +48,7 @@ public:
         const vector<int>& player_stacks,
         int small_blind, int big_blind
     );
+    HandData(const HandData& other);
     ~HandData();
 
     bool canBet(int player_idx);
@@ -53,6 +72,7 @@ public:
     void dealPlayerHands(const vector<Hand>& hands);
     void dealPlayerHands(int player_idx, const Hand& hand);
     
+    bool stageFinished();
     const vector<int>& getCommunityCards() const;
     const vector<Hand>& getHands() const;
     array<int, 3> getFlop();
@@ -63,7 +83,9 @@ public:
     int getPlayerStack(int player_idx);
     int getCurrentStageBet(int player_idx);
 
-    vector<Pot> getTotalPots();
+    vector<Pot> getPots();
+    vector<PotEquity> getPotsEquity();
+    vector<double> getEV();
     vector<Pot> getPotsBeforeCurrentStage();
     bool handFinished();
     void calculateWinnings();
@@ -86,9 +108,7 @@ private:
     int small_blind;
     int big_blind;
 
-    vector<int> player_stacks;
-    vector<bool> player_folded;
-    vector<bool> player_allin;
+    vector<PlayerState> players;
 
     vector<Pot> winning_pots;
     vector<int> hand_ranks;

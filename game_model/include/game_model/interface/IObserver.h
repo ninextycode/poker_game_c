@@ -3,7 +3,7 @@
 #include <string>
 #include <vector>
 #include "game_model/hand_data/BetType.h"
-#include "game_model/Card.h"
+#include "game_model/hand_data/Card.h"
 #include "game_model/GameData.h"
 
 using namespace std;

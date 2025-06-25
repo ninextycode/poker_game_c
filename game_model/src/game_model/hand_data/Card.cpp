@@ -1,7 +1,9 @@
-#include "game_model/Card.h"
+#include "game_model/hand_data/Card.h"
 #include <cctype>
 #include <stdexcept>
+#include <iostream>
 
+using namespace std;
 
 string Card::suits_order = "shcd";
 string Card::ranks_order = "23456789tjqka";
@@ -34,6 +36,10 @@ int Card::getRank() const {
 
 int Card::getSuit() const {
     return suit;
+}
+
+int Card::getIndex() const {
+    return (int) (*this);
 }
 
 Card::Card(const string& card_str) {
@@ -92,4 +98,18 @@ string Card::cardIndexToString(int cardIdx) {
 
 int Card::cardStringToIndex(const string& card_str) {
     return int(Card(card_str));
+}
+
+ostream& operator<<(ostream& os, const Card& card) {
+    os << string(card);
+    return os;
+}
+
+
+uint64_t Card::cardToBitMask(const Card& card) {
+    return Card::cardIndexToBitMask(card);
+}
+
+uint64_t Card::cardIndexToBitMask(int card_idx) {
+    return 1ull << card_idx;
 }

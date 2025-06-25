@@ -35,4 +35,10 @@ target_link_libraries(game_model_py PRIVATE game_model)
 
 # Set Python module output directory
 set_target_properties(game_model_py PROPERTIES
-    LIBRARY_OUTPUT_DIRECTORY ${PYTHON_LIBRARY_OUTPUT_DIRECTORY})
+LIBRARY_OUTPUT_DIRECTORY ${PYTHON_LIBRARY_OUTPUT_DIRECTORY})
+
+
+# Add executable for ev testing
+add_executable(test_ev tests/test_ev.cpp)
+target_link_libraries(test_ev PRIVATE game_model)
+target_link_libraries(test_ev PRIVATE ompeval)

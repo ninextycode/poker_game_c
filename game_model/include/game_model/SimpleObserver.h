@@ -1,7 +1,7 @@
 #pragma once
 
 #include "game_model/interface/IObserver.h"
-#include "game_model/Card.h"
+#include "game_model/hand_data/Card.h"
 #include "game_model/Combination.h"
 #include <iostream>
 #include <string>

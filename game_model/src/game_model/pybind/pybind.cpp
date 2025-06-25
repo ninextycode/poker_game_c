@@ -1,6 +1,6 @@
 #include "game_model/pybind/PySimplePokerGame.h"
 #include "game_model/pybind/PyDealer.h"
-#include "game_model/Card.h"
+#include "game_model/hand_data/Card.h"
 #include "game_model/hand_data/Hand.h"
 #include "game_model/GameData.h"
 #include "game_model/SPot.h"
