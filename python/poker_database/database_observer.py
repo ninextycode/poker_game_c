@@ -333,17 +333,12 @@ class DatabaseObserver(gm.IObserver):
         
         # Calculate hand combinations for all players
         combinations = gm.Combination.calculateCombinations(community_cards, player_hands)
-        
+
         # Update player hands and combinations
         for player_name, hand, combination in zip(player_names, player_hands, combinations):
             hand_player = self._get_hand_player(player_name)
             # Mark if this player reached showdown (not folded)
-            folded = (hand[0] == -1 or hand[1] == -1)
-            hand_player.reached_showdown = not folded
-            
-            # Skip remaining processing if player folded
-            if folded:
-                continue
+            hand_player.reached_showdown = True
                 
             # Update hole cards
             hand_player.hand_card_0 = hand[0] 
@@ -382,13 +377,17 @@ class DatabaseObserver(gm.IObserver):
                            total_stage_bet: int, new_stack: int) -> None:
         """Record player bet action with timing information"""
         action_type = schema.ActionType[bet_type.name]
-            
+        
         # Check if player went all-in (stack is 0) and it's not a fold
         if new_stack == 0 and action_type != schema.ActionType.FOLD:
             # Get HandPlayer and set all-in flag immediately
             hand_player = self._get_hand_player(player_name)
             hand_player.was_all_in = True
         
+        if action_type == schema.ActionType.FOLD:
+            hand_player = self._get_hand_player(player_name)
+            hand_player.reached_showdown = False
+
         # Calculate decision time if we have a start time
         decision_time_ms = None
         if player_name in self.bet_start_times:

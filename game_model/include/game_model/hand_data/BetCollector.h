@@ -45,16 +45,17 @@ public:
 
     vector<Pot> getWinningsPots(vector<int> hand_ranks) const;
 
-    int getPreviousRoundsPlayerBet(int player_idx);
-    int getCurrentStageBet(int player_idx);
-    int getTotalPlayerBet(int player_idx);
+    int getPreviousRoundsPlayerBet(int player_idx) const;
+    int getCurrentStageBet(int player_idx) const;
+    int getTotalPlayerBet(int player_idx) const;
+    const vector<int>& getPlayerBetsTotal() const;
 
 private:
     int getCutoffBet(const vector<int>& bets) const;
     vector<Pot> buildPots(vector<int> bets) const;
 
-    HandData* hand_data;
-    vector<int> current_round_player_bets;
-    vector<int> prev_rounds_player_bets;
-    vector<int> total_player_bets;
+    HandData* hand_data_;
+    vector<int> current_round_player_bets_;
+    vector<int> prev_rounds_player_bets_;
+    vector<int> total_player_bets_;
 };

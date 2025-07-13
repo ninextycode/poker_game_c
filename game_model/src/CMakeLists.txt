@@ -8,14 +8,10 @@ add_library(game_model SHARED ${GAMEMODEL_SOURCES})
 target_link_libraries(game_model PRIVATE ompeval)
 find_package(Boost REQUIRED)
 
-# Add executable for testing
-file(GLOB_RECURSE LEARNING_SOURCES "learning/*.cpp")
-add_executable(test_learning ${LEARNING_SOURCES})
-target_link_libraries(test_learning PRIVATE game_model)
-target_link_libraries(test_learning PRIVATE game_algorithms)
 
 
 # Add include directories
+# Boost library is required for game event signals support
 target_include_directories(game_model PUBLIC 
     $<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/game_model/include>)
 target_include_directories(game_model PUBLIC ${Boost_INCLUDE_DIRS})
@@ -38,7 +34,16 @@ set_target_properties(game_model_py PROPERTIES
 LIBRARY_OUTPUT_DIRECTORY ${PYTHON_LIBRARY_OUTPUT_DIRECTORY})
 
 
-# Add executable for ev testing
-add_executable(test_ev tests/test_ev.cpp)
-target_link_libraries(test_ev PRIVATE game_model)
-target_link_libraries(test_ev PRIVATE ompeval)
+# Add learning code
+file(GLOB_RECURSE LEARNING_SOURCES "learning/*.cpp")
+add_library(learning SHARED ${LEARNING_SOURCES})
+target_link_libraries(learning PUBLIC game_model)
+target_link_libraries(learning PUBLIC game_algorithms)
+
+# Create executables for all test files
+file(GLOB TEST_SOURCES "tests/*.cpp")
+foreach(TEST_FILE ${TEST_SOURCES})
+    get_filename_component(TEST_NAME ${TEST_FILE} NAME_WE)
+    add_executable(${TEST_NAME} ${TEST_FILE})
+    target_link_libraries(${TEST_NAME} PUBLIC learning)
+endforeach()

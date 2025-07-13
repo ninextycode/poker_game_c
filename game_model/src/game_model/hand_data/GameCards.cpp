@@ -22,65 +22,87 @@ ompeval::Hand getBoardOMPEvalFormat(const vector<int>& board) {
     return ompeval_board;
 }
 
-GameCards::GameCards(HandData* hand_data): 
-    hand_data(hand_data) {
+GameCards::GameCards(HandData* hand_data_): 
+    hand_data_(hand_data_),
+    community_cards_()
+{
+}
+
+
+
+void GameCards::dealPlayerHands(const vector<Hand>& hands) {
+    for (size_t i = 0; i < hands.size(); i++) {
+        dealPlayerHand(i, hands[i]);
+    }
+}
+
+void GameCards::dealPlayerHand(int player_idx, const Hand& hand) {
+    // check if the hand wasn't dealt before to avoid double counting
+    auto& hand_ref = hand_data_->players_[player_idx].hand;
+    if (hand_ref[0] == -1) { n_hands_dealt_ += 1; }
+    hand_ref = hand;
+}
+
+
+bool GameCards::allHandsDealt() const {
+    return n_hands_dealt_ >= hand_data_->n_players_;
 }
 
 void GameCards::setFlop(int card1, int card2, int card3) {
-    community_cards = {card1, card2, card3};
+    community_cards_ = {card1, card2, card3};
 }
 
 void GameCards::setTurn(int card) {
-    community_cards.push_back(card);
+    community_cards_.push_back(card);
 }
 
 void GameCards::setRiver(int card) {
-    community_cards.push_back(card);
+    community_cards_.push_back(card);
 }
 
-array<int, 3> GameCards::getFlop() {
-    if (community_cards.size() < 3) {
+array<int, 3> GameCards::getFlop() const {
+    if (community_cards_.size() < 3) {
         throw out_of_range("Flop not yet set");
     }
-    return {community_cards[0], community_cards[1], community_cards[2]};
+    return {community_cards_[0], community_cards_[1], community_cards_[2]};
 }
 
-int GameCards::getTurn() {
-    if (community_cards.size() < 4) {
+int GameCards::getTurn() const {
+    if (community_cards_.size() < 4) {
         throw logic_error("Turn not yet set");
     }
-    return community_cards[3];
+    return community_cards_[3];
 }
 
-int GameCards::getRiver() {
-    if (community_cards.size() < 5) {
+int GameCards::getRiver() const {
+    if (community_cards_.size() < 5) {
         throw out_of_range("River not yet set");
     }
-    return community_cards[4];
+    return community_cards_[4];
 }
 
 const vector<int>& GameCards::getCommunityCards() const{
-    return community_cards;
+    return community_cards_;
 }
 
 const vector<Hand>& GameCards::getHands() const {
     // We need to create a static vector to return
     static vector<Hand> hands;
     hands.clear();
-    for (const auto& player : hand_data->players) {
+    for (const auto& player : hand_data_->players_) {
         hands.push_back(player.hand);
     }
     return hands;
 }
 
 vector<int> GameCards::getHandRanks() {
-    vector<int> ranks(hand_data->n_players, 0);
+    vector<int> ranks(hand_data_->n_players_, 0);
 
-    ompeval::Hand board = getBoardOMPEvalFormat(community_cards);
+    ompeval::Hand board = getBoardOMPEvalFormat(community_cards_);
 
-    for (int hand_i = 0; hand_i < hand_data->n_players; hand_i++) {
-        const Hand& hand = hand_data->players[hand_i].hand; 
-        if (hand_data->players[hand_i].folded) {
+    for (int hand_i = 0; hand_i < hand_data_->n_players_; hand_i++) {
+        const Hand& hand = hand_data_->players_[hand_i].hand; 
+        if (hand_data_->players_[hand_i].folded) {
             ranks[hand_i] = -1;    
         } else if (hand[0] < 0 || hand[1] < 0) {
             ranks[hand_i] = -2;
@@ -99,16 +121,16 @@ vector<int> GameCards::getHandRanks() {
 }
 
 
-vector<double> GameCards::getEquity(const vector<int>& pot_players) {
+vector<double> GameCards::getEquity(const vector<int>& pot_players) const {
     vector<ompeval::CardRange> ranges;
     for (const int& player_idx : pot_players) {
         ranges.push_back(
-            ompeval::CardRange({toUInt8Hand(hand_data->players[player_idx].hand)})
+            ompeval::CardRange({toUInt8Hand(hand_data_->players_[player_idx].hand)})
         );
     }
 
     uint64_t card_mask = 0;
-    for (int card : community_cards) {
+    for (int card : community_cards_) {
         card_mask |= Card::cardIndexToBitMask(card);
     }
 

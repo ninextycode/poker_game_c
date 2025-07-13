@@ -32,6 +32,8 @@ public:
     const vector<string>& getActivePlayerNames();
     vector<int> getActivePlayerStacks();
 
+    bool hasPlayerFolded(const string& player_name) const;
+
     void initHandData();
     void postBlinds();
     BetResult postSmallBlind();

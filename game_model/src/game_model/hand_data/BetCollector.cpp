@@ -5,51 +5,54 @@
 
 
 BetCollector::BetCollector(HandData* hand_data):
-    hand_data(hand_data),
-    current_round_player_bets(hand_data->n_players, 0),
-    prev_rounds_player_bets(hand_data->n_players, 0),
-    total_player_bets(hand_data->n_players, 0) {
+    hand_data_(hand_data),
+    current_round_player_bets_(hand_data->n_players_, 0),
+    prev_rounds_player_bets_(hand_data->n_players_, 0),
+    total_player_bets_(hand_data->n_players_, 0) {
 }
 
 
 BetCollector::~BetCollector() {}
 
 
-int BetCollector::getPreviousRoundsPlayerBet(int player_idx) {
-    return prev_rounds_player_bets[player_idx];
+int BetCollector::getPreviousRoundsPlayerBet(int player_idx) const {
+    return prev_rounds_player_bets_[player_idx];
 }
 
 
-int BetCollector::getCurrentStageBet(int player_idx) {
-    return current_round_player_bets[player_idx];
+int BetCollector::getCurrentStageBet(int player_idx) const {
+    return current_round_player_bets_[player_idx];
 }
 
 
-int BetCollector::getTotalPlayerBet(int player_idx) {
-    return total_player_bets[player_idx];
+int BetCollector::getTotalPlayerBet(int player_idx) const {
+    return total_player_bets_[player_idx];
 }
 
+const vector<int>& BetCollector::getPlayerBetsTotal() const {
+    return total_player_bets_;
+}
 
 void BetCollector::collectBet(int player_id, int amount) {
-    current_round_player_bets[player_id] += amount;
-    total_player_bets[player_id] += amount;
+    current_round_player_bets_[player_id] += amount;
+    total_player_bets_[player_id] += amount;
 }
 
 void BetCollector::advanceToNextStage() {
-    for (int i = 0; i < hand_data->n_players; i++) {
-        prev_rounds_player_bets[i] += current_round_player_bets[i];
-        current_round_player_bets[i] = 0;
+    for (int i = 0; i < hand_data_->n_players_; i++) {
+        prev_rounds_player_bets_[i] += current_round_player_bets_[i];
+        current_round_player_bets_[i] = 0;
     }
 }
 
 
 vector<Pot> BetCollector::getTotalPots() const {
-    return buildPots(total_player_bets);
+    return buildPots(total_player_bets_);
 }
 
 
 vector<Pot> BetCollector::getPotsBeforeCurrentStage() const {
-    return buildPots(prev_rounds_player_bets);
+    return buildPots(prev_rounds_player_bets_);
 }
 
 
@@ -58,7 +61,7 @@ vector<Pot> BetCollector::getPotsBeforeCurrentStage() const {
 int BetCollector::getCutoffBet(const vector<int>& bets) const {
     int cutoff_bet = -1;
     for (size_t i = 0; i < bets.size(); i++) {
-        if (hand_data->players[i].folded || bets[i] == 0) {
+        if (hand_data_->players_[i].folded || bets[i] == 0) {
             continue;
         } else {
             cutoff_bet = cutoff_bet < 0 ? bets[i] : min(cutoff_bet, bets[i]);
@@ -80,7 +83,7 @@ vector<Pot> BetCollector::buildPots(vector<int> bets) const {
                 int value = min(bets[i], cutoff_bet);
                 pot.amount += value;
                 bets[i] -= value;
-                if (!hand_data->players[i].folded) {
+                if (!hand_data_->players_[i].folded) {
                     pot.players.push_back(i);
                 }
             }
@@ -103,7 +106,7 @@ vector<Pot> BetCollector::getWinningsPots(vector<int> hand_ranks) const {
         winnings_pot.amount = pots[i].amount;
         int best_rank = numeric_limits<int>::min();
         for (int player_idx : pots[i].players) {
-            if (hand_data->players[player_idx].folded) {
+            if (hand_data_->players_[player_idx].folded) {
                 continue;
             }
             if (hand_ranks[player_idx] > best_rank) {

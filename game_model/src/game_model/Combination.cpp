@@ -77,8 +77,7 @@ vector<Combination> Combination::calculateCombinations(
     vector<Combination> combinations;
     for (const Hand& hand : player_hands) {
         if (hand[0] == -1) {
-            combinations.push_back(Combination::folded());
-            continue;
+            throw runtime_error("All hands must have been dealt, but -1 value found");
         } else {
             vector<int> all_cards = community_cards;
             all_cards.push_back(hand[0]);

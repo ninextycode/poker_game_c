@@ -2,6 +2,7 @@
 #include <stdexcept>
 #include <iostream>
 
+
 GameData::GameData(
     const vector<int>& player_initial_stacks,
     int small_blind, int big_blind,
@@ -51,7 +52,11 @@ vector<int> GameData::getActivePlayerStacks() {
     return player_stacks;
 }
 
-
+bool GameData::hasPlayerFolded(const string& player_name) const {
+    int player_idx = player_idx_map.at(player_name);
+    return hand_data->hasPlayerFolded(player_idx);
+}
+    
 void GameData::updatePlayerIndices() {
     int player_idx = 0;
     for (const string& name : active_player_names) {
@@ -105,7 +110,7 @@ int GameData::getValueToCall() {
 }
 
 int GameData::getMinRaiseTo() {
-    return hand_data->getMinRaise();
+    return hand_data->getMinRaiseTo();
 }
 
 void GameData::postBlinds() {    
@@ -139,7 +144,7 @@ void GameData::dealPlayerHands() {
     for (const string& name : active_player_names) {
         Hand player_hand = dealer->dealHand(name);
         int idx = player_idx_map.at(name);
-        hand_data->dealPlayerHands(idx, player_hand);
+        hand_data->dealPlayerHand(idx, player_hand);
     }
 }
 
@@ -270,7 +275,7 @@ vector<SPot> GameData::finalizeCurrentHandStacks() {
         game_pots.push_back(convertPot(pot));
     }
 
-    vector<int> final_stacks = hand_data->getFinalPlayerStacks();
+    vector<int> final_stacks = hand_data->getPlayerStacks();
 
     for (size_t i = 0; i < active_player_names.size(); i++) {
         player_stack_map.at(active_player_names[i]) = final_stacks[i];

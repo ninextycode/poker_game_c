@@ -163,7 +163,7 @@ void SimplePokerGame::doSmallBlind() {
     BetResult result = game_data->postSmallBlind();
     game_events.player_events[small_blind_player].on_bet_accepted(
         small_blind_player,
-        result.bet_type, result.current_bet, result.total_stage_bet, result.new_stack
+        result.bet_type, result.bet_value, result.player_stage_bet, result.new_stack
     );
 }
 
@@ -173,7 +173,7 @@ void SimplePokerGame::doBigBlind() {
     BetResult result = game_data->postBigBlind();
     game_events.player_events[big_blind_player].on_bet_accepted(
         big_blind_player, 
-        result.bet_type, result.current_bet, result.total_stage_bet, result.new_stack
+        result.bet_type, result.bet_value, result.player_stage_bet, result.new_stack
     );
 }
 
@@ -238,10 +238,20 @@ void SimplePokerGame::doRiver() {
 }
 
 void SimplePokerGame::doShowdown() {
+    vector<string> showdown_players;
+    vector<Hand> showdown_hands;
+    
+    for (const string& player_name : game_data->getActivePlayerNames()) {
+        if (!game_data->hasPlayerFolded(player_name)) {
+            showdown_players.push_back(player_name);
+            showdown_hands.push_back(game_data->getPlayerHand(player_name));
+        }
+    }
+
     game_events.on_showdown(
         game_data->getCommunityCards(),
-        game_data->getActivePlayerNames(),
-        game_data->getHands()
+        showdown_players,
+        showdown_hands
     );
 
     processHandFinish();
@@ -311,7 +321,7 @@ void SimplePokerGame::handlePlayerDecision(const string& player_name, int bet_am
 
     game_events.player_events.at(player_name).on_bet_accepted(
         player_name,
-        bet_result.bet_type, bet_result.current_bet, bet_result.total_stage_bet,
+        bet_result.bet_type, bet_result.bet_value, bet_result.player_stage_bet,
         bet_result.new_stack
     );
 

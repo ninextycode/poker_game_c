@@ -32,18 +32,24 @@ public:
     void setFlop(int card1, int card2, int card3);
     void setTurn(int card);
     void setRiver(int card);
+
+    void dealPlayerHands(const vector<Hand>& hands);
+    void dealPlayerHand(int player_idx, const Hand& hand);
     
-    array<int, 3> getFlop();
-    int getTurn();
-    int getRiver();
+    array<int, 3> getFlop() const;
+    int getTurn() const;
+    int getRiver() const;
+
+    bool allHandsDealt() const;
 
     const vector<int>& getCommunityCards() const;
     const vector<Hand>& getHands() const;
     vector<int> getHandRanks();
 
     // Get equity (0-1 probability of winning) for each player in the pot
-    vector<double> getEquity(const vector<int>& pot_players);
+    vector<double> getEquity(const vector<int>& pot_players) const;
 private:
-    HandData* hand_data;
-    vector<int> community_cards;
+    HandData* hand_data_;
+    vector<int> community_cards_;
+    int n_hands_dealt_;
 };

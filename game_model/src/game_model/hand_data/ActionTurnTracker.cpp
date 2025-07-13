@@ -6,11 +6,11 @@
 ActionTurnTracker::ActionTurnTracker(
     HandData* hand_data
 ):
-    hand_data(hand_data),
-    current_player_idx(0),
-    end_player_idx(1), // big blind is the default end player
-    small_blind_idx(0),
-    big_blind_idx(1)
+    hand_data_(hand_data),
+    current_player_idx_(0),
+    end_player_idx_(1), // big blind is the default end player
+    small_blind_idx_(0),
+    big_blind_idx_(1)
 {
     // Dealer is the last player 
     // It is expected to have explicit calls for small blind and big blind
@@ -19,11 +19,11 @@ ActionTurnTracker::ActionTurnTracker(
 
     // In case of heads-up, the player at index 1 is the dealer
     // And the dealer is the small blind
-    if (hand_data->n_players == 2) {
-        this->current_player_idx = 1;
-        this->small_blind_idx = 1;
-        this->big_blind_idx = 0;
-        this->end_player_idx = 0;
+    if (hand_data->n_players_ == 2) {
+        this->current_player_idx_ = 1;
+        this->small_blind_idx_ = 1;
+        this->big_blind_idx_ = 0;
+        this->end_player_idx_ = 0;
     }
 }
 
@@ -63,43 +63,43 @@ void ActionTurnTracker::fold() {
 }
 
 
-int ActionTurnTracker::getCurrentPlayerIdx() {
-    return current_player_idx;
+int ActionTurnTracker::getCurrentPlayerIdx() const {
+    return current_player_idx_;
 }
 
 
 void ActionTurnTracker::throwErrorIfRoundEnded() {
-    if (current_player_idx == -1) {
+    if (current_player_idx_ == -1) {
         throw logic_error("No player can bet in this round");
     }
 }
 
 
 void ActionTurnTracker::advanceToNextStage() {
-    current_player_idx = 0;
+    current_player_idx_ = 0;
     // iterate through the players to find the first player who can bet
-    while (current_player_idx < hand_data->n_players - 1 && !canBet(current_player_idx)) {
-        current_player_idx++;
+    while (current_player_idx_ < hand_data_->n_players_ - 1 && !canBet(current_player_idx_)) {
+        current_player_idx_++;
     }
 
     // backward-iterate through the players to find the last player who can bet
-    end_player_idx = hand_data->n_players - 1;
-    while (end_player_idx > current_player_idx && !canBet(end_player_idx)) {
-        end_player_idx--;
+    end_player_idx_ = hand_data_->n_players_ - 1;
+    while (end_player_idx_ > current_player_idx_ && !canBet(end_player_idx_)) {
+        end_player_idx_--;
     }
 
-    if (current_player_idx == end_player_idx) {
+    if (current_player_idx_ == end_player_idx_) {
         // only one player can act in this round
         // so the round is over
-        current_player_idx = -1;
+        current_player_idx_ = -1;
     }
 }
 
 
-bool ActionTurnTracker::canBet(int player_idx) {
+bool ActionTurnTracker::canBet(int player_idx) const {
     return (
-        !hand_data->players[player_idx].allin && 
-        !hand_data->players[player_idx].folded
+        !hand_data_->players_[player_idx].allin && 
+        !hand_data_->players_[player_idx].folded
     );
 }
 
@@ -108,41 +108,41 @@ void ActionTurnTracker::advanceToNextPlayer(bool bb_ignore_end_of_round_check) {
     // if the current player is the end player, the round is over
     // however, on preflop end player is "the big blind" player
     // and the "round is over" check should be ignored when the big blind bet is made
-    if (!bb_ignore_end_of_round_check && current_player_idx == end_player_idx) {
+    if (!bb_ignore_end_of_round_check && current_player_idx_ == end_player_idx_) {
         // all players have made their bets
-        current_player_idx = -1;
+        current_player_idx_ = -1;
         return;
     }
 
-    if (hand_data->n_players_not_folded == 1) {
+    if (hand_data_->n_players_not_folded_ == 1) {
         // only one player is left in the game
-        current_player_idx = -1;
+        current_player_idx_ = -1;
         return;
     }
 
-    int prev_idx = current_player_idx;
-    current_player_idx = (current_player_idx + 1) % hand_data->n_players;
+    int prev_idx = current_player_idx_;
+    current_player_idx_ = (current_player_idx_ + 1) % hand_data_->n_players_;
     
-    while (!canBet(current_player_idx) && prev_idx != current_player_idx) {
-        current_player_idx = (current_player_idx + 1) % hand_data->n_players;
+    while (!canBet(current_player_idx_) && prev_idx != current_player_idx_) {
+        current_player_idx_ = (current_player_idx_ + 1) % hand_data_->n_players_;
     }
 
-    if (current_player_idx == prev_idx) {
-        current_player_idx = -1;  // all players are all-in or folded
+    if (current_player_idx_ == prev_idx) {
+        current_player_idx_ = -1;  // all players are all-in or folded
     }
 }
 
 
 void ActionTurnTracker::updateEndPlayerAfterRaise() {
     // find the player who is the last to make a bet before the current player
-    int prev_idx = (current_player_idx - 1 + hand_data->n_players) % hand_data->n_players;
+    int prev_idx = (current_player_idx_ - 1 + hand_data_->n_players_) % hand_data_->n_players_;
 
     // backward-iterate through the players to find the player who can bet
-    while (!canBet(prev_idx) && prev_idx != current_player_idx) {
-        prev_idx = (prev_idx - 1 + hand_data->n_players) % hand_data->n_players;
+    while (!canBet(prev_idx) && prev_idx != current_player_idx_) {
+        prev_idx = (prev_idx - 1 + hand_data_->n_players_) % hand_data_->n_players_;
     }
 
     // it is possible to backtrack back to the current_player_idx
     // this is desirable behavior, as it means that the current player's bet is the last in the round
-    end_player_idx = prev_idx;
+    end_player_idx_ = prev_idx;
 }

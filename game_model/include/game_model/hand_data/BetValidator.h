@@ -30,19 +30,19 @@ public:
     bool validateBetValue(int total_round_bet, bool is_allin = false);
     void updateExpectedBetValues(int new_total_round_bet);
 
-    int getValueToCall();
-    int getMinRaise();
+    int getValueToCall() const;
+    int getMinRaiseTo() const;
     
     void advanceToNextStage();
 
-    bool needSmallBlind();
-    bool needBigBlind();
+    bool needSmallBlind() const;
+    bool needBigBlind() const;
 private:
-    HandData* hand_data;
+    HandData* hand_data_;
 
-    int to_call;
-    int min_raise_to;
+    int to_call_;
+    int min_raise_to_;
 
-    bool need_small_blind;
-    bool need_big_blind;
+    bool need_small_blind_;
+    bool need_big_blind_;
 };

@@ -22,7 +22,7 @@ class GameRecorder:
 
     def _hand_to_string(self, hand):
         if hand[0] == -1:
-            return "[folded]"
+            return "[not dealt]"
         return f"[{self._card_to_string(hand[0])}, {self._card_to_string(hand[1])}]"
     
     def onGameStart(self, player_names, player_stacks, small_blind, big_blind):
