@@ -5,7 +5,7 @@ set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wl,-Bsymbolic")
 file(GLOB_RECURSE GAMEMODEL_SOURCES "game_model/*.cpp")
 list(FILTER GAMEMODEL_SOURCES EXCLUDE REGEX "game_model/pybind/.*\.cpp$")
 add_library(game_model SHARED ${GAMEMODEL_SOURCES})
-target_link_libraries(game_model PRIVATE ompeval)
+target_link_libraries(game_model PUBLIC ompeval)
 find_package(Boost REQUIRED)
 
 
@@ -40,10 +40,21 @@ add_library(learning SHARED ${LEARNING_SOURCES})
 target_link_libraries(learning PUBLIC game_model)
 target_link_libraries(learning PUBLIC game_algorithms)
 
-# Create executables for all test files
-file(GLOB TEST_SOURCES "tests/*.cpp")
-foreach(TEST_FILE ${TEST_SOURCES})
-    get_filename_component(TEST_NAME ${TEST_FILE} NAME_WE)
-    add_executable(${TEST_NAME} ${TEST_FILE})
-    target_link_libraries(${TEST_NAME} PUBLIC learning)
+# Create executables for all exec files
+file(GLOB EXEC_SOURCES "exec/*.cpp")
+foreach(EXEC_FILE ${EXEC_SOURCES})
+    get_filename_component(EXEC_NAME ${EXEC_FILE} NAME_WE)
+    add_executable(${EXEC_NAME} ${EXEC_FILE})
+    target_link_libraries(${EXEC_NAME} PUBLIC learning)
 endforeach()
+
+# Add test executable
+include(GoogleTest)
+enable_testing()
+
+file(GLOB_RECURSE TEST_SOURCES "tests/*.cpp")
+add_executable(project_gtest ${TEST_SOURCES})
+target_link_libraries(project_gtest PRIVATE game_model)
+target_link_libraries(project_gtest PRIVATE GTest::gtest_main)
+target_include_directories(project_gtest PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+gtest_discover_tests(project_gtest)

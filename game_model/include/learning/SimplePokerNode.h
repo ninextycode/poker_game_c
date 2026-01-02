@@ -1,7 +1,7 @@
 #pragma once
 
 #include "abstract/nodes/GameNode.h"
-#include "game_model/hand_data/HandData.h"
+#include "game_model/round_view/Round.h"
 #include <array>
 #include <memory>
 
@@ -37,7 +37,7 @@ public:
     
     // Constructor for initial game state
     SimplePokerNode(
-        const HandData& hand_data,
+        const Round& round,
         Stage end_stage = SHOWDOWN,
         array<bool, 52> available_cards = all_true,
         unordered_map<Stage, vector<int>> bet_history = unordered_map<Stage, vector<int>>()
@@ -74,7 +74,7 @@ private:
         return arr;
     }();
 
-    HandData hand_data_;
+    Round round_;
     Stage end_stage_;
     array<bool, 52> available_cards_; // true if card is available, false if already used
     unordered_map<Stage, vector<int>> bet_history_;
@@ -99,31 +99,31 @@ private:
     int getNextPlayerWithoutCards() const;
 
     void dealHand(
-        HandData& update_hand_data, 
+        Round& update_round, 
         array<bool, 52>& update_available_cards,
         int action_id
     ) const;
 
     void dealFlop(
-        HandData& update_hand_data, 
+        Round& update_round, 
         array<bool, 52>& update_available_cards,
         int action_id
     ) const;
 
     void dealTurn(
-        HandData& update_hand_data, 
+        Round& update_round, 
         array<bool, 52>& update_available_cards,
         int action_id
     ) const;
 
     void dealRiver(
-        HandData& update_hand_data, 
+        Round& update_round, 
         array<bool, 52>& update_available_cards,
         int action_id
     ) const;
 
     void collectBet(
-        HandData& update_hand_data,
+        Round& update_round,
         unordered_map<Stage, vector<int>>& update_bet_history,
         int action_id
     ) const;

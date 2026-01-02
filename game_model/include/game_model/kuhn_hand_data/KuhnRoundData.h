@@ -5,12 +5,12 @@
 
 using namespace std;
 
-class KuhnHandData {
+class KuhnRoundData {
 public:
-    KuhnHandData();
-    ~KuhnHandData() = default;
+    KuhnRoundData();
+    ~KuhnRoundData() = default;
 
-    KuhnHandData(const KuhnHandData& other) = default;
+    KuhnRoundData(const KuhnRoundData& other) = default;
 
     int getCurrentPlayer() const;
     int getCurrentBetToMatch() const;
@@ -19,7 +19,7 @@ public:
     void makeBet(int action);
     void dealPlayerCard(int player_idx, int card);
 
-    bool handFinished() const;
+    bool roundFinished() const;
     const array<int, 2>& getFinalStacks() const;
 
     const vector<int>& getBettingHistory() const;
@@ -46,6 +46,6 @@ private:
     // Track if showdown took place
     bool showdown_;
 
-    // Track if hand is finished
+    // Track if round is finished
     bool finished_;
 };

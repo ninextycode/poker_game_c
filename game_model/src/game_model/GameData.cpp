@@ -12,7 +12,7 @@ GameData::GameData(
     small_blind(small_blind),
     big_blind(big_blind),
     dealer(dealer),
-    hand_data(nullptr)
+    round_data(nullptr)
 {
     if (player_names.size() == 0) {
         for (size_t i = 0; i < player_initial_stacks.size(); i++) {
@@ -32,10 +32,10 @@ GameData::GameData(
     updatePlayerIndices();
 }
 
-void GameData::initHandData() {
+void GameData::initRoundData() {
     dealer->reset();
     vector<int> player_stacks = getActivePlayerStacks();
-    hand_data = make_unique<HandData>(
+    round_data = make_unique<Round>(
         player_stacks, small_blind, big_blind
     );
 }
@@ -54,7 +54,7 @@ vector<int> GameData::getActivePlayerStacks() {
 
 bool GameData::hasPlayerFolded(const string& player_name) const {
     int player_idx = player_idx_map.at(player_name);
-    return hand_data->hasPlayerFolded(player_idx);
+    return round_data->view().hasPlayerFolded(player_idx);
 }
     
 void GameData::updatePlayerIndices() {
@@ -65,7 +65,7 @@ void GameData::updatePlayerIndices() {
 }
 
 
-void GameData::preparePlayersForNextHand() {
+void GameData::preparePlayersForNextRound() {
     const string& last_front_player = active_player_names.front();
 
     vector<string> new_active_player_names;
@@ -90,43 +90,43 @@ void GameData::preparePlayersForNextHand() {
 
 
 bool GameData::stageFinished() {
-    return hand_data->stageFinished();
+    return round_data->view().stageFinished();
 }
 
 const string& GameData::getCurrentPlayer() {    
-    int current_idx = hand_data->getCurrentPlayerIdx();
+    int current_idx = round_data->view().getCurrentPlayerIdx();
     return active_player_names.at(current_idx);
 }
 
 BetResult GameData::collectBet(int amount) {
     const string& current_player = getCurrentPlayer();
-    BetResult bet_result = hand_data->collectBet(amount);
+    BetResult bet_result = round_data->view().collectBet(amount);
     player_stack_map.at(current_player) = bet_result.new_stack;
     return bet_result;
 }
 
 int GameData::getValueToCall() {
-    return hand_data->getValueToCall();
+    return round_data->view().getValueToCall();
 }
 
 int GameData::getMinRaiseTo() {
-    return hand_data->getMinRaiseTo();
+    return round_data->view().getMinRaiseTo();
 }
 
 void GameData::postBlinds() {    
-    hand_data->postBlinds();
+    round_data->view().postBlinds();
 }
 
 BetResult GameData::postSmallBlind() {
     const string& current_player = getCurrentPlayer();
-    BetResult bet_result = hand_data->postSmallBlind();
+    BetResult bet_result = round_data->view().postSmallBlind();
     player_stack_map.at(current_player) = bet_result.new_stack;
     return bet_result;
 }
 
 BetResult GameData::postBigBlind() {
     const string& current_player = getCurrentPlayer();
-    BetResult bet_result = hand_data->postBigBlind();
+    BetResult bet_result = round_data->view().postBigBlind();
     player_stack_map.at(current_player) = bet_result.new_stack;
     return bet_result;
 }
@@ -144,13 +144,13 @@ void GameData::dealPlayerHands() {
     for (const string& name : active_player_names) {
         Hand player_hand = dealer->dealHand(name);
         int idx = player_idx_map.at(name);
-        hand_data->dealPlayerHand(idx, player_hand);
+        round_data->view().dealPlayerHand(idx, player_hand);
     }
 }
 
 
-bool GameData::handFinished() {
-    return hand_data->handFinished();
+bool GameData::roundFinished() {
+    return round_data->view().roundFinished();
 }
 
 bool GameData::gameFinished() {
@@ -163,27 +163,27 @@ int GameData::getNActivePlayers() {
 }
 
 Stage GameData::getStage() {
-    return hand_data->getCurrentStage();
+    return round_data->view().getCurrentStage();
 }
 
 Stage GameData::advanceToFlop() {
     array<int, 3> flop = dealer->dealFlop();
-    hand_data->advanceToFlop(flop[0], flop[1], flop[2]);
+    round_data->view().advanceToFlop(flop[0], flop[1], flop[2]);
     return Stage::FLOP;
 }
 
 Stage GameData::advanceToTurn() {
-    hand_data->advanceToTurn(dealer->dealTurn());
+    round_data->view().advanceToTurn(dealer->dealTurn());
     return Stage::TURN;
 }
 
 Stage GameData::advanceToRiver() {
-    hand_data->advanceToRiver(dealer->dealRiver());
+    round_data->view().advanceToRiver(dealer->dealRiver());
     return Stage::RIVER;
 }
 
 Stage GameData::advanceToShowdown() {
-    hand_data->advanceToShowdown();
+    round_data->view().advanceToShowdown();
     return Stage::SHOWDOWN;
 }
 
@@ -208,7 +208,7 @@ Stage GameData::advanceToNextStage() {
 
 Hand GameData::getPlayerHand(const string& player_name) {
     int player_idx = player_idx_map.at(player_name);
-    return hand_data->getPlayerHand(player_idx);
+    return round_data->view().getPlayerHand(player_idx);
 }
 
 int GameData::getPlayerStack(const string& player_name) {
@@ -217,7 +217,7 @@ int GameData::getPlayerStack(const string& player_name) {
 
 int GameData::getPlayerCurrentStageBet(const string& player_name) {
     int player_idx = player_idx_map.at(player_name);
-    return hand_data->getCurrentStageBet(player_idx);
+    return round_data->view().getCurrentStageBet(player_idx);
 }
 
 SPot GameData::convertPot(const Pot& pot) {
@@ -230,7 +230,7 @@ SPot GameData::convertPot(const Pot& pot) {
 }
 
 vector<SPot> GameData::getTotalPots() {
-    vector<Pot> hand_pots = hand_data->getPots();
+    vector<Pot> hand_pots = round_data->view().getPots();
     vector<SPot> game_pots;
     
     for (const auto& pot : hand_pots) {
@@ -240,7 +240,7 @@ vector<SPot> GameData::getTotalPots() {
 }
 
 vector<SPot> GameData::getPotsBeforeCurrentStage() {
-    vector<Pot> hand_pots = hand_data->getPotsBeforeCurrentStage();
+    vector<Pot> hand_pots = round_data->view().getPotsBeforeCurrentStage();
     vector<SPot> game_pots;
     
     for (const auto& pot : hand_pots) {
@@ -250,32 +250,32 @@ vector<SPot> GameData::getPotsBeforeCurrentStage() {
 }
 
 array<int, 3> GameData::getFlop() {
-    return hand_data->getFlop();
+    return round_data->view().getFlop();
 }
 
 int GameData::getTurn() {
-    return hand_data->getTurn();
+    return round_data->view().getTurn();
 }
 
 int GameData::getRiver() {
-    return hand_data->getRiver();
+    return round_data->view().getRiver();
 }
 
 const vector<int>& GameData::getCommunityCards() {
-    return hand_data->getCommunityCards();
+    return round_data->view().getCommunityCards();
 }
 
-vector<SPot> GameData::finalizeCurrentHandStacks() {
-    hand_data->calculateWinnings();
+vector<SPot> GameData::finalizeCurrentRoundStacks() {
+    round_data->view().calculateWinnings();
 
-    vector<Pot> hand_pots = hand_data->getWinningsPots();
+    vector<Pot> hand_pots = round_data->view().getWinningsPots();
     vector<SPot> game_pots;
     
     for (const auto& pot : hand_pots) {
         game_pots.push_back(convertPot(pot));
     }
 
-    vector<int> final_stacks = hand_data->getPlayerStacks();
+    vector<int> final_stacks = round_data->view().getPlayerStacks();
 
     for (size_t i = 0; i < active_player_names.size(); i++) {
         player_stack_map.at(active_player_names[i]) = final_stacks[i];
@@ -285,13 +285,13 @@ vector<SPot> GameData::finalizeCurrentHandStacks() {
 }
 
 vector<int> GameData::getHandRanks() {
-    return hand_data->getHandRanks();
+    return round_data->view().getHandRanks();
 }
 
 const vector<int>& GameData::getCommunityCards() const {
-    return hand_data->getCommunityCards();
+    return round_data->view().getCommunityCards();
 }
 
 const vector<Hand>& GameData::getHands() const {
-    return hand_data->getHands();
+    return round_data->view().getHands();
 }

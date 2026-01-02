@@ -1,7 +1,7 @@
 #pragma once
 
 #include "abstract/nodes/GameNode.h"
-#include "game_model/kuhn_hand_data/KuhnHandData.h"
+#include "game_model/kuhn_hand_data/KuhnRoundData.h"
 #include <memory>
 #include <vector>
 #include <string>
@@ -11,7 +11,7 @@ using namespace std;
 class KuhnGameNode : public GameNode {
 public:
     KuhnGameNode(
-        const KuhnHandData& hand_data = KuhnHandData()
+        const KuhnRoundData& round_data = KuhnRoundData()
     );
     
     Type getType() const override;
@@ -33,7 +33,7 @@ public:
 
 
 private:
-    KuhnHandData hand_data_;
+    KuhnRoundData round_data_;
 
     Type type_;
     vector<double> terminal_utilities_;
@@ -46,10 +46,10 @@ private:
     void computeDecisionLegalActions();
 
     void applyChanceAction(
-        KuhnHandData& new_hand_data, int action
+        KuhnRoundData& new_round_data, int action
     ) const;
     
     void applyDecisionAction(
-        KuhnHandData& new_hand_data, int action
+        KuhnRoundData& new_round_data, int action
     ) const;
 };

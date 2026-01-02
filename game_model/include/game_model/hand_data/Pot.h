@@ -1,7 +1,6 @@
 #pragma once
 
 #include <vector>
-#include <string>
 
 using namespace std;
 
@@ -12,6 +11,10 @@ public:
     Pot(const vector<int>& players, int amount);
     vector<int> players;
     int amount = 0;
+
+    bool operator==(const Pot& other) const {
+        return players == other.players && amount == other.amount;
+    }
 };
 
 

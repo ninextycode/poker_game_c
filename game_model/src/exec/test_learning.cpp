@@ -1,5 +1,5 @@
 #include "learning/SimplePokerNode.h"
-#include "game_model/kuhn_hand_data/KuhnHandData.h"
+#include "game_model/kuhn_hand_data/KuhnRoundData.h"
 #include "abstract/infoset/InfoSetUtils.h"
 #include "cfr/CFRPlus.h"
 #include <string>
@@ -27,7 +27,7 @@ int main(int argc, char** argv) {
     cout << "CFRPlus<> constructor started" << endl;
     auto start = chrono::high_resolution_clock::now();
     shared_ptr<SimplePokerNode> root_node = make_shared<SimplePokerNode>(
-        HandData({10, 10}, 1, 2), Stage::TURN
+        Round({10, 10}, 1, 2), Stage::TURN
     );
     auto cfr = CFRPlus<string>::Builder()
         .setRootNode(root_node)

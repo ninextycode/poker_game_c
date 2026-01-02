@@ -1,5 +1,5 @@
 #include "learning/KuhnNode.h"
-#include "game_model/kuhn_hand_data/KuhnHandData.h"
+#include "game_model/kuhn_hand_data/KuhnRoundData.h"
 #include "abstract/infoset/InfoSetUtils.h"
 #include "cfr/CFRPlus.h"
 #include <string>

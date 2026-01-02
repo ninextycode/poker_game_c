@@ -116,7 +116,7 @@ void SimplePokerGame::onStartNextHand() {
         );
     }
 
-    game_data->initHandData();
+    game_data->initRoundData();
     
     startHand();
 }
@@ -331,7 +331,7 @@ void SimplePokerGame::handlePlayerDecision(const string& player_name, int bet_am
 
 
 bool SimplePokerGame::tryProcessHandFinish() {
-    if (game_data->handFinished()) {
+    if (game_data->roundFinished()) {
         processHandFinish();
         return true;
     }
@@ -339,7 +339,7 @@ bool SimplePokerGame::tryProcessHandFinish() {
 }
 
 void SimplePokerGame::processHandFinish() {
-    vector<SPot> winning_pots = game_data->finalizeCurrentHandStacks();
+    vector<SPot> winning_pots = game_data->finalizeCurrentRoundStacks();
 
     game_events.on_hand_end(
         game_data->getActivePlayerNames(),
@@ -347,7 +347,7 @@ void SimplePokerGame::processHandFinish() {
         winning_pots
     );
 
-    game_data->preparePlayersForNextHand();
+    game_data->preparePlayersForNextRound();
 }
 
 

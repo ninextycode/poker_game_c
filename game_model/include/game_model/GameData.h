@@ -1,6 +1,6 @@
 #pragma once
 
-#include "game_model/hand_data/HandData.h"
+#include "game_model/round_view/Round.h"
 #include "game_model/Dealer.h"
 #include "game_model/SPot.h"
 #include <vector>
@@ -13,7 +13,7 @@ using namespace std;
 
 
 /**
- * GameData class holds the data related to different hands
+ * GameData class holds the data related to different rounds
  * of the same game.
  * It shares stacks of players and their identities.
  * It keeps track of the dealer and blinds positions.
@@ -34,7 +34,7 @@ public:
 
     bool hasPlayerFolded(const string& player_name) const;
 
-    void initHandData();
+    void initRoundData();
     void postBlinds();
     BetResult postSmallBlind();
     BetResult postBigBlind();
@@ -65,10 +65,10 @@ public:
     int getRiver();
     const vector<int>& getCommunityCards();
 
-    bool handFinished();
+    bool roundFinished();
 
-    vector<SPot> finalizeCurrentHandStacks();
-    void preparePlayersForNextHand();
+    vector<SPot> finalizeCurrentRoundStacks();
+    void preparePlayersForNextRound();
     vector<int> getHandRanks();
 
     bool gameFinished();
@@ -89,5 +89,5 @@ private:
     vector<string> active_player_names;
 
     shared_ptr<IDealer> dealer;
-    unique_ptr<HandData> hand_data;
+    unique_ptr<Round> round_data;
 };

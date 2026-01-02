@@ -2,15 +2,11 @@
 #include "game_model/SimpleObserver.h"
 #include "game_model/interface/IPlayer.h"
 #include "game_model/interface/IObserver.h"
-#include "game_model/hand_data/Card.h"
-#include "game_model/Combination.h"
 #include <iostream>
 #include <string>
 #include <memory>
 #include <thread>
 #include <chrono>
-#include <mutex>
-#include <condition_variable>
 
 using namespace std;
 
@@ -100,7 +96,10 @@ public:
         // Empty implementation
     }
     
-    void onGameStart(const vector<string>& player_names, const vector<int>& player_stacks) override {
+    void onGameStart(
+        const vector<string>& player_names, const vector<int>& player_stacks,
+        int small_blind, int big_blind
+    ) override {
         // Empty implementation
     }
     

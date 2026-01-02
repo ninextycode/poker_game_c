@@ -1,7 +1,7 @@
-#include "game_model/kuhn_hand_data/KuhnHandData.h"
+#include "game_model/kuhn_hand_data/KuhnRoundData.h"
 #include <stdexcept>
 
-KuhnHandData::KuhnHandData()
+KuhnRoundData::KuhnRoundData()
     : pot_(0), 
     curent_player_(-1),
     player_stacks_({2, 2}),
@@ -14,24 +14,24 @@ KuhnHandData::KuhnHandData()
 {}
 
 // Returns the current player to act
-int KuhnHandData::getCurrentPlayer() const {
+int KuhnRoundData::getCurrentPlayer() const {
     return curent_player_;
 }
 
-int KuhnHandData::getCurrentBetToMatch() const {
+int KuhnRoundData::getCurrentBetToMatch() const {
     return bet_to_match_;
 }
 
-int KuhnHandData::getCurrentPlayerCard() const {
+int KuhnRoundData::getCurrentPlayerCard() const {
     return player_cards_[curent_player_];
 }
 
-int KuhnHandData::getPlayerCard(int player_idx) const {
+int KuhnRoundData::getPlayerCard(int player_idx) const {
     return player_cards_[player_idx];
 }
 
-// Posts blinds (antes) for both players and sets up the hand
-void KuhnHandData::postBlinds() {
+// Posts blinds (antes) for both players and sets up the round
+void KuhnRoundData::postBlinds() {
     player_stacks_[0] -= 1;
     player_stacks_[1] -= 1;
     pot_ = 2;
@@ -40,20 +40,20 @@ void KuhnHandData::postBlinds() {
 }
 
 // Deal a card to a player (0 or 1)
-void KuhnHandData::dealPlayerCard(int player_idx, int card) {
+void KuhnRoundData::dealPlayerCard(int player_idx, int card) {
     player_cards_[player_idx] = card;
 }
 
-bool KuhnHandData::allCardsDealt() const {
+bool KuhnRoundData::allCardsDealt() const {
     return isCardDealt(0) && isCardDealt(1);
 }
 
-bool KuhnHandData::isCardDealt(int player_idx) const {
+bool KuhnRoundData::isCardDealt(int player_idx) const {
     return player_cards_[player_idx] != -1;
 }
 
 // Player makes a bet (1 = bet, 0 = check/call, -1 = fold)
-void KuhnHandData::makeBet(int action) {
+void KuhnRoundData::makeBet(int action) {
     betting_history_.push_back(action);
 
     if (action == -1) {
@@ -93,7 +93,7 @@ void KuhnHandData::makeBet(int action) {
 }
 
 
-void KuhnHandData::showdownAllocateWinnings() {    
+void KuhnRoundData::showdownAllocateWinnings() {    
     int player_0_combo = player_cards_[0];
     int player_1_combo = player_cards_[1];
     
@@ -111,19 +111,18 @@ void KuhnHandData::showdownAllocateWinnings() {
     showdown_ = true;
 }
 
-// Returns true if the hand is finished
-bool KuhnHandData::handFinished() const {
+// Returns true if the round is finished
+bool KuhnRoundData::roundFinished() const {
     return finished_;
 }
 
-// Returns the final stacks after the hand is finished
-const array<int, 2>& KuhnHandData::getFinalStacks() const {
+// Returns the final stacks after the round is finished
+const array<int, 2>& KuhnRoundData::getFinalStacks() const {
     return player_stacks_;
 }
 
 // Returns the betting history
-const vector<int>& KuhnHandData::getBettingHistory() const {
+const vector<int>& KuhnRoundData::getBettingHistory() const {
     return betting_history_;
 }
-
 

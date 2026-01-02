@@ -1,6 +1,7 @@
 #include "learning/SimplePokerNode.h"
 #include "game_model/hand_data/Stage.h"
 #include "game_model/hand_data/BetType.h"
+#include "game_model/hand_data/Card.h"
 #include <algorithm>
 #include <stdexcept>
 #include <sstream>
@@ -70,18 +71,18 @@ vector<int> SimplePokerNode::shortComputeBetActions(
 
 
 SimplePokerNode::SimplePokerNode(
-    const HandData& hand_data,
+    const Round& round,
     Stage end_stage,
     array<bool, 52> available_cards,
     unordered_map<Stage, vector<int>> bet_history
 ) : 
-    hand_data_(hand_data),
+    round_(round),
     end_stage_(end_stage),
     available_cards_(available_cards),
     bet_history_(bet_history),
     action_type_(ActionType::END),
     node_type_(Type::Terminal),
-    utility_values_(hand_data_.getNumberOfPlayers(), 0.0),
+    utility_values_(round_.view().getNumberOfPlayers(), 0.0),
     chance_probabilities_({}),
     legal_actions_({})
 {
@@ -101,7 +102,7 @@ SimplePokerNode::SimplePokerNode(
 
 SimplePokerNode::SimplePokerNode(const SimplePokerNode& other) 
     : 
-    hand_data_(other.hand_data_),
+    round_(other.round_),
     end_stage_(other.end_stage_),
     available_cards_(other.available_cards_),
     bet_history_(other.bet_history_),
@@ -118,12 +119,12 @@ GameNode::Type SimplePokerNode::getType() const {
 }
 
 void SimplePokerNode::checkBlinds() {
-    if (hand_data_.needSmallBlind()) {
-        BetResult res = hand_data_.postSmallBlind();
+    if (round_.view().needSmallBlind()) {
+        BetResult res = round_.view().postSmallBlind();
         bet_history_[Stage::PREFLOP].push_back(res.bet_value);
     }
-    if (hand_data_.needBigBlind()) {
-        BetResult res = hand_data_.postBigBlind();
+    if (round_.view().needBigBlind()) {
+        BetResult res = round_.view().postBigBlind();
         bet_history_[Stage::PREFLOP].push_back(res.bet_value);
     }
 }
@@ -131,16 +132,16 @@ void SimplePokerNode::checkBlinds() {
 void SimplePokerNode::computeNodeType() {
     // Check if hand is finished (terminal node)
     if (
-        hand_data_.handFinished()
+        round_.view().roundFinished()
         // if end stage is intermediate, the following check 
         // is to avoid generating node for dealing end stage cards
         || (
             end_stage_ != Stage::SHOWDOWN &&
-            hand_data_.getCurrentStage() == (Stage) (end_stage_ - 1)
-            && hand_data_.stageFinished()
+            round_.view().getCurrentStage() == (Stage) (end_stage_ - 1)
+            && round_.view().stageFinished()
         )
         // stop the game on allin, set utilities to EV
-        || hand_data_.allActivePlayersAreAllin()
+        || round_.view().allActivePlayersAreAllin()
     ) {
         action_type_ = ActionType::END;
         node_type_ = Type::Terminal;
@@ -148,10 +149,10 @@ void SimplePokerNode::computeNodeType() {
     }
     
     // If stage just finished and we need to advance to next stage with card dealing
-    if (hand_data_.stageFinished()) {
+    if (round_.view().stageFinished()) {
         node_type_ = Type::Chance;
 
-        switch (hand_data_.getCurrentStage()) {
+        switch (round_.view().getCurrentStage()) {
             case Stage::PREFLOP:
                 action_type_ = ActionType::DEAL_FLOP;
                 break;
@@ -169,7 +170,7 @@ void SimplePokerNode::computeNodeType() {
     }
     
     // Check if we need to deal player hands at the beginning
-    bool all_hands_dealt = hand_data_.allHandsDealt();    
+    bool all_hands_dealt = round_.view().allHandsDealt();    
     if (!all_hands_dealt) {
         action_type_ = ActionType::DEAL_HAND;
         node_type_ = Type::Chance; // Need to deal player hands
@@ -212,16 +213,16 @@ void SimplePokerNode::computeChanceProbabilities() {
 
 
 void SimplePokerNode::computeUtilities() {   
-    if (hand_data_.getCurrentStage() == SHOWDOWN) {
-        const vector<int>& player_stacks = hand_data_.getPlayerStacks();
-        const vector<int>& player_init_stacks = hand_data_.getPlayerInitialStacks();
+    if (round_.view().getCurrentStage() == SHOWDOWN) {
+        const vector<int>& player_stacks = round_.view().getPlayerStacks();
+        const vector<int>& player_init_stacks = round_.view().getPlayerInitialStacks();
         for (size_t i = 0; i < player_stacks.size(); i++) {
             utility_values_[i] = player_stacks[i] - player_init_stacks[i];
         }
     } else {
         // return (EV - bets) for non-showdown utilities
-        vector<double> ev = hand_data_.getEV();
-        vector<int> bets = hand_data_.getPlayerBetsTotal();
+        vector<double> ev = round_.view().getEV();
+        vector<int> bets = round_.view().getPlayerBets();
         for (size_t i = 0; i < ev.size(); i++) {
             utility_values_[i] = ev[i] - bets[i];
         }
@@ -246,42 +247,42 @@ const vector<int>& SimplePokerNode::getLegalActions() const {
 
 shared_ptr<const GameNode> SimplePokerNode::applyAction(int action) const {
     // Create a copy of this node
-    HandData update_hand_data(hand_data_);
+    Round update_round(round_);
     array<bool, 52> update_available_cards = available_cards_;
     unordered_map<Stage, vector<int>> update_bet_history = bet_history_;
     
     switch (action_type_) {
         case ActionType::DEAL_HAND:
-            dealHand(update_hand_data, update_available_cards, action);
+            dealHand(update_round, update_available_cards, action);
             break;
         case ActionType::DEAL_FLOP:
-            dealFlop(update_hand_data, update_available_cards, action);
+            dealFlop(update_round, update_available_cards, action);
             break;
         case ActionType::DEAL_TURN:
-            dealTurn(update_hand_data, update_available_cards, action);
+            dealTurn(update_round, update_available_cards, action);
             break;
         case ActionType::DEAL_RIVER:
-            dealRiver(update_hand_data, update_available_cards, action);
+            dealRiver(update_round, update_available_cards, action);
             break;
         case ActionType::MAKE_BET:
-            collectBet(update_hand_data, update_bet_history, action);
+            collectBet(update_round, update_bet_history, action);
             break;
         default:
             throwWrongNodeTypeFnException("applyAction");
             break;
     }
 
-    if (update_hand_data.getCurrentStage() == Stage::RIVER
-        && update_hand_data.stageFinished()) {
-        update_hand_data.advanceToShowdown();
+    if (update_round.view().getCurrentStage() == Stage::RIVER
+        && update_round.view().stageFinished()) {
+        update_round.view().advanceToShowdown();
     }
 
-    if (update_hand_data.handFinished()) {
-        update_hand_data.calculateWinnings();
+    if (update_round.view().roundFinished()) {
+        update_round.view().calculateWinnings();
     }
 
     auto new_node = make_shared<SimplePokerNode>(
-        update_hand_data, end_stage_, update_available_cards, update_bet_history
+        update_round, end_stage_, update_available_cards, update_bet_history
     );
     return new_node;
 }
@@ -291,8 +292,8 @@ int SimplePokerNode::getNextPlayerWithoutCards() const {
     int player_idx = 0;
     // skip players that already have their hands dealt
     while (
-        hand_data_.getPlayerHand(player_idx)[0] != -1
-        && player_idx < hand_data_.getNumberOfPlayers()
+        round_.view().getPlayerHand(player_idx)[0] != -1
+        && player_idx < round_.view().getNumberOfPlayers()
     ) {
         player_idx++;
     }
@@ -301,12 +302,12 @@ int SimplePokerNode::getNextPlayerWithoutCards() const {
 
 
 void SimplePokerNode::dealHand(
-    HandData& update_hand_data, 
+    Round& update_round, 
     array<bool, 52>& available_cards,
     int action_id
 ) const {
     int player_idx = getNextPlayerWithoutCards();
-    if (player_idx == hand_data_.getNumberOfPlayers()) {
+    if (player_idx == round_.view().getNumberOfPlayers()) {
         throw runtime_error(
             "Cannot deal a hand to a player."
             " All players already have their cards."
@@ -314,14 +315,14 @@ void SimplePokerNode::dealHand(
     }
 
     Hand hand = { action_id % 52, action_id / 52};
-    update_hand_data.dealPlayerHand(player_idx, hand);
+    update_round.view().dealPlayerHand(player_idx, hand);
     available_cards[hand[0]] = false;  
     available_cards[hand[1]] = false;
 }
 
 
 void SimplePokerNode::dealFlop(
-    HandData& update_hand_data, 
+    Round& update_round, 
     array<bool, 52>& available_cards,
     int action_id
 ) const {
@@ -332,7 +333,7 @@ void SimplePokerNode::dealFlop(
     card_id /= 52;
     int card_2 = card_id % 52;
 
-    update_hand_data.advanceToFlop(card_0, card_1, card_2); 
+    update_round.view().advanceToFlop(card_0, card_1, card_2); 
     available_cards[card_0] = false; 
     available_cards[card_1] = false; 
     available_cards[card_2] = false;
@@ -340,32 +341,32 @@ void SimplePokerNode::dealFlop(
 
 
 void SimplePokerNode::dealTurn(
-    HandData& update_hand_data, 
+    Round& update_round, 
     array<bool, 52>& available_cards,
     int action_id
 ) const {
-    update_hand_data.advanceToTurn(action_id);
+    update_round.view().advanceToTurn(action_id);
     available_cards[action_id] = false;
 }
 
 
 void SimplePokerNode::dealRiver(
-    HandData& update_hand_data, 
+    Round& update_round, 
     array<bool, 52>& available_cards,
     int action_id
 ) const {
-    update_hand_data.advanceToRiver(action_id);
+    update_round.view().advanceToRiver(action_id);
     available_cards[action_id] = false;
 }
 
 
 void SimplePokerNode::collectBet(
-    HandData& update_hand_data,
+    Round& update_round,
     unordered_map<Stage, vector<int>>& update_bet_history,
     int action_id
 ) const {
     int bet_size = 0;
-    int value_to_call = update_hand_data.getCurrentPlayerValueToCall();
+    int value_to_call = update_round.view().getCurrentPlayerValueToCall();
     if (action_id == CHECKFOLD_ACTION_ID) {
         if (value_to_call == 0) {
             bet_size = 0;
@@ -375,14 +376,14 @@ void SimplePokerNode::collectBet(
     } else if (action_id == CALL_ACTION_ID) {
         bet_size = value_to_call;
     } else if (action_id == ALLIN_ACTION_ID) {
-        bet_size = update_hand_data.getCurrentPlayerStack();
+        bet_size = update_round.view().getCurrentPlayerStack();
     } else {  // non-specific value is treated as the number of big blinds
-        bet_size = action_id * update_hand_data.getBigBlindValue();
+        bet_size = action_id * update_round.view().getBigBlindValue();
     }
     
     // get the stage before collecting the bet
-    Stage stage = update_hand_data.getCurrentStage();
-    BetResult bet_result = update_hand_data.collectBet(bet_size);
+    Stage stage = update_round.view().getCurrentStage();
+    BetResult bet_result = update_round.view().collectBet(bet_size);
 
     if (bet_result.bet_type < 0) {
         throw runtime_error(
@@ -397,7 +398,7 @@ int SimplePokerNode::getCurrentPlayer() const {
     if (node_type_ != Type::Decision) {
         throwWrongNodeTypeFnException("getCurrentPlayer");
     }
-    return hand_data_.getCurrentPlayerIdx();
+    return round_.view().getCurrentPlayerIdx();
 }
 
 string SimplePokerNode::getInfoSetKeyString() const {
@@ -477,19 +478,19 @@ void SimplePokerNode::computeRiverActions() {
 
 void SimplePokerNode::computeBetActions() {
     legal_actions_ = shortComputeBetActions(
-        hand_data_.getCurrentPlayerStack(),
-        hand_data_.getCurrentPlayerCurrentStageBet(),
-        hand_data_.getBigBlindValue(),
-        hand_data_.getValueToCall(),
-        hand_data_.getMinRaiseTo()
+        round_.view().getCurrentPlayerStack(),
+        round_.view().getCurrentPlayerCurrentStageBet(),
+        round_.view().getBigBlindValue(),
+        round_.view().getValueToCall(),
+        round_.view().getMinRaiseTo()
     );
 }
 
 
 string SimplePokerNode::getHandInfoSet() const {
-    Hand current_player_hand = hand_data_.getCurrentPlayerHand();
+    Hand current_player_hand = round_.view().getCurrentPlayerHand();
     return \
-        "pos_" + to_string(hand_data_.getCurrentPlayerIdx())
+        "pos_" + to_string(round_.view().getCurrentPlayerIdx())
         + "h_" \
         + Card::cardIndexToString(current_player_hand[0])
         + Card::cardIndexToString(current_player_hand[1]);
@@ -497,10 +498,10 @@ string SimplePokerNode::getHandInfoSet() const {
 
 string SimplePokerNode::getInitialConditionsInfoSet() const {
     string infoset = \
-        "np_" + to_string(hand_data_.getNumberOfPlayers())
+        "np_" + to_string(round_.view().getNumberOfPlayers())
         + "stack_";
         
-    vector<int> starting_stacks = hand_data_.getPlayerInitialStacks();
+    vector<int> starting_stacks = round_.view().getPlayerInitialStacks();
     for (size_t i = 0; i < starting_stacks.size(); i++) {
         infoset += (to_string(i) + "_" + to_string(starting_stacks[i]));
     }
@@ -508,7 +509,7 @@ string SimplePokerNode::getInitialConditionsInfoSet() const {
 }
 
 string SimplePokerNode::getBoardInfoset() const {
-    vector<int> board = hand_data_.getCommunityCards();
+    vector<int> board = round_.view().getCommunityCards();
     stringstream board_ss;
     board_ss << "b_";
     for (int card : board) {
@@ -522,7 +523,7 @@ string SimplePokerNode::getBetsInfoset() const {
     stringstream bets_ss;
     bets_ss << "bets_";
 
-    int bb = hand_data_.getBigBlindValue();
+    int bb = round_.view().getBigBlindValue();
     
     for (Stage stage = Stage::PREFLOP; stage < Stage::SHOWDOWN; stage = (Stage) (stage + 1)) {
         if (!bet_history_.contains(stage)) { break; }
@@ -581,8 +582,8 @@ string SimplePokerNode::toString() const {
     }
 
     vector<string> player_strings;
-    int n_players = hand_data_.getNumberOfPlayers();
-    vector<Hand> hands = hand_data_.getHands();
+    int n_players = round_.view().getNumberOfPlayers();
+    vector<Hand> hands = round_.view().getHands();
     for (int i = 0; i < n_players; i++) {
         string s;
 
@@ -604,7 +605,7 @@ string SimplePokerNode::toString() const {
             s += format("{:.2f}", abs(utility));
         } else if (i == player_dealing_hand_) {
             s += " - dealing hand";
-        } else if (i == hand_data_.getCurrentPlayerIdx()) {
+        } else if (i == round_.view().getCurrentPlayerIdx()) {
             s += " - making decision";
         }
 
@@ -621,7 +622,7 @@ string SimplePokerNode::toString() const {
 
     // Add board information
     string board_str = "Board: ";
-    vector<int> board = hand_data_.getCommunityCards();
+    vector<int> board = round_.view().getCommunityCards();
     for (int card : board) {
         board_str += Card::cardIndexToString(card);
     }
@@ -658,7 +659,7 @@ string SimplePokerNode::actionToString(int action) const {
                 + to_string(getNextPlayerWithoutCards());
     } else if (action_type_ == ActionType::MAKE_BET) {
         if (action == CHECKFOLD_ACTION_ID) {
-            if (hand_data_.getCurrentPlayerValueToCall() == 0) {
+            if (round_.view().getCurrentPlayerValueToCall() == 0) {
                 return "Check";
             } else {
                 return "Fold";
@@ -668,7 +669,7 @@ string SimplePokerNode::actionToString(int action) const {
         } else if (action == ALLIN_ACTION_ID) {
             return "Allin";
         } else {      
-            return "Bet " + to_string(action * hand_data_.getBigBlindValue());
+            return "Bet " + to_string(action * round_.view().getBigBlindValue());
         }
     } 
 
