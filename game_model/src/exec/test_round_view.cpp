@@ -1,4 +1,4 @@
-#include "game_model/round_view/Round.h"
+#include "game_model/round_view/round.h"
 #include <cassert>
 
 int main(int argc, char** argv) {
@@ -26,7 +26,7 @@ int main(int argc, char** argv) {
     assert(view.hasPlayerFolded(current_player));
     assert(view.roundFinished());
 
-    view.calculateWinnings();
+    view.distributeWinnings();
     assert(view.getPlayerStack(0) == 11);
     assert(view.getPlayerStack(1) == 9);
 

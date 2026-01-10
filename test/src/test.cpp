@@ -1,7 +1,7 @@
-#include "game_model/SimplePokerGame.h"
-#include "game_model/SimpleObserver.h"
-#include "game_model/interface/IPlayer.h"
-#include "game_model/interface/IObserver.h"
+#include "game_model/simple_poker_game.h"
+#include "game_model/simple_observer.h"
+#include "game_model/interface/i_player.h"
+#include "game_model/interface/i_observer.h"
 #include <iostream>
 #include <string>
 #include <memory>

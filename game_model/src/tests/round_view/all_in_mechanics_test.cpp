@@ -1,5 +1,5 @@
-#include "game_model/hand_data/BetType.h"
-#include "game_model/round_view/Round.h"
+#include "game_model/hand_data/bet_type.h"
+#include "game_model/round_view/round.h"
 #include <gtest/gtest.h>
 
 #include "test_utils.h"
@@ -42,7 +42,7 @@ TEST_F(AllInMechanicsTest, ShortAllInRaiseBbCallsNoReopen) {
     dealDeterministicHands(view, 0);
     advanceToShowdownWithDefaultBoard(view);
 
-    view.calculateWinnings();
+    view.distributeWinnings();
     std::vector<Pot> winning_pots = view.getWinningsPots();
     ASSERT_EQ(winning_pots.size(), 1u);
     EXPECT_EQ(winning_pots[0].amount, 450);
@@ -88,7 +88,7 @@ TEST_F(AllInMechanicsTest, ShortAllInRaiseBbRaisesReopensBetting) {
 
     dealDeterministicHands(view, 0);
     advanceToShowdownWithDefaultBoard(view);
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     std::vector<Pot> winning_pots = view.getWinningsPots();
     ASSERT_EQ(winning_pots.size(), 2u);
@@ -152,7 +152,7 @@ TEST_F(AllInMechanicsTest, TwoShortAllinsBettingNoReopen) {
 
     dealDeterministicHands(view, 0);
     advanceToShowdownWithDefaultBoard(view);
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     std::vector<Pot> winning_pots = view.getWinningsPots();
     ASSERT_EQ(winning_pots.size(), 2u);
@@ -209,7 +209,7 @@ TEST_F(AllInMechanicsTest, TwoShortAllinsCRaisesReopensBetting) {
 
     dealDeterministicHands(view, 0);
     advanceToShowdownWithDefaultBoard(view);
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     std::vector<Pot> winning_pots = view.getWinningsPots();
     ASSERT_EQ(winning_pots.size(), 3u);
@@ -271,7 +271,7 @@ TEST_F(AllInMechanicsTest, ThreeWayPreflopAllinShowdown) {
     view.advanceToRiver(Card::cardStringToIndex("2h"));
     view.advanceToShowdown();
 
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     // QQ has flush (Qs high), beats AKs (Ac high flush), JJ has no spade
     std::vector<Pot> winning_pots = view.getWinningsPots();
@@ -324,7 +324,7 @@ TEST_F(AllInMechanicsTest, AllInRaiseExactlyFullRaiseReopensBetting) {
 
     dealDeterministicHandsAAFirst(view); // p0 AA (wins main on wheel), p1 KK beats p2 QQ for side
     advanceToShowdownWithDefaultBoard(view);
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     EXPECT_EQ(view.getPlayerStacks(), std::vector<int>({594, 400, 204}));
 }
@@ -360,7 +360,7 @@ TEST_F(AllInMechanicsTest, AllInCallWhenInsufficientRefundsUncalledPortion) {
     view.dealPlayerHand(2, {Card::cardStringToIndex("Ks"), Card::cardStringToIndex("Kd")}); // UTG
 
     advanceToShowdownWithDefaultBoard(view);
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     // Called amount should be: SB dead 1 + BB 30 + UTG 30 = 61 in the contested pot.
     // UTG's uncalled 10 should be refunded; stacks should sum to 230.
@@ -418,7 +418,7 @@ TEST_F(AllInMechanicsTest, UncalledHugeRaisePortionRefundedOnFold) {
     EXPECT_EQ(view.collectBet(-1).bet_type, FOLD);
     EXPECT_TRUE(view.roundFinished());
 
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     // Preflop pot = 12. Flop: SB bet 10 + BB call portion 10 + BB refund 190 
     // => Total 12 + 10 + 10 + 190 = 32 + 190 = 222.
@@ -442,20 +442,18 @@ TEST_F(AllInMechanicsTest, AllActivePlayersAllInRunoutToShowdown) {
 
     // SB all-in to 5 total (posted 1, add 4)
     EXPECT_EQ(view.getCurrentPlayerIdx(), 1);
-    BetResult shove = view.collectBet(4);
-    EXPECT_EQ(shove.bet_type, ALLIN_RAISE);
+    EXPECT_EQ(view.collectBet(4).bet_type, ALLIN_RAISE);
 
     // BB calls all-in (posted 2, add 3)
     EXPECT_EQ(view.getCurrentPlayerIdx(), 0);
-    BetResult call = view.collectBet(3);
-    EXPECT_EQ(call.bet_type, ALLIN_CALL);
+    EXPECT_EQ(view.collectBet(3).bet_type, ALLIN_CALL);
 
-    ASSERT_TRUE(view.stageFinished());
+    EXPECT_TRUE(view.stageFinished());
     EXPECT_TRUE(view.allActivePlayersAreAllin());
 
     dealDeterministicHandsAAFirst(view); // p0 AA wins
     advanceToShowdownWithDefaultBoard(view);
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     EXPECT_EQ(view.getPlayerStacks(), std::vector<int>({10, 0}));
 }
@@ -628,7 +626,7 @@ TEST_F(AllInMechanicsTest, RiverBetEveryoneFolds) {
 
     EXPECT_TRUE(view.roundFinished());
 
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     // Pot should be 14 (7+7 preflop)
     std::vector<Pot> winning_pots = view.getWinningsPots();
@@ -674,7 +672,7 @@ TEST_F(AllInMechanicsTest, RiverBetPreemptiveFold) {
 
     EXPECT_TRUE(view.roundFinished());
 
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     // Pot should be 14 (7+7 preflop) and SB/UTG gets the uncalled raise portion back
     std::vector<Pot> winning_pots = view.getWinningsPots();
@@ -700,7 +698,7 @@ TEST_F(AllInMechanicsTest, PreflopRaiseEveryoneFoldsUncalledReturned) {
 
     EXPECT_TRUE(view.roundFinished());
 
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     // Player 2 should win 3 chips (SB + BB)
     // The 48 extra chips should be returned
@@ -729,7 +727,7 @@ TEST_F(AllInMechanicsTest, AllInBetPartiallyCalledRestReturned) {
 
     dealDeterministicHands(view, 0);
     advanceToShowdownWithDefaultBoard(view);
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     // Pot should be 50 + 50 + 2 (BB dead money) = 102
     std::vector<Pot> winning_pots = view.getWinningsPots();
@@ -790,7 +788,7 @@ TEST_F(AllInMechanicsTest, AllInsOnFlopTurnAndRiver) {
     ASSERT_TRUE(view.stageFinished());
 
     view.advanceToShowdown();
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     // Should have 3 pots:
     // Main: 60*4 = 240 -> Player 0 (AA)
@@ -852,7 +850,7 @@ TEST_F(AllInMechanicsTest, DifferentWinnersForDifferentPots) {
     view.advanceToRiver(Card::cardStringToIndex("8h"));
 
     view.advanceToShowdown();
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     // Main pot: 50*3 = 150 -> Player 0 (straight flush)
     // Side pot: 50*2 = 100 -> Player 2 (aces, best of remaining)
@@ -897,7 +895,7 @@ TEST_F(AllInMechanicsTest, TwoIdenticalStacksAllInThirdWins) {
     EXPECT_EQ(pots[0].players.size(), 3);
 
     advanceToShowdownWithDefaultBoard(view);
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     std::vector<Pot> winning_pots = view.getWinningsPots();
     ASSERT_EQ(winning_pots.size(), 1);
@@ -941,7 +939,7 @@ TEST_F(AllInMechanicsTest, TwoIdenticalStacksThridLargestAllInThirdWins) {
     EXPECT_EQ(pots[1].players, vector<int>({2}));
 
     advanceToShowdownWithDefaultBoard(view);
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     std::vector<Pot> winning_pots = view.getWinningsPots();
     ASSERT_EQ(winning_pots.size(), 2);
@@ -979,7 +977,7 @@ TEST_F(AllInMechanicsTest, ThreeIdenticalStacksAllIn) {
 
     dealDeterministicHands(view, 0);
     advanceToShowdownWithDefaultBoard(view);
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     EXPECT_EQ(view.getPlayerStack(0), 225);
     EXPECT_EQ(sumStacks(view.getPlayerStacks()), 225);

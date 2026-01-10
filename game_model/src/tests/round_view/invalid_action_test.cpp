@@ -1,4 +1,4 @@
-#include "game_model/round_view/Round.h"
+#include "game_model/round_view/round.h"
 #include <gtest/gtest.h>
 
 #include "test_utils.h"
@@ -39,7 +39,7 @@ TEST_F(InvalidActionTest, PartialCallRejectedThenCorrectCall) {
 
     dealDeterministicHands(view, 0);
     advanceToShowdownWithDefaultBoard(view);
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     std::vector<Pot> winning_pots = view.getWinningsPots();
     ASSERT_EQ(winning_pots.size(), 1u);
@@ -88,7 +88,7 @@ TEST_F(InvalidActionTest, InvalidRaiseSizeRejectedThenCorrectRaise) {
 
     dealDeterministicHands(view, 0);
     advanceToShowdownWithDefaultBoard(view);
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     std::vector<Pot> winning_pots = view.getWinningsPots();
     ASSERT_EQ(winning_pots.size(), 1u);
@@ -147,7 +147,7 @@ TEST_F(InvalidActionTest, BetExceedsStackRejectedThenCorrectAllin) {
     view.advanceToTurn(Card::cardStringToIndex("5s"));
     view.advanceToRiver(Card::cardStringToIndex("7c"));
     view.advanceToShowdown();
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     std::vector<Pot> winning_pots = view.getWinningsPots();
     ASSERT_EQ(winning_pots.size(), 1u);
@@ -194,7 +194,7 @@ TEST_F(InvalidActionTest, MultipleWrongBetsThenCorrectCall) {
 
     dealDeterministicHands(view, 0);
     advanceToShowdownWithDefaultBoard(view);
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     std::vector<Pot> winning_pots = view.getWinningsPots();
     ASSERT_EQ(winning_pots.size(), 1u);
@@ -256,7 +256,7 @@ TEST_F(InvalidActionTest, OvercallRejectedThenCorrectCall) {
 
     dealDeterministicHandsAAFirst(view); // p0 has AA
     advanceToShowdownWithDefaultBoard(view);
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     auto stacks = view.getPlayerStacks();
     EXPECT_EQ(stacks, std::vector<int>({120, 90, 90}));
@@ -318,7 +318,7 @@ TEST_F(InvalidActionTest, CalculateWinningsTwiceThrows) {
     EXPECT_TRUE(view.hasPlayerFolded(current_player));
     EXPECT_TRUE(view.roundFinished());
 
-    view.calculateWinnings();
+    view.distributeWinnings();
     vector<int> stacks_after_first = view.getPlayerStacks();
     vector<Pot> pots_after_first = view.getWinningsPots();
     ASSERT_EQ(pots_after_first.size(), 2);
@@ -328,7 +328,7 @@ TEST_F(InvalidActionTest, CalculateWinningsTwiceThrows) {
     EXPECT_EQ(pots_after_first[1].players, vector<int>({0}));
     
     EXPECT_EQ(stacks_after_first, vector<int>({11, 9}));
-    EXPECT_THROW(view.calculateWinnings(), std::logic_error);
+    EXPECT_THROW(view.distributeWinnings(), std::logic_error);
 }
 
 TEST_F(InvalidActionTest, CannotAdvanceStageWhenActionPending) {

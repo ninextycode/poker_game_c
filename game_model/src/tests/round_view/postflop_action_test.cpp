@@ -1,4 +1,4 @@
-#include "game_model/round_view/Round.h"
+#include "game_model/round_view/round.h"
 #include <gtest/gtest.h>
 
 #include "test_utils.h"
@@ -72,7 +72,7 @@ TEST_F(PostflopActionTest, LimpedPotCheckedDownToShowdown) {
 
     // Showdown: AA wins with just a pair of aces
     view.advanceToShowdown();
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     vector<Pot> winning_pots = view.getWinningsPots();
     ASSERT_EQ(winning_pots.size(), 1u);
@@ -129,7 +129,7 @@ TEST_F(PostflopActionTest, FlopCheckRaiseTakesPot) {
     EXPECT_EQ(sb_fold.bet_type, FOLD);
     EXPECT_TRUE(view.roundFinished());
 
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     // BB wins the pot (12 preflop + 8 c-bet + 8 call portion = 28 chips)
     vector<Pot> winning_pots = view.getWinningsPots();
@@ -203,7 +203,7 @@ TEST_F(PostflopActionTest, DoubleBarrelBluffSucceeds) {
     EXPECT_EQ(bb_fold.bet_type, FOLD);
     EXPECT_TRUE(view.roundFinished());
 
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     // UTG takes down the pot
     vector<Pot> winning_pots = view.getWinningsPots();
@@ -276,7 +276,7 @@ TEST_F(PostflopActionTest, RiverValueBetCalledAndWins) {
 
     // Showdown
     view.advanceToShowdown();
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     // SB wins with set of queens
     vector<Pot> winning_pots = view.getWinningsPots();
@@ -354,7 +354,7 @@ TEST_F(PostflopActionTest, ThreeBarrelBluffFoldsOnRiver) {
     EXPECT_EQ(bb_fold.bet_type, FOLD);
     EXPECT_TRUE(view.roundFinished());
 
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     // SB wins
     vector<Pot> winning_pots = view.getWinningsPots();
@@ -401,7 +401,7 @@ TEST_F(PostflopActionTest, FoldWhenCheckAvailableEndsRound) {
     EXPECT_EQ(fold.bet_type, FOLD);
     EXPECT_TRUE(view.roundFinished());
 
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     // Pot is 4 (2 from each).
     auto winning_pots = view.getWinningsPots();
@@ -476,7 +476,7 @@ TEST_F(PostflopActionTest, LastPlayerStandingAfterFlopFolds) {
     // Player 1 should win immediately
     EXPECT_TRUE(view.roundFinished());
 
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     vector<Pot> winning_pots = view.getWinningsPots();
     ASSERT_EQ(winning_pots.size(), 2);

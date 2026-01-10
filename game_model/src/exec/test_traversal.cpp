@@ -1,6 +1,6 @@
 #include <iostream>
 #include "traversal/GraphTraversal.h"
-#include "learning/SimplePokerNode.h"
+#include "learning/simple_poker_node.h"
 #include "abstract/nodes/MonteCarloWrap.h"
 using namespace std;
 

@@ -1,4 +1,4 @@
-#include "game_model/round_view/Round.h"
+#include "game_model/round_view/round.h"
 #include <gtest/gtest.h>
 
 #include "test_utils.h"
@@ -35,7 +35,7 @@ TEST_F(PreflopActionTest, BasicTest) {
     EXPECT_EQ(view.hasPlayerFolded(current_player), true);
     EXPECT_EQ(view.roundFinished(), true);
 
-    view.calculateWinnings();
+    view.distributeWinnings();
     vector<Pot> winning_pots = view.getWinningsPots();
     ASSERT_EQ(winning_pots.size(), 2);
     EXPECT_EQ(winning_pots[0].amount, 2);
@@ -104,7 +104,7 @@ TEST_F(PreflopActionTest, SqueezePlayWinsPreflop) {
 
     EXPECT_TRUE(view.roundFinished());
 
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     // SB wins dead money (2 from BB + 6 from UTG + 6 from BTN = 14)
     vector<Pot> winning_pots = view.getWinningsPots();
@@ -143,7 +143,7 @@ TEST_F(PreflopActionTest, WalkInBigBlind) {
     // Round ends - BB wins without seeing a flop
     EXPECT_TRUE(view.roundFinished());
 
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     vector<Pot> winning_pots = view.getWinningsPots();
     ASSERT_EQ(winning_pots.size(), 2);
@@ -215,7 +215,7 @@ TEST_F(PreflopActionTest, FourBetPotCheckedDownShowdown) {
     view.collectBet(0);
 
     view.advanceToShowdown();
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     // JJ wins with overpair
     vector<Pot> winning_pots = view.getWinningsPots();

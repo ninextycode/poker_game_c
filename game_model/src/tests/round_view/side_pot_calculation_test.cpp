@@ -1,5 +1,5 @@
-#include "game_model/hand_data/BetType.h"
-#include "game_model/round_view/Round.h"
+#include "game_model/hand_data/bet_type.h"
+#include "game_model/round_view/round.h"
 #include <gtest/gtest.h>
 
 #include "test_utils.h"
@@ -35,7 +35,7 @@ TEST_F(SidePotCalculationTest, SidePotCreatedByShortAllInAndRaise) {
 
     dealDeterministicHands(view, 0);
     advanceToShowdownWithDefaultBoard(view);
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     vector<Pot> winning_pots = view.getWinningsPots();
     ASSERT_EQ(winning_pots.size(), 2u);
@@ -72,7 +72,7 @@ TEST_F(SidePotCalculationTest, FoldedPlayerDeadMoneyInPot) {
 
     dealDeterministicHands(view, 1);
     advanceToShowdownWithDefaultBoard(view);
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     vector<Pot> winning_pots = view.getWinningsPots();
     ASSERT_EQ(winning_pots.size(), 1u);
@@ -220,7 +220,7 @@ TEST_F(SidePotCalculationTest, SixMaxTurnSidePotWithFoldsAndShowdown) {
 
     // Showdown: SB flush wins main pot; CO set of aces wins side pot vs BTN pair.
     view.advanceToShowdown();
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     vector<Pot> winning_pots = view.getWinningsPots();
     ASSERT_EQ(winning_pots.size(), 2u);
@@ -314,7 +314,7 @@ TEST_F(SidePotCalculationTest, MultiwayFlopAllinWithSidePotBattle) {
     view.advanceToShowdown();
     EXPECT_TRUE(view.roundFinished());
 
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     // Set of 2s wins main pot, AK wins side pot (since QQ folded)
     vector<Pot> winning_pots = view.getWinningsPots();
@@ -388,7 +388,7 @@ TEST_F(SidePotCalculationTest, NinePlayerMultipleSidePots) {
     // Player 8 (90 chips, biggest stack) wins all
     dealDeterministicHands(view, 8);
     advanceToShowdownWithDefaultBoard(view);
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     EXPECT_EQ(view.getPlayerStack(0), 0);
     EXPECT_EQ(view.getPlayerStack(1), 0);
@@ -480,7 +480,7 @@ TEST_F(SidePotCalculationTest, NinePlayerMultipleSidePots2) {
 
     view.advanceToShowdown();
 
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     // players 0, 7 and 8 have a wheel straight
     // players 0, 7 and 8 put 10, 80 and 90 chips in the pot

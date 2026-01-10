@@ -1,5 +1,5 @@
-#include "game_model/round_view/Round.h"
-#include "game_model/hand_data/Card.h"
+#include "game_model/round_view/round.h"
+#include "game_model/hand_data/card.h"
 #include "ompeval/EquityCalculator.h"
 #include "ompeval/CardRange.h"
 #include <iostream>
@@ -32,7 +32,7 @@ int main(int argc, char** argv) {
         Card("As"), Card("Ah"), Card("Kd")
     );
 
-    vector<double> ev = round.view().getEV();
+    vector<double> ev = round.view().getExpectedStack();
 
     for (size_t i = 0; i < ev.size(); i++) {
         Hand hand = round.view().getPlayerHand(i);

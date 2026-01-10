@@ -1,6 +1,6 @@
-#include "game_model/hand_data/BetType.h"
-#include "game_model/round_view/CardsView.h"
-#include "game_model/round_view/Round.h"
+#include "game_model/hand_data/bet_type.h"
+#include "game_model/round_view/cards_view.h"
+#include "game_model/round_view/round.h"
 #include <gtest/gtest.h>
 
 #include "test_utils.h"
@@ -40,7 +40,7 @@ TEST_F(ShowdownTest, ShowdownSidePotsSplitByHandStrength) {
     view.advanceToRiver(Card::cardStringToIndex("9c"));
     view.advanceToShowdown();
 
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     vector<Pot> winning_pots = view.getWinningsPots();
     ASSERT_EQ(winning_pots.size(), 3u);
@@ -103,7 +103,7 @@ TEST_F(ShowdownTest, SplitPotShowdownChop) {
     view.collectBet(0);
 
     view.advanceToShowdown();
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     // Both players split the pot
     vector<Pot> winning_pots = view.getWinningsPots();
@@ -170,7 +170,7 @@ TEST_F(ShowdownTest, OddChipSplitPotBetweenTwoWinners) {
     ASSERT_TRUE(view.stageFinished());
 
     view.advanceToShowdown();
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     auto winning_pots = view.getWinningsPots();
     ASSERT_EQ(winning_pots.size(), 1u);
@@ -231,7 +231,7 @@ TEST_F(ShowdownTest, TwoWaySplitNotDivisibleByThree) {
     EXPECT_EQ(view.collectBet(0).bet_type, CHECK);    // Player 2 checks
 
     view.advanceToShowdown();
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     // Two players split 21 chips = 11 + 10
     vector<Pot> winning_pots = view.getWinningsPots();
@@ -293,7 +293,7 @@ TEST_F(ShowdownTest, FourWaySplitOddAmount) {
     ASSERT_TRUE(view.stageFinished());
 
     view.advanceToShowdown();
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     // Three players split 103 chips
     // 103 / 3 = 34.33... so splits as 35, 34, 34 or similar
@@ -366,7 +366,7 @@ TEST_F(ShowdownTest, ThreeWayTieForMainPotClearWinnerSide) {
     
     view.advanceToShowdown();
 
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     // Player 0 (aces) should win the whole pot
     vector<Pot> winning_pots = view.getWinningsPots();

@@ -1,5 +1,5 @@
-#include "learning/SimplePokerNode.h"
-#include "game_model/kuhn_hand_data/KuhnRoundData.h"
+#include "learning/simple_poker_node.h"
+#include "game_model/kuhn_hand_data/kuhn_round_data.h"
 #include "abstract/infoset/InfoSetUtils.h"
 #include "cfr/CFRPlus.h"
 #include <string>

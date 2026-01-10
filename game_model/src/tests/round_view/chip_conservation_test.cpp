@@ -1,4 +1,4 @@
-#include "game_model/round_view/Round.h"
+#include "game_model/round_view/round.h"
 #include <gtest/gtest.h>
 
 #include "test_utils.h"
@@ -73,7 +73,7 @@ TEST_F(ChipConservationTest, ComplexMultiwayHandPreservesChips) {
     view.collectBet(0);
 
     view.advanceToShowdown();
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     // Final chip count must equal initial
     EXPECT_EQ(
@@ -109,7 +109,7 @@ TEST_F(ChipConservationTest, AllInScenarioPreservesChips) {
 
     dealDeterministicHands(view, 3);
     advanceToShowdownWithDefaultBoard(view);
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     EXPECT_EQ(
         sumStacks(view.getPlayerStacks()),

@@ -1,5 +1,5 @@
-#include "game_model/hand_data/BetType.h"
-#include "game_model/round_view/Round.h"
+#include "game_model/hand_data/bet_type.h"
+#include "game_model/round_view/round.h"
 #include <gtest/gtest.h>
 
 #include "test_utils.h"
@@ -44,7 +44,7 @@ TEST_F(BlindPostingTest, WrongSmallBlindAmountRejectedThenCorrect) {
 
     dealDeterministicHands(view, 1);
     advanceToShowdownWithDefaultBoard(view);
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     vector<Pot> winning_pots = view.getWinningsPots();
     ASSERT_EQ(winning_pots.size(), 1u);
@@ -87,7 +87,7 @@ TEST_F(BlindPostingTest, WrongBigBlindAmountRejectedThenCorrect) {
 
     dealDeterministicHands(view, 0);
     advanceToShowdownWithDefaultBoard(view);
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     vector<Pot> winning_pots = view.getWinningsPots();
     ASSERT_EQ(winning_pots.size(), 1u);
@@ -154,7 +154,7 @@ TEST_F(BlindPostingTest, ForcedAllInSmallBlindCreatesSidePot) {
 
     dealDeterministicHands(view, 0);
     advanceToShowdownWithDefaultBoard(view);
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     // BB (player 1) should win 6 chips
     EXPECT_EQ(view.getPlayerStacks(), vector<int>({3, 100, 98}));
@@ -194,7 +194,7 @@ TEST_F(BlindPostingTest, ForcedAllInBigBlindCreatesSidePot) {
     
     dealDeterministicHands(view, 1);
     advanceToShowdownWithDefaultBoard(view);
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     // BB (player 1) should win 6 chips
     EXPECT_EQ(view.getPlayerStacks(), vector<int>({100, 6, 96}));
@@ -232,7 +232,7 @@ TEST_F(BlindPostingTest, ForcedAllInBigBlindNoSidePot) {
     
     dealDeterministicHands(view, 1);
     advanceToShowdownWithDefaultBoard(view);
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     // BB (player 1) should win 6 chips
     EXPECT_EQ(view.getPlayerStacks(), vector<int>({98, 6, 98}));
@@ -271,7 +271,7 @@ TEST_F(BlindPostingTest, ForcedAllInSmallBlindBigBlindCreatesSidePot) {
 
     dealDeterministicHands(view, 0);
     advanceToShowdownWithDefaultBoard(view);
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     // BB (player 1) should win 6 chips
     EXPECT_EQ(view.getPlayerStacks(), vector<int>({3, 2, 98}));
@@ -303,7 +303,7 @@ TEST_F(BlindPostingTest, ForcedAllInSmallBlindBigBlindHeadsUp) {
 
     dealDeterministicHands(view, 0);
     advanceToShowdownWithDefaultBoard(view);
-    view.calculateWinnings();
+    view.distributeWinnings();
 
     // BB (player 0) should win 3 chips
     EXPECT_EQ(view.getPlayerStacks(), vector<int>({3, 0}));
