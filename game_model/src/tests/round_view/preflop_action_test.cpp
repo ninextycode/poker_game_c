@@ -1,4 +1,4 @@
-#include "game_model/round_view/round.h"
+#include "round_view/round.h"
 #include <gtest/gtest.h>
 
 #include "test_utils.h"

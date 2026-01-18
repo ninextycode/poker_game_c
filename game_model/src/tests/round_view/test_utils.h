@@ -1,9 +1,9 @@
 #ifndef GAME_MODEL_TESTS_ROUND_VIEW_TEST_UTILS_H
 #define GAME_MODEL_TESTS_ROUND_VIEW_TEST_UTILS_H
 
-#include "game_model/hand_data/card.h"
-#include "game_model/hand_data/hand.h"
-#include "game_model/round_view/round_view.h"
+#include "hand_data/card.h"
+#include "hand_data/hand.h"
+#include "round_view/round_view.h"
 
 #include <array>
 #include <numeric>

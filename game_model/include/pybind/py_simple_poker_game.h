@@ -1,0 +1,11 @@
+#pragma once
+
+#include "simple_poker_game.h"
+
+class PySimplePokerGame : public SimplePokerGame {
+public:
+    using SimplePokerGame::SimplePokerGame;
+
+private:
+    void waitForDecisionConditionVariable() override; 
+};

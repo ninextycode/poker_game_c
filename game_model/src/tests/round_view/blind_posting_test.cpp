@@ -1,5 +1,5 @@
-#include "game_model/hand_data/bet_type.h"
-#include "game_model/round_view/round.h"
+#include "hand_data/bet_type.h"
+#include "round_view/round.h"
 #include <gtest/gtest.h>
 
 #include "test_utils.h"

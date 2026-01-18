@@ -11,3 +11,4 @@ logs/
 start_dataviewer_backend.sh
 start_dataviewer_frontend_debug.sh
 .cache
+*json

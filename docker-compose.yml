@@ -6,7 +6,7 @@ services:
       - redis_volume:/data
     command: redis-server --appendonly yes
     ports:
-      - "6379:6379"
+      - 6379:6379
     networks:
       - poker_network
 
@@ -22,7 +22,7 @@ services:
     volumes:
       - postgres_volume:/var/lib/postgresql/data
     ports:
-      - "5432:5432"
+      - 5432:5432
     secrets:
       - database
       - user
@@ -36,9 +36,34 @@ services:
     networks:
       - poker_network
 
+  neo4j_service:
+    image: neo4j:5.26.19
+    restart: unless-stopped
+    volumes:
+      - neo4j_volume:/data
+    ports:
+      - 7474:7474
+      - 7687:7687
+    networks:
+      - poker_network
+    environment: 
+      NEO4J_AUTH_FILE: /run/secrets/neo4j_auth
+      NEO4J_dbms_usage__report_enabled: false
+    secrets:
+      - neo4j_auth
+
+  neodash_service:
+    image: neo4jlabs/neodash:latest
+    restart: unless-stopped
+    ports:
+      - 5005:5005
+    networks:
+      - poker_network
+      
 volumes:
   postgres_volume:
   redis_volume:
+  neo4j_volume:
   
 networks:
   poker_network:
@@ -50,3 +75,5 @@ secrets:
     file: ./secrets/postgres/user.txt
   password:
     file: ./secrets/postgres/password.txt
+  neo4j_auth:
+    file: ./secrets/neo4j/neo4j_auth.txt

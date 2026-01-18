@@ -11,6 +11,7 @@ endif()
 # 03 - aggressive optimizations, O0 - no optimizations
 # set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O3 -Wall -Wpedantic")
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O0 -Wall -Wpedantic")
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wreturn-local-addr -Werror=return-local-addr")
 
 # Set output directories
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
@@ -22,5 +23,5 @@ add_subdirectory(extern/googletest)
 add_subdirectory(extern/ompeval/src)
 add_subdirectory(extern/pybind11)
 add_subdirectory(extern/game_algorithms)
-add_subdirectory(game_model/src)
-add_subdirectory(test/src)
+add_subdirectory(game_model)
+add_subdirectory(solver)
