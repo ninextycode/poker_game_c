@@ -15,6 +15,15 @@ using namespace std;
 class IBetActionMapper;
 class PokerRoundNode : public TypedGameNode<PokerRoundNode> {
 public:
+    enum class ActionType {
+        DEAL_HAND,
+        DEAL_FLOP,
+        DEAL_TURN,
+        DEAL_RIVER,
+        MAKE_BET,
+        END
+    };
+
     PokerRoundNode(
         double starting_stack, int n_players,
         shared_ptr<IBetActionMapper> bet_size_rules
@@ -29,6 +38,7 @@ public:
     PokerRoundNode(const PokerRoundNode& other);
 
     Type getType() const override;
+    ActionType getActionType() const;
 
     const vector<double>& getTerminalUtilities() const override;
     const vector<double>& getChanceProbabilities() const override;
@@ -51,16 +61,8 @@ public:
 
     const RoundView& getRoundView() const;
 private:
-    enum class ActionType {
-        DEAL_HAND,
-        DEAL_FLOP,
-        DEAL_TURN,
-        DEAL_RIVER,
-        MAKE_BET,
-        END
-    };
 
-    static constexpr int SMALL_BLIND_SIZE = 100;
+    static constexpr int SMALL_BLIND_SIZE = 500;
     static constexpr int BIG_BLIND_SIZE = 2 * SMALL_BLIND_SIZE;
 
     static constexpr std::array<bool, 52> ALL_TRUE = []() {

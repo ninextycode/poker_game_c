@@ -167,6 +167,10 @@ GameNode::Type PokerRoundNode::getType() const {
     return node_type_;
 }
 
+PokerRoundNode::ActionType PokerRoundNode::getActionType() const {
+    return action_type_;
+}
+
 const vector<double>& PokerRoundNode::getTerminalUtilities() const {
     return terminal_utilities_;
 }

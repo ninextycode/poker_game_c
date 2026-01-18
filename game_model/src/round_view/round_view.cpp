@@ -332,6 +332,10 @@ int RoundView::getCurrentStageBet(int player_idx) const {
     return bet_view_.getCurrentStageBet(player_idx);
 }
 
+const vector<int>& RoundView::getCurrentStageBets() const {
+    return bet_view_.getCurrentStageBets();
+}
+
 const vector<int>& RoundView::getPlayerBets() const {
     return bet_view_.getPlayerBetsTotal();
 }

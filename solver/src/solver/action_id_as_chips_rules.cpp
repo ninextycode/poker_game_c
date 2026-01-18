@@ -1,6 +1,7 @@
 #include "solver/action_id_as_chips_rules.h"
 #include "round_view/round_view.h"
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <stdexcept>
 
@@ -49,19 +50,26 @@ vector<int> ActionIdAsChipsMapper::getPreflopLegalActions(
     const RoundView& round_view
 ) const {
     vector<int> legal_actions;
+    vector<bool> must_keep_actions;
 
     int to_call = round_view.getCurrentPlayerValueToCall();
-    if (to_call != 0) { legal_actions.push_back(-1); }  // fold
+    if (to_call != 0) { 
+        legal_actions.push_back(-1);
+        must_keep_actions.push_back(true);
+    }  // fold
     legal_actions.push_back(to_call);
+    must_keep_actions.push_back(true);
 
     int effective_stack = round_view.getCurrentPlayerEffectiveStack();
+    int actual_stack = round_view.getCurrentPlayerStack();
     bool call_is_allin = to_call >= effective_stack;
     if (call_is_allin || round_view.onlyCallOrFold()) { return legal_actions; }
 
     int min_raise = round_view.getCurrentPlayerMinRaisePutIn();
     bool is_raise = round_view.currentPlayerFacingRaise();
 
-    legal_actions.push_back(effective_stack);
+    legal_actions.push_back(actual_stack);
+    must_keep_actions.push_back(true);
 
     bool min_raise_is_allin = min_raise >= effective_stack;
     if (min_raise_is_allin) { return legal_actions; }
@@ -69,6 +77,7 @@ vector<int> ActionIdAsChipsMapper::getPreflopLegalActions(
     bool min_raise_added = false;
     if (bet_size_rules_.add_min_raise) {
         legal_actions.push_back(min_raise);
+        must_keep_actions.push_back(true);
         min_raise_added = true;
     }
 
@@ -91,10 +100,16 @@ vector<int> ActionIdAsChipsMapper::getPreflopLegalActions(
 
         if (bet_size <= min_raise && !min_raise_added) {
             legal_actions.push_back(min_raise);
+            must_keep_actions.push_back(true);
             min_raise_added = true;
         } else if (bet_size > min_raise) {
             legal_actions.push_back(bet_size);
+            must_keep_actions.push_back(false);
         }
+    }
+
+    if (bet_size_rules_.epsilon_merge_threshold > 0.0) {
+        legal_actions = mergeCloseBets(legal_actions, must_keep_actions, round_view);
     }
     return legal_actions;
 }
@@ -105,17 +120,25 @@ vector<int> ActionIdAsChipsMapper::getPostflopLegalActions(
     const vector<double>& raise_size_p_bet
 ) const {
     vector<int> legal_actions;
+    vector<bool> must_keep_actions;
 
     int to_call = round_view.getCurrentPlayerValueToCall();
-    if (to_call != 0) { legal_actions.push_back(-1); }  // fold
+    if (to_call != 0) { 
+        legal_actions.push_back(-1);
+        must_keep_actions.push_back(true);
+    }  // fold
+    // call/check
     legal_actions.push_back(to_call);
-    
+    must_keep_actions.push_back(true);
 
     int effective_stack = round_view.getCurrentPlayerEffectiveStack();
+    int actual_stack = round_view.getCurrentPlayerStack();
     bool call_is_allin = to_call >= effective_stack;
     if (call_is_allin || round_view.onlyCallOrFold()) { return legal_actions; }
 
-    legal_actions.push_back(effective_stack);
+    // allin
+    legal_actions.push_back(actual_stack);
+    must_keep_actions.push_back(true);
 
     bool is_raise = round_view.currentPlayerFacingRaise();
     int min_raise = round_view.getCurrentPlayerMinRaisePutIn();
@@ -126,6 +149,7 @@ vector<int> ActionIdAsChipsMapper::getPostflopLegalActions(
 
     if (bet_size_rules_.add_min_raise) {
         legal_actions.push_back(min_raise);
+        must_keep_actions.push_back(true);
         min_raise_added = true;
     }
 
@@ -166,6 +190,7 @@ vector<int> ActionIdAsChipsMapper::getPostflopLegalActions(
 
         if (bet_size <= min_raise && !min_raise_added) {
             legal_actions.push_back(min_raise);
+            must_keep_actions.push_back(true);
             min_raise_added = true;
             if (try_add_geometric_bet && geometric_bet_size <= min_raise) {
                 geometric_bet_added = true;
@@ -173,27 +198,31 @@ vector<int> ActionIdAsChipsMapper::getPostflopLegalActions(
 
         } else if (bet_size > min_raise) {
             legal_actions.push_back(bet_size);
+            must_keep_actions.push_back(false);
             if (try_add_geometric_bet && bet_size == geometric_bet_size) {
                 geometric_bet_added = true;
             }
         }
     }
 
-    if (geometric_bet_added) { return legal_actions; }
-    if (!try_add_geometric_bet) { return legal_actions; }
-
-    if (geometric_bet_size < min_raise) {
-        if (!min_raise_added) {
+    if (try_add_geometric_bet && !geometric_bet_added) {
+        if (geometric_bet_size < min_raise && !min_raise_added) {
+            // add min raise as a geometric bet
             legal_actions.push_back(min_raise);
+            must_keep_actions.push_back(true);
+        } else {
+            // add geometric bet
+            if (!sprAllinLimitReached(geometric_bet_size, round_view)) {
+                // if geometric bet is allin, do not add it        
+                legal_actions.push_back(geometric_bet_size);
+                must_keep_actions.push_back(true);
+            }
         }
-        return legal_actions;
     }
 
-    if (sprAllinLimitReached(geometric_bet_size, round_view)) {
-        return legal_actions;
+    if (bet_size_rules_.epsilon_merge_threshold > 0.0) {
+        legal_actions = mergeCloseBets(legal_actions, must_keep_actions, round_view);
     }
-
-    legal_actions.push_back(geometric_bet_size);
     return legal_actions;
 }
 
@@ -265,4 +294,59 @@ int ActionIdAsChipsMapper::getGeometricBetSize(
     int extra_chips_over_call = int(round(pot_fraction * pot));
     int bet_size = extra_chips_over_call + to_call;
     return bet_size;
+}
+
+vector<int> ActionIdAsChipsMapper::mergeCloseBets(
+    const vector<int>& bet_sizes,
+    const vector<bool>& must_keep_actions,
+    const RoundView& round_view
+) const {
+    int pot = round_view.getTotalPot();
+    double threshold = bet_size_rules_.epsilon_merge_threshold * pot;
+
+    // Create pairs of (bet_size, must_keep) and sort by bet_size
+    vector<pair<int, bool>> actions;
+    for (size_t i = 0; i < bet_sizes.size(); i++) {
+        actions.push_back({bet_sizes[i], must_keep_actions[i]});
+    }
+    sort(actions.begin(), actions.end());
+
+    // Repeatedly find and merge the smallest gap
+    while (actions.size() > 1) {
+        // Find the smallest mergeable gap (at least one side is not must_keep)
+        int smallest_gap_idx = -1;
+        int smallest_gap = INT_MAX;
+        
+        for (size_t i = 0; i + 1 < actions.size(); i++) {
+            int gap = actions[i + 1].first - actions[i].first;
+            if (gap <= threshold && gap < smallest_gap) {
+                // Can only merge if at least one is not must_keep
+                bool must_keep_left = actions[i].second;
+                bool must_keep_right = actions[i + 1].second;
+                if (!(must_keep_left && must_keep_right)) {
+                    smallest_gap = gap;
+                    smallest_gap_idx = i;
+                }
+            }
+        }
+        
+        if (smallest_gap_idx == -1) break;  // No more merges possible
+        
+        // Remove the non-must_keep action; if neither is must_keep, remove the smaller (left)
+        size_t idx_to_remove;
+        bool must_keep_left = actions[smallest_gap_idx].second;
+        if (must_keep_left) {  // left must keep, remove right
+            idx_to_remove = smallest_gap_idx + 1;
+        } else {  // left not must keep, remove left (keeps larger value if tie)
+            idx_to_remove = smallest_gap_idx;
+        }
+        actions.erase(actions.begin() + idx_to_remove);
+    }
+
+    // Extract just the bet sizes
+    vector<int> result;
+    for (const auto& action : actions) {
+        result.push_back(action.first);
+    }
+    return result;
 }

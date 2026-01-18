@@ -166,6 +166,10 @@ int BetView::getCurrentStageBet(int player_idx) const {
     return data_ref().current_round_player_bets_[player_idx];
 }
 
+const vector<int>& BetView::getCurrentStageBets() const {
+    return data_ref().current_round_player_bets_;
+}
+
 int BetView::getTotalPlayerBet(int player_idx) const {
     return data_ref().total_player_bets_[player_idx];
 }

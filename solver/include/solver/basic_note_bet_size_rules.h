@@ -1,13 +1,14 @@
 #pragma once
 
 #include "solver/i_note_bet_size_rules.h"
+#include <stdexcept>
 #include <vector>
 
 using namespace std;
 
 class RoundView;
 
-class BasicNoteBetSizeRules : public IBetActionMapper {
+class BasicNoteBetSizeMapper : public IBetActionMapper {
 public:
     static constexpr int CHECK_FOLD_ACTION_ID = 0;
     static constexpr int CALL_ACTION_ID = 1;
@@ -16,8 +17,8 @@ public:
     static constexpr int GEOMETRIC_BET_ACTION_ID = 4;
     static constexpr int CUSTOM_BET_START_ACTION_ID = 100;
 
-    BasicNoteBetSizeRules() = default;
-    ~BasicNoteBetSizeRules() override = default;
+    BasicNoteBetSizeMapper() { throw std::logic_error("BasicNoteBetSizeMapper is disabled"); };
+    ~BasicNoteBetSizeMapper() override = default;
 
     vector<double> preflop_bet_sizes_bb;
     vector<double> flop_bet_sizes_p_pot;

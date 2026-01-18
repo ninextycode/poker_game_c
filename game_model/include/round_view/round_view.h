@@ -67,6 +67,7 @@ public:
     int getPlayerStack(int player_idx) const;
     int getPlayerInitialStack(int player_idx) const;
     int getCurrentStageBet(int player_idx) const;
+    const vector<int>& getCurrentStageBets() const;
     const vector<int>& getPlayerBets() const;
     const AllPlayersRoundActions& getActionHistory() const;
 

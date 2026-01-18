@@ -43,6 +43,10 @@ size_t RoundInfoSetHash::operator()(const IRoundInfoSet& round_info_set) const n
 }
 
 string IRoundInfoSet::toJsonString() const {
+    return toJson().dump();
+}
+
+json IRoundInfoSet::toJson() const {
     nlohmann::json j;
     j["cards"] = getCanonicalFormCards();
     j["starting_stacks"] = getStartingStacks();
@@ -58,8 +62,9 @@ string IRoundInfoSet::toJsonString() const {
     }
     j["action_history"] = actions;
 
-    return j.dump();
+    return j;
 }
+
 
 
 vector<int> IRoundInfoSet::getCanonicalFormCards() const {

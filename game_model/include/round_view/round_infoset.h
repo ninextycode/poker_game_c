@@ -4,8 +4,11 @@
 #include "round_view/action_history.h"
 #include <string>
 #include <vector>
+#include <nlohmann/json.hpp>
 
 using namespace std;
+using json = nlohmann::json;
+
 
 class RoundView;
 
@@ -19,6 +22,7 @@ public:
     virtual const vector<int>& getCurrentStacks() const = 0;
     virtual const AllPlayersRoundActions& getActionHistory() const = 0;
     string toJsonString() const;
+    json toJson() const;
     virtual vector<int> getCanonicalFormCards() const;
 private:
 

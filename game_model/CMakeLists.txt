@@ -16,7 +16,7 @@ find_package(Boost REQUIRED)
 target_include_directories(game_model PUBLIC 
     $<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/game_model/include>)
 target_include_directories(game_model PUBLIC ${Boost_INCLUDE_DIRS})
-target_include_directories(game_model PRIVATE ${CMAKE_SOURCE_DIR}/extern/json/include)
+target_include_directories(game_model PUBLIC ${CMAKE_SOURCE_DIR}/extern/json/include)
 
 
 ## game_model_py

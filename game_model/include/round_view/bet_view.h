@@ -25,6 +25,7 @@ public:
     int getCurrentPlayerEffectiveStack() const;
     int getPreviousRoundsPlayerBet(int player_idx) const;
     int getCurrentStageBet(int player_idx) const;
+    const vector<int>& getCurrentStageBets() const;
     int getTotalPlayerBet(int player_idx) const;
     const vector<int>& getPlayerBetsTotal() const;
 

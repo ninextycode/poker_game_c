@@ -3,16 +3,21 @@
 #include "neo4j/neo4j.h"
 #include "traversal/graph_traversal.h"
 #include "solver/round_node.h"
+#include "hand_data/stage.h"
 #include <string>
 
 using namespace std;
 
 /**
  * @class Neo4jTraversalWriter
- * @brief Writes a PokerRoundNode GraphTraversal to a Neo4j database.
+ * @brief Writes a game tree traversal to a Neo4j database.
  * 
- * This class takes a GraphTraversal of PokerRoundNode and writes all nodes and edges
+ * This class takes a GraphTraversal and writes all nodes and edges
  * to Neo4j using the CurlConnector for HTTP communication.
+ * 
+ * Works with both PokerRoundNode directly and wrapped nodes like
+ * MonteCarloWrap<PokerRoundNode> - the underlying PokerRoundNode
+ * is automatically extracted when needed.
  * 
  * Each round is rooted at a RoundStart node with an auto-incrementing round_id.
  * Node labels are: RoundStart, Chance, Terminal, Player0, Player1, etc.
@@ -23,14 +28,17 @@ using namespace std;
  * - bets: array of current stage bets
  * - pot: total pot size
  * - folded: array of booleans for folded players
+ * 
+ * @tparam T The node type (PokerRoundNode or a wrapper like MonteCarloWrap<PokerRoundNode>)
  */
+template<typename T>
 class Neo4jTraversalWriter {
 public:
     /**
      * @brief Constructs a Neo4jTraversalWriter.
      * @param traversal Reference to the GraphTraversal to write
      */
-    explicit Neo4jTraversalWriter(const GraphTraversal<PokerRoundNode>& traversal);
+    explicit Neo4jTraversalWriter(const GraphTraversal<T>& traversal);
 
     // ---- Connection Configuration ----
     
@@ -88,13 +96,22 @@ public:
     void clearAllRounds();
 
 private:
-    const GraphTraversal<PokerRoundNode>& traversal_;
+    const GraphTraversal<T>& traversal_;
     CurlConnector connector_;
     
     string url_;
     string relationship_type_ = "Action";
     size_t batch_size_ = 1000;
     size_t current_round_id_ = 0;
+
+    /**
+     * @brief Extracts the underlying PokerRoundNode from a node.
+     * 
+     * If T has a getWrappedNode() method (e.g., MonteCarloWrap), 
+     * recursively unwraps to get the PokerRoundNode.
+     * Otherwise, returns the node directly.
+     */
+    static shared_ptr<const PokerRoundNode> getPokerNode(shared_ptr<const T> node);
 
     void createIndexes();
     void writeRoundStartNode();
@@ -107,11 +124,6 @@ private:
      * @return Label string: "Chance", "Terminal", or "Player0", "Player1", etc.
      */
     string getNodeLabel(shared_ptr<const PokerRoundNode> node) const;
-    
-    /**
-     * @brief Converts Stage enum to string.
-     */
-    static string stageToString(Stage stage);
 
     json createNodeProperties(size_t node_id) const;
     
@@ -119,3 +131,5 @@ private:
     
     void checkResponse(const CurlConnector::Response& response, const string& operation);
 };
+
+#include "neo4j/neo4j_traversal.hpp"

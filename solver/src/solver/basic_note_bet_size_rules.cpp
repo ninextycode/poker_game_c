@@ -4,7 +4,7 @@
 #include <stdexcept>
 #include <string>
 
-int BasicNoteBetSizeRules::getBetSize(
+int BasicNoteBetSizeMapper::getBetSize(
     int action_id, const RoundView& round_view
 ) const {
     switch (round_view.getCurrentStage()) {
@@ -21,7 +21,7 @@ int BasicNoteBetSizeRules::getBetSize(
     }
 }
 
-std::vector<int> BasicNoteBetSizeRules::getLegalActions(const RoundView& round_view) const {
+std::vector<int> BasicNoteBetSizeMapper::getLegalActions(const RoundView& round_view) const {
     switch (round_view.getCurrentStage()) {
     case Stage::PREFLOP:
         return getPreflopLegalActions(round_view);
@@ -36,7 +36,7 @@ std::vector<int> BasicNoteBetSizeRules::getLegalActions(const RoundView& round_v
     }
 }
 
-int BasicNoteBetSizeRules::getPreflopBetSize(
+int BasicNoteBetSizeMapper::getPreflopBetSize(
     int action_id, const RoundView& round_view
 ) const {
     if (action_id < CUSTOM_BET_START_ACTION_ID) {
@@ -51,7 +51,7 @@ int BasicNoteBetSizeRules::getPreflopBetSize(
     }
 }
 
-std::vector<int> BasicNoteBetSizeRules::getPreflopLegalActions(
+std::vector<int> BasicNoteBetSizeMapper::getPreflopLegalActions(
     const RoundView& round_view
 ) const {
     std::vector<int> legal_actions;
@@ -104,7 +104,7 @@ std::vector<int> BasicNoteBetSizeRules::getPreflopLegalActions(
     return legal_actions;
 }
 
-int BasicNoteBetSizeRules::getPreflopCustomBetSize(
+int BasicNoteBetSizeMapper::getPreflopCustomBetSize(
     int bet_id,
     const RoundView& round_view
 ) const {
@@ -113,7 +113,7 @@ int BasicNoteBetSizeRules::getPreflopCustomBetSize(
     return bet_size;
 }
 
-int BasicNoteBetSizeRules::getPreflopCustomBetOrRaiseSize(
+int BasicNoteBetSizeMapper::getPreflopCustomBetOrRaiseSize(
     int bet_id,
     const RoundView& round_view,
     const std::vector<double>& bet_sizes_p_pot,
@@ -127,7 +127,7 @@ int BasicNoteBetSizeRules::getPreflopCustomBetOrRaiseSize(
     }
 }
 
-int BasicNoteBetSizeRules::getFlopBetSize(
+int BasicNoteBetSizeMapper::getFlopBetSize(
     int action_id, const RoundView& round_view
 ) const {
     return getPostflopBetSize(
@@ -137,7 +137,7 @@ int BasicNoteBetSizeRules::getFlopBetSize(
     );
 }
 
-int BasicNoteBetSizeRules::getTurnBetSize(
+int BasicNoteBetSizeMapper::getTurnBetSize(
     int action_id, const RoundView& round_view
 ) const {
     return getPostflopBetSize(
@@ -147,7 +147,7 @@ int BasicNoteBetSizeRules::getTurnBetSize(
     );
 }
 
-int BasicNoteBetSizeRules::getRiverBetSize(
+int BasicNoteBetSizeMapper::getRiverBetSize(
     int action_id, const RoundView& round_view
 ) const {
     return getPostflopBetSize(
@@ -157,7 +157,7 @@ int BasicNoteBetSizeRules::getRiverBetSize(
     );
 }
 
-int BasicNoteBetSizeRules::getBasicBetSize(
+int BasicNoteBetSizeMapper::getBasicBetSize(
     int action_id,
     const RoundView& round_view
 ) const {
@@ -186,7 +186,7 @@ int BasicNoteBetSizeRules::getBasicBetSize(
     throw std::out_of_range("Invalid non-raise bet action id");
 }
 
-std::vector<int> BasicNoteBetSizeRules::getPostflopLegalActions(
+std::vector<int> BasicNoteBetSizeMapper::getPostflopLegalActions(
     const RoundView& round_view,
     const std::vector<double>& bet_sizes_p_pot,
     const std::vector<double>& raise_size_p_bet
@@ -281,7 +281,7 @@ std::vector<int> BasicNoteBetSizeRules::getPostflopLegalActions(
 }
 
 
-int BasicNoteBetSizeRules::getPostflopBetSize(
+int BasicNoteBetSizeMapper::getPostflopBetSize(
     int action_id,
     const RoundView& round_view,
     const std::vector<double>& bet_sizes_p_pot,
@@ -303,7 +303,7 @@ int BasicNoteBetSizeRules::getPostflopBetSize(
     }
 }
 
-int BasicNoteBetSizeRules::getPostflopCustomBetSize(
+int BasicNoteBetSizeMapper::getPostflopCustomBetSize(
     int bet_id,
     const RoundView& round_view,
     const std::vector<double>& bet_sizes_p_pot
@@ -314,7 +314,7 @@ int BasicNoteBetSizeRules::getPostflopCustomBetSize(
     return bet_size;
 }
 
-int BasicNoteBetSizeRules::getPostflopCustomBetOrRaiseSize(
+int BasicNoteBetSizeMapper::getPostflopCustomBetOrRaiseSize(
     int bet_id,
     const RoundView& round_view,
     const std::vector<double>& bet_sizes_p_pot,
@@ -328,7 +328,7 @@ int BasicNoteBetSizeRules::getPostflopCustomBetOrRaiseSize(
     }
 }
 
-int BasicNoteBetSizeRules::getCustomRaiseSize(
+int BasicNoteBetSizeMapper::getCustomRaiseSize(
     int bet_id,
     const RoundView& round_view,
     const std::vector<double>& raise_size_p_bet
@@ -341,25 +341,25 @@ int BasicNoteBetSizeRules::getCustomRaiseSize(
     return bet_size;
 }
 
-std::vector<int> BasicNoteBetSizeRules::getFlopLegalActions(
+std::vector<int> BasicNoteBetSizeMapper::getFlopLegalActions(
     const RoundView& round_view
 ) const {
     return getPostflopLegalActions(round_view, flop_bet_sizes_p_pot, flop_raise_size_p_bet);
 }
 
-std::vector<int> BasicNoteBetSizeRules::getTurnLegalActions(
+std::vector<int> BasicNoteBetSizeMapper::getTurnLegalActions(
     const RoundView& round_view
 ) const {
     return getPostflopLegalActions(round_view, turn_bet_sizes_p_pot, turn_raise_size_p_bet);
 }
 
-std::vector<int> BasicNoteBetSizeRules::getRiverLegalActions(
+std::vector<int> BasicNoteBetSizeMapper::getRiverLegalActions(
     const RoundView& round_view
 ) const {
     return getPostflopLegalActions(round_view, river_bet_sizes_p_pot, river_raise_size_p_bet);
 }
 
-bool BasicNoteBetSizeRules::sprAllinLimitReached(
+bool BasicNoteBetSizeMapper::sprAllinLimitReached(
     int bet_size, const RoundView& round_view
 ) const {
     int effective_stack = round_view.getCurrentPlayerEffectiveStack();
@@ -372,7 +372,7 @@ bool BasicNoteBetSizeRules::sprAllinLimitReached(
     return spr_after_bet_called <= min_spr_for_allin;
 }
 
-int BasicNoteBetSizeRules::getGeometricBetSize(
+int BasicNoteBetSizeMapper::getGeometricBetSize(
     const RoundView& round_view
 ) const {
     Stage stage = round_view.getCurrentStage();

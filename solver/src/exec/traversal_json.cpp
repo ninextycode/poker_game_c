@@ -7,7 +7,7 @@ using namespace std;
 
 
 int main(int argc, char** argv) {
-    shared_ptr<BasicNoteBetSizeRules> bet_size_rules = make_shared<BasicNoteBetSizeRules>();
+    shared_ptr<BasicNoteBetSizeMapper> bet_size_rules = make_shared<BasicNoteBetSizeMapper>();
     bet_size_rules->preflop_bet_sizes_bb = {2.0, 3.0};
     bet_size_rules->flop_bet_sizes_p_pot = {0.33, 0.66};
     bet_size_rules->turn_bet_sizes_p_pot = {0.33, 1.25};
@@ -23,16 +23,16 @@ int main(int argc, char** argv) {
     bet_size_rules->add_geometric_raise = true;
     bet_size_rules->add_min_raise = true;
 
-    shared_ptr<GameNode> poker_root_node = make_shared<PokerRoundNode>(
+    auto poker_root_node = make_shared<PokerRoundNode>(
         100, 2, bet_size_rules
     );
-    shared_ptr<GameNode> mc_poker_root_node = make_shared<MonteCarloWrap>(
+    auto mc_poker_root_node = make_shared<MonteCarloWrap<PokerRoundNode>>(
         poker_root_node
     );
 
     int depth_limit = 15;
-    GraphTraversal<GameNode> traversal(
-        static_pointer_cast<const GameNode>(mc_poker_root_node), 
+    GraphTraversal<MonteCarloWrap<PokerRoundNode>> traversal(
+        mc_poker_root_node, 
         depth_limit
     );
     cout << "n_nodes = " << traversal.getNodeCount() << endl;

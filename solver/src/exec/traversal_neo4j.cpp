@@ -1,8 +1,9 @@
 #include <iostream>
 #include <fstream>
+#include "abstract/nodes/monte_carlo_wrap.h"
+#include "solver/action_id_as_chips_rules.h"
 #include "traversal/graph_traversal.h"
 #include "solver/round_node.h"
-#include "solver/basic_note_bet_size_rules.h"
 #include "neo4j/neo4j_traversal.h"
 using namespace std;
 
@@ -32,28 +33,29 @@ pair<string, string> readNeo4jAuth(const string& auth_file_path) {
 }
 
 int main(int argc, char** argv) {
-    shared_ptr<BasicNoteBetSizeRules> bet_size_rules = make_shared<BasicNoteBetSizeRules>();
-    bet_size_rules->preflop_bet_sizes_bb = {3.0};
-    bet_size_rules->flop_bet_sizes_p_pot = {0.33};
-    bet_size_rules->turn_bet_sizes_p_pot = {0.33};
-    bet_size_rules->river_bet_sizes_p_pot = {0.33};
+    ActionIdAsChipsMapper::BetSizeRules bet_size_rules;
+    bet_size_rules.preflop_bet_sizes_bb = {2.0, 2.0004, 3};
+    bet_size_rules.flop_bet_sizes_p_pot = {0.33};
+    bet_size_rules.turn_bet_sizes_p_pot = {0.33};
+    bet_size_rules.river_bet_sizes_p_pot = {0.33};
 
-    bet_size_rules->preflop_raise_size_p_bet = {3.0};
-    bet_size_rules->flop_raise_size_p_bet = {3.0};
-    bet_size_rules->turn_raise_size_p_bet = {3.0};
-    bet_size_rules->river_raise_size_p_bet = {3.0};
+    bet_size_rules.preflop_raise_size_p_bet = {3.0};
+    bet_size_rules.flop_raise_size_p_bet = {3.0};
+    bet_size_rules.turn_raise_size_p_bet = {3.0};
+    bet_size_rules.river_raise_size_p_bet = {3.0};
 
-    bet_size_rules->min_spr_for_allin = 0.35;
-    bet_size_rules->add_geometric_bet = true;
-    bet_size_rules->add_geometric_raise = false;
-    bet_size_rules->add_min_raise = false;
+    bet_size_rules.min_spr_for_allin = 0.35;
+    bet_size_rules.add_geometric_bet = true;
+    bet_size_rules.add_geometric_raise = false;
+    bet_size_rules.add_min_raise = false;
 
     shared_ptr<PokerRoundNode> poker_root_node = make_shared<PokerRoundNode>(
-        100, 2, bet_size_rules
+        100, 2, make_shared<ActionIdAsChipsMapper>(bet_size_rules)
     );
+    auto mc_poker_root_node = make_shared<MonteCarloWrap<PokerRoundNode>>(poker_root_node);
 
     int depth_limit = 15;
-    GraphTraversal<PokerRoundNode> traversal(poker_root_node, depth_limit);
+    GraphTraversal<MonteCarloWrap<PokerRoundNode>> traversal(mc_poker_root_node, depth_limit);
     cout << "n_nodes = " << traversal.getNodeCount() << endl;
 
     // Read Neo4j credentials

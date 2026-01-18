@@ -27,6 +27,8 @@ public:
         bool add_geometric_bet = false;
         bool add_geometric_raise = false;
         bool add_min_raise = false;
+
+        double epsilon_merge_threshold = 0.0;
     };
 
     ActionIdAsChipsMapper(const BetSizeRules& bet_size_rules);
@@ -52,4 +54,10 @@ private:
     int getGeometricBetSize(const RoundView& round_view) const;
 
     bool sprAllinLimitReached(int bet_size, const RoundView& round_view) const;
+
+    vector<int> mergeCloseBets(
+        const vector<int>& bet_sizes,
+        const vector<bool>& must_keep_actions,
+        const RoundView& round_view
+    ) const;
 };
