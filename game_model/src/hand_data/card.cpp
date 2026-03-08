@@ -10,11 +10,11 @@ string Card::ranks_order = "23456789tjqka";
 
 
 
-Card::Card(int cardIdx) : Card(cardIdx / 4, cardIdx % 4) {
+Card::Card(uint8_t cardIdx) : Card(cardIdx / 4, cardIdx % 4) {
 
 }
 
-Card::Card(int r, int s) {
+Card::Card(uint8_t r, uint8_t s) {
     if (!(0 <= r && r <= 12)) {
         throw invalid_argument(
             "Invalid rank: must be between 0 and 12"
@@ -30,16 +30,16 @@ Card::Card(int r, int s) {
     suit = s;
 }
 
-int Card::getRank() const {
+uint8_t Card::getRank() const {
     return rank;
 }
 
-int Card::getSuit() const {
+uint8_t Card::getSuit() const {
     return suit;
 }
 
-int Card::getIndex() const {
-    return (int) (*this);
+uint8_t Card::getIndex() const {
+    return uint8_t(*this);
 }
 
 Card::Card(const string& card_str) {
@@ -51,7 +51,7 @@ Card::Card(const string& card_str) {
 }
 
 
-Card::operator int() const {
+Card::operator uint8_t() const {
     return rank * 4 + suit;
 }
 
@@ -62,7 +62,7 @@ Card::operator string() const {
     return card_str;
 }
 
-int Card::charToRank(char c) {
+uint8_t Card::charToRank(char c) {
     char c_low = std::tolower(c);
     for (size_t i = 0; i < ranks_order.length(); i++) {
         if (ranks_order[i] == c_low) {
@@ -73,7 +73,7 @@ int Card::charToRank(char c) {
 }
 
 
-int Card::charToSuit(char c) {
+uint8_t Card::charToSuit(char c) {
     char c_low = std::tolower(c);
     for (size_t i = 0; i < suits_order.length(); i++) {
         if (suits_order[i] == c_low) {
@@ -83,21 +83,21 @@ int Card::charToSuit(char c) {
     throw std::invalid_argument("Invalid suit");
 }
 
-char Card::rankToChar(int r) {
+char Card::rankToChar(uint8_t r) {
     return std::toupper(ranks_order[r]);
 }
 
-char Card::suitToChar(int s) {
+char Card::suitToChar(uint8_t s) {
     return suits_order[s];
 }
 
 
-string Card::cardIndexToString(int cardIdx) {
+string Card::cardIndexToString(uint8_t cardIdx) {
     return string(Card(cardIdx));
 }
 
-int Card::cardStringToIndex(const string& card_str) {
-    return int(Card(card_str));
+uint8_t Card::cardStringToIndex(const string& card_str) {
+    return uint8_t(Card(card_str));
 }
 
 ostream& operator<<(ostream& os, const Card& card) {
@@ -107,9 +107,9 @@ ostream& operator<<(ostream& os, const Card& card) {
 
 
 uint64_t Card::cardToBitMask(const Card& card) {
-    return Card::cardIndexToBitMask(card);
+    return Card::cardIndexToBitMask(uint8_t(card));
 }
 
-uint64_t Card::cardIndexToBitMask(int card_idx) {
+uint64_t Card::cardIndexToBitMask(uint8_t card_idx) {
     return 1ull << card_idx;
 }

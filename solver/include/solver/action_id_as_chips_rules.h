@@ -21,7 +21,6 @@ public:
         vector<double> flop_raise_size_p_bet;
         vector<double> turn_raise_size_p_bet;
         vector<double> river_raise_size_p_bet;
-        int n_raises_before_allin = 0;
 
         double min_spr_for_allin = 0.0;
         bool add_geometric_bet = false;

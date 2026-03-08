@@ -3,32 +3,33 @@
 #include <stdexcept>
 #include <algorithm>
 #include <numeric>
+#include <cassert>
 
 // Builder implementation
-MCCFR::Builder& MCCFR::Builder::setRootNode(shared_ptr<const PokerRoundNode> root_node) {
+ExternalSamplingCFR::Builder& ExternalSamplingCFR::Builder::setRootNode(shared_ptr<const PokerRoundNode> root_node) {
     root_node_ = root_node;
     return *this;
 }
 
-MCCFR::Builder& MCCFR::Builder::setSeed(uint64_t seed) {
+ExternalSamplingCFR::Builder& ExternalSamplingCFR::Builder::setSeed(uint64_t seed) {
     seed_ = seed;
     return *this;
 }
 
-MCCFR::Builder& MCCFR::Builder::setESoftRegsumStrategies(double e_soft) {
+ExternalSamplingCFR::Builder& ExternalSamplingCFR::Builder::setESoftRegsumStrategies(double e_soft) {
     e_soft_regsum_strategies_ = e_soft;
     return *this;
 }
 
-MCCFR MCCFR::Builder::build() {
+ExternalSamplingCFR ExternalSamplingCFR::Builder::build() {
     if (!root_node_) {
         throw invalid_argument("Root node cannot be null");
     }
-    return MCCFR(root_node_, seed_, e_soft_regsum_strategies_);
+    return ExternalSamplingCFR(root_node_, seed_, e_soft_regsum_strategies_);
 }
 
-// MCCFR implementation
-MCCFR::MCCFR(
+// ExternalSamplingCFR implementation
+ExternalSamplingCFR::ExternalSamplingCFR(
     shared_ptr<const PokerRoundNode> root_node,
     uint64_t seed,
     double e_soft_regsum_strategies
@@ -39,135 +40,195 @@ MCCFR::MCCFR(
 {
 }
 
-double MCCFR::runIteration(int traverser) {
-    if (traverser != 0 && traverser != 1) {
-        throw invalid_argument("Traverser must be 0 or 1");
+double ExternalSamplingCFR::runIteration(int current_player) {
+    if (current_player < 0 || current_player >= root_node_->getNumPlayers()) {
+        throw invalid_argument("current_player must be within range of number of players");
     }
-    return externalSampling(root_node_, traverser, 1.0, 1.0);
+    return processNode(root_node_, current_player, 1.0, 1.0, 1.0);
 }
 
-void MCCFR::runIterations(int n_iterations) {
+void ExternalSamplingCFR::runIterations(int n_iterations) {
+    int n_players = root_node_->getNumPlayers();
     for (int i = 0; i < n_iterations; ++i) {
-        // Alternate traverser each iteration
-        int traverser = i % 2;
-        runIteration(traverser);
+        // Alternate current_player each iteration
+        int current_player = i % n_players;
+        runIteration(current_player);
     }
 }
 
-const MCCFR::InfoSetStorage& MCCFR::getInfoSetStorage() const {
-    return infosets_;
+const RegretDataMap<size_t>& ExternalSamplingCFR::getRegretDataMap() const {
+    return regret_data_;
 }
 
-unordered_map<size_t, InfoSet> MCCFR::getStrategyInfoSets() const {
-    unordered_map<size_t, InfoSet> result;
-    for (const auto& [hash, data] : infosets_) {
-        result.emplace(hash, data.strategy_data);
+RegretDataMap<size_t>& ExternalSamplingCFR::getRegretDataMap() {
+    return regret_data_;
+}
+
+const ExternalSamplingCFR::InfoSetMetaMap& ExternalSamplingCFR::getInfoSetMetaMap() const {
+    return infoset_meta_;
+}
+
+const RoundInfoSet& ExternalSamplingCFR::getInfoSetObject(size_t hash) const {
+    auto it = infoset_meta_.find(hash);
+    if (it == infoset_meta_.end()) {
+        throw invalid_argument("InfoSet not found");
     }
-    return result;
+    return it->second.info_set;
 }
 
-const RoundInfoSet* MCCFR::getInfoSetObject(size_t hash) const {
-    auto it = infosets_.find(hash);
-    if (it == infosets_.end()) {
-        return nullptr;
+const vector<int>& ExternalSamplingCFR::getAvailableActions(size_t hash) const {
+    auto it = infoset_meta_.find(hash);
+    if (it == infoset_meta_.end()) {
+        throw invalid_argument("InfoSet not found");
     }
-    return &it->second.infoset_object;
+    return it->second.available_actions;
 }
 
-size_t MCCFR::getNumInfoSets() const {
-    return infosets_.size();
+const RegretData& ExternalSamplingCFR::getRegretData(size_t hash) const {
+    auto it = regret_data_.find(hash);
+    if (it == regret_data_.end()) {
+        throw invalid_argument("RegretData not found");
+    }
+    return it->second;
 }
 
-double MCCFR::externalSampling(
+size_t ExternalSamplingCFR::getVisitCount(size_t hash) const {
+    auto it = infoset_meta_.find(hash);
+    if (it == infoset_meta_.end()) {
+        throw invalid_argument("InfoSet not found");
+    }
+    return it->second.visit_count;
+}
+
+size_t ExternalSamplingCFR::getNumInfoSets() const {
+    return regret_data_.size();
+}
+
+double ExternalSamplingCFR::processNode(
     shared_ptr<const PokerRoundNode> node,
-    int traverser,
-    double pi_opponent,
+    int current_player,
+    double pi_current_player,
+    double pi_opponents,
     double pi_chance
 ) {
     switch (node->getType()) {
         case GameNode::Type::Decision:
-            return processDecisionNode(node, traverser, pi_opponent, pi_chance);
+            return processDecisionNode(node, current_player, pi_current_player, pi_opponents, pi_chance);
         case GameNode::Type::Chance:
-            return processChanceNode(node, traverser, pi_opponent, pi_chance);
+            return processChanceNode(node, current_player, pi_current_player, pi_opponents, pi_chance);
         case GameNode::Type::Terminal:
-            return processTerminalNode(node, traverser);
+            return processTerminalNode(node, current_player);
         default:
             throw logic_error("Unexpected node type");
     }
 }
 
-double MCCFR::processDecisionNode(
+double ExternalSamplingCFR::processDecisionNode(
     shared_ptr<const PokerRoundNode> node,
-    int traverser,
-    double pi_opponent,
+    int current_player,
+    double pi_current_player,
+    double pi_opponents,
+    double pi_chance
+) {
+    if (node->getCurrentPlayer() == current_player) {
+        return processCurrentPlayerNode(node, current_player, pi_current_player, pi_opponents, pi_chance);
+    } else {
+        return processOpponentPlayerNode(node, current_player, pi_current_player, pi_opponents, pi_chance);
+    }
+}
+
+double ExternalSamplingCFR::processCurrentPlayerNode(
+    shared_ptr<const PokerRoundNode> node,
+    int current_player,
+    double pi_current_player,
+    double pi_opponents,
     double pi_chance
 ) {
     const vector<int>& actions = node->getLegalActions();
-    int n_actions = static_cast<int>(actions.size());
-    int current_player = node->getCurrentPlayer();
+    int n_actions = actions.size();
 
-    InfoSetData& infoset_data = getOrCreateInfoSetData(node);
-    InfoSet& infoset = infoset_data.strategy_data;
+    auto [regret_data, infoset_meta] = getOrCreateInfoSetData(node);
+    infoset_meta.visit_count++;
+
+    vector<double> strategy = regret_data.getRegretSumStrategy();
+    if (e_soft_regsum_strategies_ > 0) {
+        strategy = strategy_utils::epsilonSoftStrategy(
+            e_soft_regsum_strategies_, strategy
+        );
+    }
+
+    vector<double> action_utilities(n_actions, 0.0);
+    for (int i = 0; i < n_actions; ++i) {
+        auto next_node = node->applyActionTyped(actions[i]);
+
+        double new_pi_current = pi_current_player * strategy[i];
+
+        action_utilities[i] = processNode(
+            next_node, current_player, new_pi_current, pi_opponents, pi_chance
+        );
+    }
+
+    // Compute expected utility under current strategy
+    double node_utility = 0.0;
+    for (int i = 0; i < n_actions; ++i) {
+        node_utility += strategy[i] * action_utilities[i];
+    }
+
+    // Compute and accumulate regrets
+    // Do not weight
+    // standard weight of pi_opponents * pi_chance cancels out under external sampling
+    for (int i = 0; i < n_actions; ++i) {
+        double regret = action_utilities[i] - node_utility;
+        regret_data.setInstantRegret(i, regret);
+    }
+    regret_data.accumulateRegret(1.0);
+
+    // Accumulate strategy (weighted by how often we reach this infoset)
+    // We weight by player reach probability to this infoset
+    double strategy_weight = pi_current_player;
+    regret_data.accumulateStrategy(strategy_weight);
+
+    return node_utility;
+}
+
+double ExternalSamplingCFR::processOpponentPlayerNode(
+    shared_ptr<const PokerRoundNode> node,
+    int current_player,
+    double pi_current_player,
+    double pi_opponents,
+    double pi_chance
+) {
+    const vector<int>& actions = node->getLegalActions();
+
+    auto [regret_data, infoset_meta] = getOrCreateInfoSetData(node);
+    infoset_meta.visit_count++;
 
     // Get current strategy (possibly epsilon-soft)
-    vector<double> strategy = infoset.getRegretSumStrategy();
+    vector<double> strategy = regret_data.getRegretSumStrategy();
+
     if (e_soft_regsum_strategies_ > 0) {
         strategy = strategy_utils::epsilonSoftStrategy(e_soft_regsum_strategies_, strategy);
     }
 
-    if (current_player == traverser) {
-        // Traverser's node: explore all actions
-        vector<double> action_utilities(n_actions, 0.0);
+    // Opponent's node: sample a single action according to their strategy
+    int sampled_idx = sampleAction(strategy);
+    auto next_node = node->applyActionTyped(actions[sampled_idx]);
 
-        for (int i = 0; i < n_actions; ++i) {
-            auto next_node = node->applyActionTyped(actions[i]);
-            action_utilities[i] = externalSampling(
-                next_node, traverser, pi_opponent, pi_chance
-            );
-        }
+    // Update opponent reach probability
+    double new_pi_opponents = pi_opponents * strategy[sampled_idx];
 
-        // Compute expected utility under current strategy
-        double node_utility = 0.0;
-        for (int i = 0; i < n_actions; ++i) {
-            node_utility += strategy[i] * action_utilities[i];
-        }
-
-        // Compute and accumulate regrets
-        // Weight by opponent reach probability and chance probability
-        double regret_weight = pi_opponent * pi_chance;
-        for (int i = 0; i < n_actions; ++i) {
-            double regret = action_utilities[i] - node_utility;
-            infoset.setInstantRegret(i, regret);
-        }
-        infoset.accumulateRegret(regret_weight);
-
-        // Accumulate strategy (weighted by how often we reach this infoset)
-        // In external sampling, we always reach our own infosets with probability 1
-        infoset.accumulateStrategy(1.0);
-
-        return node_utility;
-
-    } else {
-        // Opponent's node: sample a single action according to their strategy
-        int sampled_idx = sampleAction(strategy);
-        auto next_node = node->applyActionTyped(actions[sampled_idx]);
-
-        // Update opponent reach probability
-        double new_pi_opponent = pi_opponent * strategy[sampled_idx];
-
-        return externalSampling(next_node, traverser, new_pi_opponent, pi_chance);
-    }
+    return processNode(next_node, current_player, pi_current_player, new_pi_opponents, pi_chance);
 }
 
-double MCCFR::processChanceNode(
+double ExternalSamplingCFR::processChanceNode(
     shared_ptr<const PokerRoundNode> node,
-    int traverser,
-    double pi_opponent,
+    int current_player,
+    double pi_current_player,
+    double pi_opponents,
     double pi_chance
 ) {
     const vector<int>& actions = node->getLegalActions();
     const vector<double>& probs = node->getChanceProbabilities();
-    int n_actions = static_cast<int>(actions.size());
 
     // Sample a single chance outcome
     int sampled_idx = sampleAction(probs);
@@ -176,39 +237,47 @@ double MCCFR::processChanceNode(
     // Update chance reach probability
     double new_pi_chance = pi_chance * probs[sampled_idx];
 
-    return externalSampling(next_node, traverser, pi_opponent, new_pi_chance);
+    return processNode(next_node, current_player, pi_current_player, pi_opponents, new_pi_chance);
 }
 
-double MCCFR::processTerminalNode(
+double ExternalSamplingCFR::processTerminalNode(
     shared_ptr<const PokerRoundNode> node,
-    int traverser
+    int current_player
 ) {
     const vector<double>& utilities = node->getTerminalUtilities();
-    return utilities[traverser];
+    return utilities[current_player];
 }
 
-MCCFR::InfoSetData& MCCFR::getOrCreateInfoSetData(shared_ptr<const PokerRoundNode> node) {
+
+pair<RegretData&, ExternalSamplingCFR::InfoSetMeta&> ExternalSamplingCFR::getOrCreateInfoSetData(
+    shared_ptr<const PokerRoundNode> node
+) {
     size_t hash = node->getInfoSetKeyInt();
+    const vector<int>& actions = node->getLegalActions();
 
-    auto it = infosets_.find(hash);
-    if (it != infosets_.end()) {
-        return it->second;
-    }
-
-    // Create new infoset data
-    RoundInfoSet infoset_obj = node->getCurrentPlayerInfoSet();
-    int n_actions = static_cast<int>(node->getLegalActions().size());
-
-    auto [inserted_it, success] = infosets_.emplace(
-        std::piecewise_construct,
-        std::forward_as_tuple(hash),
-        std::forward_as_tuple(n_actions, infoset_obj)
+    // Try to insert into regret_data_ map
+    auto [regret_it, regret_inserted] = regret_data_.try_emplace(
+        hash,
+        static_cast<int>(actions.size())
     );
 
-    return inserted_it->second;
+    // Verify action count consistency for existing entries
+    if (!regret_inserted) {
+        assert(regret_it->second.getRegretSum().size() == actions.size() &&
+               "Action count mismatch for infoset hash - possible hash collision or bug");
+    }
+
+    // Try to insert into infoset_meta_ map
+    auto [meta_it, meta_inserted] = infoset_meta_.try_emplace(
+        hash,
+        node->getCurrentPlayerInfoSet(),
+        actions
+    );
+
+    return {regret_it->second, meta_it->second};
 }
 
-int MCCFR::sampleAction(const vector<double>& strategy) {
+int ExternalSamplingCFR::sampleAction(const vector<double>& strategy) {
     double r = uniform_dist_(rng_);
     double cumulative = 0.0;
 
@@ -223,8 +292,7 @@ int MCCFR::sampleAction(const vector<double>& strategy) {
     return static_cast<int>(strategy.size() - 1);
 }
 
-int MCCFR::sampleUniform(int n_actions) {
+int ExternalSamplingCFR::sampleUniform(int n_actions) {
     uniform_int_distribution<int> dist(0, n_actions - 1);
     return dist(rng_);
 }
-

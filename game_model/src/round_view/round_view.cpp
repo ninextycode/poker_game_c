@@ -296,7 +296,7 @@ bool RoundView::stageFinished() const {
     return getCurrentPlayerIdx() == -1;
 }
 
-const vector<int>& RoundView::getCommunityCards() const {
+const vector<uint8_t>& RoundView::getCommunityCards() const {
     return cards_view_.getCommunityCards();
 }
 
@@ -304,15 +304,15 @@ const vector<Hand>& RoundView::getHands() const {
     return cards_view_.getHands();
 }
 
-array<int, 3> RoundView::getFlop() const {
+array<uint8_t, 3> RoundView::getFlop() const {
     return cards_view_.getFlop();
 }
 
-int RoundView::getTurn() const {
+uint8_t RoundView::getTurn() const {
     return cards_view_.getTurn();
 }
 
-int RoundView::getRiver() const {
+uint8_t RoundView::getRiver() const {
     return cards_view_.getRiver();
 }
 

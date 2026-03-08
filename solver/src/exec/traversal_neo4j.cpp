@@ -49,6 +49,8 @@ int main(int argc, char** argv) {
     bet_size_rules.add_geometric_raise = false;
     bet_size_rules.add_min_raise = false;
 
+    bet_size_rules.epsilon_merge_threshold = 0.05;
+
     shared_ptr<PokerRoundNode> poker_root_node = make_shared<PokerRoundNode>(
         100, 2, make_shared<ActionIdAsChipsMapper>(bet_size_rules)
     );

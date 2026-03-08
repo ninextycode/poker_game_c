@@ -26,7 +26,7 @@ struct PlayerState {
         stack(initial_stack),
         folded(false),
         allin(false),
-        hand({-1, -1}) 
+        hand(EMPTY_HAND) 
     {}
 };
 

@@ -1,8 +1,8 @@
 #pragma once
 
-#include "round_view/round_infoset.h"
+#include "round_view/canonical_form_cards.h"
 
-inline const array<array<int, 4>, 24> IRoundInfoSet::suit_relabels = {{
+inline const array<array<int, 4>, 24> CanonicalFormCards::suit_relabels = {{
     {0, 1, 2, 3},
     {0, 1, 3, 2},
     {0, 2, 1, 3},

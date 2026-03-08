@@ -249,19 +249,19 @@ vector<SPot> GameData::getPotsBeforeCurrentStage() {
     return game_pots;
 }
 
-array<int, 3> GameData::getFlop() {
+array<uint8_t, 3> GameData::getFlop() {
     return round_data->view().getFlop();
 }
 
-int GameData::getTurn() {
+uint8_t GameData::getTurn() {
     return round_data->view().getTurn();
 }
 
-int GameData::getRiver() {
+uint8_t GameData::getRiver() {
     return round_data->view().getRiver();
 }
 
-const vector<int>& GameData::getCommunityCards() {
+const vector<uint8_t>& GameData::getCommunityCards() {
     return round_data->view().getCommunityCards();
 }
 
@@ -288,7 +288,7 @@ vector<int> GameData::getHandRanks() {
     return round_data->view().getHandRanks();
 }
 
-const vector<int>& GameData::getCommunityCards() const {
+const vector<uint8_t>& GameData::getCommunityCards() const {
     return round_data->view().getCommunityCards();
 }
 

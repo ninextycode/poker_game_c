@@ -6,7 +6,7 @@ using namespace std;
 namespace {
 struct InfoSetData {
     Hand hand;
-    vector<int> community_cards;
+    vector<uint8_t> community_cards;
     vector<int> starting_stacks;
     vector<int> current_stacks;
     AllPlayersRoundActions action_history;
@@ -37,7 +37,7 @@ TEST(RoundInfoSetHashTest, IdenticalInfoSetsProduceSameHash) {
     InfoSetData data = makeInfoSetData(2);
     RoundInfoSet a = makeInfoSet(data);
     RoundInfoSet b = makeInfoSet(data);
-    RoundInfoSetHash hasher;
+    RoundInfoSetRepr hasher;
     EXPECT_EQ(hasher(a), hasher(b));
 }
 
@@ -46,7 +46,7 @@ TEST(RoundInfoSetHashTest, HandChangeAffectsHash) {
     RoundInfoSet a = makeInfoSet(data);
     data.hand[1] = 26;
     RoundInfoSet b = makeInfoSet(data);
-    RoundInfoSetHash hasher;
+    RoundInfoSetRepr hasher;
     EXPECT_NE(hasher(a), hasher(b));
 }
 
@@ -55,7 +55,7 @@ TEST(RoundInfoSetHashTest, ActionHistoryChangeAffectsHash) {
     RoundInfoSet a = makeInfoSet(data);
     data.action_history[1][2].push_back(42);
     RoundInfoSet b = makeInfoSet(data);
-    RoundInfoSetHash hasher;
+    RoundInfoSetRepr hasher;
     EXPECT_NE(hasher(a), hasher(b));
 }
 
@@ -64,7 +64,7 @@ TEST(RoundInfoSetHashTest, CommunityCardsChangeAffectsHash) {
     RoundInfoSet a = makeInfoSet(data);
     data.community_cards[1] = 9;
     RoundInfoSet b = makeInfoSet(data);
-    RoundInfoSetHash hasher;
+    RoundInfoSetRepr hasher;
     EXPECT_NE(hasher(a), hasher(b));
 }
 
@@ -73,7 +73,7 @@ TEST(RoundInfoSetHashTest, StartingStacksChangeAffectsHash) {
     RoundInfoSet a = makeInfoSet(data);
     data.starting_stacks[0] += 5;
     RoundInfoSet b = makeInfoSet(data);
-    RoundInfoSetHash hasher;
+    RoundInfoSetRepr hasher;
     EXPECT_NE(hasher(a), hasher(b));
 }
 
@@ -82,13 +82,13 @@ TEST(RoundInfoSetHashTest, CurrentStacksChangeAffectsHash) {
     RoundInfoSet a = makeInfoSet(data);
     data.current_stacks[1] -= 3;
     RoundInfoSet b = makeInfoSet(data);
-    RoundInfoSetHash hasher;
+    RoundInfoSetRepr hasher;
     EXPECT_NE(hasher(a), hasher(b));
 }
 
 TEST(RoundInfoSetHashTest, PlayerCountChangeAffectsHash) {
     RoundInfoSet a = makeInfoSet(makeInfoSetData(2));
     RoundInfoSet b = makeInfoSet(makeInfoSetData(3));
-    RoundInfoSetHash hasher;
+    RoundInfoSetRepr hasher;
     EXPECT_NE(hasher(a), hasher(b));
 }

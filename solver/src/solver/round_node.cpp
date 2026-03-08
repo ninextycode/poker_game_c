@@ -17,17 +17,17 @@ array<bool, 52> PokerRoundNode::availableCardsFromRound(const RoundView& round_v
     array<bool, 52> available_cards{};
     available_cards.fill(true);
     for (const Hand& hand : hands) {
-        if (hand[0] >= 0) {
+        if (hand[0] != Card::NOT_SET) {
             available_cards[hand[0]] = false;
         }
-        if (hand[1] >= 0) {
+        if (hand[1] != Card::NOT_SET) {
             available_cards[hand[1]] = false;
         }
     }
 
-    vector<int> board = round_view.getCommunityCards();
-    for (int card : board) {
-        if (card >= 0) {
+    const vector<uint8_t>& board = round_view.getCommunityCards();
+    for (uint8_t card : board) {
+        if (card != Card::NOT_SET) {
             available_cards[card] = false;
         }
     }
@@ -242,6 +242,10 @@ int PokerRoundNode::getCurrentPlayer() const {
     return round_.view().getCurrentPlayerIdx();
 }
 
+int PokerRoundNode::getNumPlayers() const {
+    return round_.view().getNumberOfPlayers();
+}
+
 
 RoundInfoSet PokerRoundNode::getCurrentPlayerInfoSet() const {
     auto& view = round_.view();
@@ -277,7 +281,7 @@ size_t PokerRoundNode::getInfoSetKeyInt() const {
     if (!info_set_view) {
         throw runtime_error("Info set view unavailable for current state");
     }
-    return RoundInfoSetHash{}(*info_set_view);
+    return RoundInfoSetRepr{}(*info_set_view);
 }
 
 const RoundView& PokerRoundNode::getRoundView() const {
@@ -351,9 +355,8 @@ string PokerRoundNode::toString() const {
     }
 
     string board_str = "Board: ";
-    vector<int> board = round_.view().getCommunityCards();
-    for (int card : board) {
-        board_str += Card::cardIndexToString(card);
+    for (uint8_t card : round_.view().getCommunityCards()) {
+        board_str += Card::cardIndexToString(static_cast<int>(card));
     }
 
     double pot_bb = round(round_.view().getTotalPot() * 10.0 / BIG_BLIND_SIZE) / 10.0;
@@ -500,10 +503,12 @@ void PokerRoundNode::dealHand(
         );
     }
 
-    Hand hand = { action_id % 52, action_id / 52 };
+    uint8_t card_0 = action_id % 52;
+    uint8_t card_1 = action_id / 52;
+    Hand hand = { card_0, card_1 };
     update_round.view().dealPlayerHand(player_idx, hand);
-    update_available_cards[hand[0]] = false;
-    update_available_cards[hand[1]] = false;
+    update_available_cards[card_0] = false;
+    update_available_cards[card_1] = false;
 }
 
 void PokerRoundNode::dealFlop(

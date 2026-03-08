@@ -311,10 +311,12 @@ void SimplePokerNode::dealHand(
         );
     }
 
-    Hand hand = { action_id % 52, action_id / 52};
+    uint8_t card_0 = action_id % 52;
+    uint8_t card_1 = action_id / 52;
+    Hand hand = {card_0, card_1};
     update_round.view().dealPlayerHand(player_idx, hand);
-    available_cards[hand[0]] = false;  
-    available_cards[hand[1]] = false;
+    available_cards[card_0] = false;  
+    available_cards[card_1] = false;
 }
 
 
@@ -506,10 +508,10 @@ string SimplePokerNode::getInitialConditionsInfoSet() const {
 }
 
 string SimplePokerNode::getBoardInfoset() const {
-    vector<int> board = round_.view().getCommunityCards();
+    const vector<uint8_t>& board = round_.view().getCommunityCards();
     stringstream board_ss;
     board_ss << "b_";
-    for (int card : board) {
+    for (uint8_t card : board) {
         board_ss << Card::cardIndexToString(card);
     }
     return board_ss.str();
@@ -587,7 +589,7 @@ string SimplePokerNode::toString() const {
         s += to_string(i) + ": ";
 
         Hand& hand = hands[i];
-        if (hand[0] == -1) {
+        if (hand[0] == Card::NOT_SET) {
             s += "--";
         } else {
             s += (
@@ -619,8 +621,7 @@ string SimplePokerNode::toString() const {
 
     // Add board information
     string board_str = "Board: ";
-    vector<int> board = round_.view().getCommunityCards();
-    for (int card : board) {
+    for (uint8_t card : round_.view().getCommunityCards()) {
         board_str += Card::cardIndexToString(card);
     }
 

@@ -5,6 +5,7 @@
 #include "round_view/cards_view.h"
 #include "round_view/turn_order_view.h"
 #include <array>
+#include <cstdint>
 #include <vector>
 
 
@@ -57,11 +58,11 @@ public:
     bool allHandsDealt() const;
 
     bool stageFinished() const;
-    const vector<int>& getCommunityCards() const;
+    const vector<uint8_t>& getCommunityCards() const;
     const vector<Hand>& getHands() const;
-    array<int, 3> getFlop() const;
-    int getTurn() const;
-    int getRiver() const;
+    array<uint8_t, 3> getFlop() const;
+    uint8_t getTurn() const;
+    uint8_t getRiver() const;
 
     const Hand& getPlayerHand(int player_idx) const;
     int getPlayerStack(int player_idx) const;

@@ -1,6 +1,6 @@
 #include "solver/kuhn_node.h"
 #include "kuhn_hand_data/kuhn_round_data.h"
-#include "abstract/infoset/infoset_utils.h"
+#include "abstract/regret_data/regret_data_utils.h"
 #include "cfr/cfr_plus.h"
 #include <string>
 #include <iostream>
@@ -28,9 +28,9 @@ int main(int argc, char** argv) {
 
 
 
-    InfoSetMap<string> map_str;
+    RegretDataMap<string> map_str;
     if (filesystem::exists("kuhnRegretSum.json") && filesystem::exists("kuhnStrategy.json")) {
-        map_str = infoset_utils::SaveLoader::loadInfoSetMap<string>(
+        map_str = regret_data_utils::SaveLoader::loadInfoSetMap<string>(
             "kuhnRegretSum.json",
             "kuhnStrategy.json"
         );
@@ -68,7 +68,7 @@ int main(int argc, char** argv) {
         auto& step_info_sets = cfr.getStrategyInfoSets();
         
         // evaluate
-        auto metric = infoset_utils::calculateMetric(step_info_sets);
+        auto metric = regret_data_utils::calculateMetric(step_info_sets);
         double player_0_value = strategy_utils::evaluateNode(root_node, step_info_sets);
         cout << "sum_positive_instant_regrets " 
              << metric.sum_positive_instant_regrets 
@@ -81,10 +81,10 @@ int main(int argc, char** argv) {
     auto& strategy_info_sets = cfr.getStrategyInfoSets();
 
     // Save the strategy to files
-    infoset_utils::SaveLoader::saveInfoSetMapRegretSum<>(
+    regret_data_utils::SaveLoader::saveInfoSetMapRegretSum<>(
         strategy_info_sets, "kuhnRegretSum.json"
     );
-    infoset_utils::SaveLoader::saveInfoSetMapStrategy<>(
+    regret_data_utils::SaveLoader::saveInfoSetMapStrategy<>(
         strategy_info_sets, "kuhnStrategy.json"
     );
     return 0;

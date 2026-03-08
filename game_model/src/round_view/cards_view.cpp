@@ -12,9 +12,9 @@
 
 
 namespace {
-ompeval::Hand getBoardOMPEvalFormat(const std::vector<int>& board) {
+ompeval::Hand getBoardOMPEvalFormat(const std::vector<uint8_t>& board) {
     ompeval::Hand ompeval_board(ompeval::Hand::empty());
-    for (int card : board) {
+    for (uint8_t card : board) {
         ompeval_board += ompeval::Hand(card);
     }
     return ompeval_board;
@@ -34,7 +34,7 @@ void CardsView::dealPlayerHands(const std::vector<Hand>& hands) {
 void CardsView::dealPlayerHand(int player_idx, const Hand& hand) {
 
     Hand& hand_ref = data_ref().players_data_.hand[player_idx];
-    if (hand_ref[0] == -1) {
+    if (hand_ref[0] == Card::NOT_SET) {
         data_ref().n_hands_dealt_ += 1;
     }
 
@@ -50,21 +50,21 @@ bool CardsView::allHandsDealt() const {
     return data_ref().n_hands_dealt_ >= data_ref().n_players_;
 }
 
-void CardsView::setFlop(int card1, int card2, int card3) {
-    vector<int> cards = {card1, card2, card3};
+void CardsView::setFlop(uint8_t card1, uint8_t card2, uint8_t card3) {
+    vector<uint8_t> cards = {card1, card2, card3};
     sort(cards.begin(), cards.end());
     data_ref().community_cards_ = std::move(cards);
 }
 
-void CardsView::setTurn(int card) {
+void CardsView::setTurn(uint8_t card) {
     data_ref().community_cards_.push_back(card);
 }
 
-void CardsView::setRiver(int card) {
+void CardsView::setRiver(uint8_t card) {
     data_ref().community_cards_.push_back(card);
 }
 
-std::array<int, 3> CardsView::getFlop() const {
+std::array<uint8_t, 3> CardsView::getFlop() const {
     if (data_ref().community_cards_.size() < 3) {
         throw std::out_of_range("Flop not yet set");
     }
@@ -75,21 +75,21 @@ std::array<int, 3> CardsView::getFlop() const {
     };
 }
 
-int CardsView::getTurn() const {
+uint8_t CardsView::getTurn() const {
     if (data_ref().community_cards_.size() < 4) {
         throw std::logic_error("Turn not yet set");
     }
     return data_ref().community_cards_[3];
 }
 
-int CardsView::getRiver() const {
+uint8_t CardsView::getRiver() const {
     if (data_ref().community_cards_.size() < 5) {
         throw std::out_of_range("River not yet set");
     }
     return data_ref().community_cards_[4];
 }
 
-const std::vector<int>& CardsView::getCommunityCards() const {
+const std::vector<uint8_t>& CardsView::getCommunityCards() const {
     return data_ref().community_cards_;
 }
 
@@ -109,7 +109,7 @@ std::vector<int> CardsView::getHandRanks() {
         const Hand& hand = data_ref().players_data_.hand[hand_i];
         if (data_ref().players_data_.folded[hand_i]) {
             ranks[hand_i] = -1;
-        } else if (hand[0] < 0 || hand[1] < 0) {
+        } else if (hand[0] == Card::NOT_SET || hand[1] == Card::NOT_SET) {
             ranks[hand_i] = -2;
         } else {
             ompeval::Hand fullhand = (
@@ -137,13 +137,13 @@ std::vector<double> CardsView::getEquity(const std::vector<int>& pot_players) co
 
     for (int player_idx : pot_players) {
         ranges.push_back(
-            ompeval::CardRange({toUInt8Hand(data_ref().players_data_.hand[player_idx])})
+            ompeval::CardRange({data_ref().players_data_.hand[player_idx]})
         );
     }
 
     uint64_t card_mask = 0;
-    for (int card : data_ref().community_cards_) {
-        card_mask |= Card::cardIndexToBitMask(card);
+    for (uint8_t card : data_ref().community_cards_) {
+        card_mask |= Card::cardIndexToBitMask(static_cast<int>(card));
     }
 
     bool success = calculator.start(ranges, card_mask, 0, true);

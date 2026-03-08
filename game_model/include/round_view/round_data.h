@@ -1,6 +1,7 @@
 #pragma once
 
 #include "hand_data/bet_type.h"
+#include "hand_data/card.h"
 #include "hand_data/hand.h"
 #include "hand_data/pot.h"
 #include "hand_data/stage.h"
@@ -25,7 +26,7 @@ struct AllPlayersData {
         stack = player_stacks;
         folded.assign(player_stacks.size(), false);
         allin.assign(player_stacks.size(), false);
-        hand.assign(player_stacks.size(), Hand({-1, -1}));
+        hand.assign(player_stacks.size(), Hand({Card::NOT_SET, Card::NOT_SET}));
     }
 };
 
@@ -72,6 +73,6 @@ struct RoundData {
     vector<int> total_player_bets_;
     AllPlayersRoundActions action_history_;
 
-    vector<int> community_cards_;
+    vector<uint8_t> community_cards_;
     int n_hands_dealt_;
 };

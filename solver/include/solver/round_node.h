@@ -47,6 +47,7 @@ public:
     shared_ptr<const PokerRoundNode> applyActionTyped(int action) const override;
 
     int getCurrentPlayer() const override;
+    int getNumPlayers() const;
     string getInfoSetKeyString() const override;
     size_t getInfoSetKeyInt() const override;
 

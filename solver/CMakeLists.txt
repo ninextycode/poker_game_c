@@ -5,6 +5,7 @@ list(FILTER SOLVER_SOURCES EXCLUDE REGEX "src/test/.*\.cpp$")
 
 
 find_package(CURL REQUIRED)
+find_package(OpenMP REQUIRED)
 
 add_library(solver SHARED ${SOLVER_SOURCES})
 
@@ -17,6 +18,7 @@ target_include_directories(solver PUBLIC
 target_link_libraries(solver PUBLIC game_model)
 target_link_libraries(solver PUBLIC game_algorithms)
 target_link_libraries(solver PUBLIC CURL::libcurl)
+target_link_libraries(solver PUBLIC OpenMP::OpenMP_CXX)
 
 # Create executables for all exec files
 file(GLOB EXEC_SOURCES "src/exec/*.cpp")

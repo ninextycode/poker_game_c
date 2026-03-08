@@ -1,7 +1,5 @@
 #pragma once
 
-#include <vector>
-#include <array>
 #include <string>
 #include <cstdint>
 
@@ -11,32 +9,34 @@ using namespace std;
 
 class Card {
 public:
-    Card(int card_idx);
-    Card(int r, int s);
+    static constexpr uint8_t NOT_SET = 0xff;
+                             
+    Card(uint8_t card_idx);
+    Card(uint8_t r, uint8_t s);
     
-    int getRank() const;
-    int getSuit() const;
-    int getIndex() const;
+    uint8_t getRank() const;
+    uint8_t getSuit() const;
+    uint8_t getIndex() const;
     
-    operator int() const;
+    operator uint8_t() const;
     operator string() const;
     friend ostream& operator<<(ostream& os, const Card& card);
 
     Card(const string& card_str);
 
-    static string cardIndexToString(int card_idx);
-    static int cardStringToIndex(const string& card_str);
+    static string cardIndexToString(uint8_t card_idx);
+    static uint8_t cardStringToIndex(const string& card_str);
     static uint64_t cardToBitMask(const Card& card);
-    static uint64_t cardIndexToBitMask(int card_idx);
+    static uint64_t cardIndexToBitMask(uint8_t card_idx);
 private:
 
-    static int charToRank(char c);
-    static int charToSuit(char c);
-    static char rankToChar(int r);
-    static char suitToChar(int s);
+    static uint8_t charToRank(char c);
+    static uint8_t charToSuit(char c);
+    static char rankToChar(uint8_t r);
+    static char suitToChar(uint8_t s);
 
     static string suits_order;
     static string ranks_order;
-    int rank;  // 0-12 (2 to Ace)
-    int suit;  // 0-3 (s,h,c,d)
+    uint8_t rank;  // 0-12 (2 to Ace)
+    uint8_t suit;  // 0-3 (s,h,c,d)
 };

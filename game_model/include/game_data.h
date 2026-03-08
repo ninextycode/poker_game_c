@@ -52,7 +52,7 @@ public:
     Stage advanceToRiver();
     Stage advanceToShowdown();
 
-    const vector<int>& getCommunityCards() const;
+    const vector<uint8_t>& getCommunityCards() const;
     const vector<Hand>& getHands() const;
     Hand getPlayerHand(const string& player_name);
     int getPlayerStack(const string& player_name);
@@ -60,10 +60,10 @@ public:
     vector<SPot> getTotalPots();
     vector<SPot> getPotsBeforeCurrentStage();
 
-    array<int, 3> getFlop();    
-    int getTurn();
-    int getRiver();
-    const vector<int>& getCommunityCards();
+    array<uint8_t, 3> getFlop();    
+    uint8_t getTurn();
+    uint8_t getRiver();
+    const vector<uint8_t>& getCommunityCards();
 
     bool roundFinished();
 

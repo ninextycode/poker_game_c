@@ -125,12 +125,12 @@ vector<double> GameCards::getEquity(const vector<int>& pot_players) const {
     vector<ompeval::CardRange> ranges;
     for (const int& player_idx : pot_players) {
         ranges.push_back(
-            ompeval::CardRange({toUInt8Hand(hand_data_->players_[player_idx].hand)})
+            ompeval::CardRange({hand_data_->players_[player_idx].hand})
         );
     }
 
     uint64_t card_mask = 0;
-    for (int card : community_cards_) {
+    for (uint8_t card : community_cards_) {
         card_mask |= Card::cardIndexToBitMask(card);
     }
 
