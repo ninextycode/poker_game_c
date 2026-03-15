@@ -1,4 +1,5 @@
-#include "solver/mccfr.h"
+#if 0 // disable file
+
 #include "solver/round_node.h"
 #include "solver/action_id_as_chips_rules.h"
 #include "abstract/regret_data/regret_data_utils.h"
@@ -91,7 +92,7 @@ int main(int argc, char** argv) {
 
     bet_size_rules.epsilon_merge_threshold = 0.05;
 
-    shared_ptr<PokerRoundNode> poker_root_node = make_shared<PokerRoundNode>(
+    shared_ptr<RoundNode> poker_root_node = make_shared<RoundNode>(
         100, 2, make_shared<ActionIdAsChipsMapper>(bet_size_rules)
     );
 
@@ -140,4 +141,10 @@ int main(int argc, char** argv) {
     cout << "Done!\n";
 
     return 0;
+}
+
+#endif // disable file
+
+int main(int, char**) {
+    return 0;  // dummy main when file is disabled
 }

@@ -51,13 +51,13 @@ int main(int argc, char** argv) {
 
     bet_size_rules.epsilon_merge_threshold = 0.05;
 
-    shared_ptr<PokerRoundNode> poker_root_node = make_shared<PokerRoundNode>(
+    shared_ptr<RoundNode> poker_root_node = make_shared<RoundNode>(
         100, 2, make_shared<ActionIdAsChipsMapper>(bet_size_rules)
     );
-    auto mc_poker_root_node = make_shared<MonteCarloWrap<PokerRoundNode>>(poker_root_node);
+    auto mc_poker_root_node = make_shared<MonteCarloWrap<RoundNode>>(poker_root_node);
 
     int depth_limit = 15;
-    GraphTraversal<MonteCarloWrap<PokerRoundNode>> traversal(mc_poker_root_node, depth_limit);
+    GraphTraversal<MonteCarloWrap<RoundNode>> traversal(mc_poker_root_node, depth_limit);
     cout << "n_nodes = " << traversal.getNodeCount() << endl;
 
     // Read Neo4j credentials

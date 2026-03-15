@@ -217,7 +217,7 @@ int GameData::getPlayerStack(const string& player_name) {
 
 int GameData::getPlayerCurrentStageBet(const string& player_name) {
     int player_idx = player_idx_map.at(player_name);
-    return round_data->view().getCurrentStageBet(player_idx);
+    return round_data->view().getPlayerBetCurrentStage(player_idx);
 }
 
 SPot GameData::convertPot(const Pot& pot) {

@@ -1,6 +1,8 @@
 #pragma once
 
+#include "hand_data/stage.h"
 #include "solver/basic_note_bet_size_rules.h"
+#include <cstddef>
 #include <vector>
 
 using namespace std;
@@ -27,8 +29,26 @@ public:
         bool add_geometric_raise = false;
         bool add_min_raise = false;
 
+        // -1 means no limit
+        int max_preflop_n_bet = -1;
+        int max_flop_n_raise = -1;
+        int max_turn_n_raise = -1;
+        int max_river_n_raise = -1;
+
+        int getStageMaxNRaises(Stage stage) const;
+
         double epsilon_merge_threshold = 0.0;
+
+        bool operator==(const BetSizeRules&) const = default;
+
+        vector<byte> serialize() const;
+        static BetSizeRules deserialize(const vector<byte>& buf);
     };
+
+    // for preflop returns largest n-bet (3-bet, 4-bet etc), number of bet raises counting bb (but not sb)
+    // for flop, turn, river returns number of raises counting from the first bet
+    // so 1 is for single bet, 2 for single bet + raise, 3 for single bet, raise, re-raise
+    static int getNBets(const RoundView& round_view);
 
     ActionIdAsChipsMapper(const BetSizeRules& bet_size_rules);
     ~ActionIdAsChipsMapper() override = default;

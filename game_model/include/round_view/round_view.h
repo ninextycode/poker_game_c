@@ -67,10 +67,11 @@ public:
     const Hand& getPlayerHand(int player_idx) const;
     int getPlayerStack(int player_idx) const;
     int getPlayerInitialStack(int player_idx) const;
-    int getCurrentStageBet(int player_idx) const;
-    const vector<int>& getCurrentStageBets() const;
-    const vector<int>& getPlayerBets() const;
-    const AllPlayersRoundActions& getActionHistory() const;
+    int getPlayerBetCurrentStage(int player_idx) const; // total bet in the current stage
+    const vector<int>& getPlayerBetsCurrentStage() const;
+    const vector<int>& getPlayerBetsTotal() const;
+    // const AllPlayersRoundActions& getAllPlayersRoundActions() const;
+    const RoundActions& getRoundActions() const;
 
     const Hand& getCurrentPlayerHand() const;
     int getCurrentPlayerCurrentStageBet() const;

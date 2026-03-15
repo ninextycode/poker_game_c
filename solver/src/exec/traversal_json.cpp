@@ -23,15 +23,15 @@ int main(int argc, char** argv) {
     bet_size_rules->add_geometric_raise = true;
     bet_size_rules->add_min_raise = true;
 
-    auto poker_root_node = make_shared<PokerRoundNode>(
+    auto poker_root_node = make_shared<RoundNode>(
         100, 2, bet_size_rules
     );
-    auto mc_poker_root_node = make_shared<MonteCarloWrap<PokerRoundNode>>(
+    auto mc_poker_root_node = make_shared<MonteCarloWrap<RoundNode>>(
         poker_root_node
     );
 
     int depth_limit = 15;
-    GraphTraversal<MonteCarloWrap<PokerRoundNode>> traversal(
+    GraphTraversal<MonteCarloWrap<RoundNode>> traversal(
         mc_poker_root_node, 
         depth_limit
     );

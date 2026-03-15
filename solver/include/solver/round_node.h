@@ -13,7 +13,7 @@
 using namespace std;
 
 class IBetActionMapper;
-class PokerRoundNode : public TypedGameNode<PokerRoundNode> {
+class RoundNode : public TypedGameNode<RoundNode> {
 public:
     enum class ActionType {
         DEAL_HAND,
@@ -24,18 +24,19 @@ public:
         END
     };
 
-    PokerRoundNode(
+    RoundNode(
         double starting_stack, int n_players,
         shared_ptr<IBetActionMapper> bet_size_rules
     );
 
-    PokerRoundNode(
+    RoundNode(
         shared_ptr<IBetActionMapper> bet_size_rules,
         Round&& round,
-        array<bool, 52>&& available_cards
+        array<bool, 52>&& available_cards,
+        bool single_chance_action = false
     );
 
-    PokerRoundNode(const PokerRoundNode& other);
+    RoundNode(const RoundNode& other);
 
     Type getType() const override;
     ActionType getActionType() const;
@@ -44,7 +45,9 @@ public:
     const vector<double>& getChanceProbabilities() const override;
     const vector<int>& getLegalActions() const override;
 
-    shared_ptr<const PokerRoundNode> applyActionTyped(int action) const override;
+    shared_ptr<const RoundNode> applyActionTyped(int action) const override;
+
+    shared_ptr<const RoundNode> applyActionLimitChances(int action) const;
 
     int getCurrentPlayer() const override;
     int getNumPlayers() const;
@@ -84,8 +87,9 @@ private:
     vector<int> legal_actions_;
 
     void postBlinds();
-    void computeLegalActions();
     void computeChanceProbabilities();
+    void computeLegalActions();
+    void computeSingleLegalAction();
     void computeUtilities();
 
     static Type getNodeType(const RoundView& round_view);
@@ -131,10 +135,10 @@ private:
         int action_id
     ) const;
 
-    void computeDealHandActions();
-    void computeDealFlopActions();
-    void computeDealTurnActions();
-    void computeDealRiverActions();
+    void computeDealHandActions(bool single_action=false);
+    void computeDealFlopActions(bool single_action=false);
+    void computeDealTurnActions(bool single_action=false);
+    void computeDealRiverActions(bool single_action=false);
     void computeBetActions();
 
     string getInitialConditionsInfoSet() const;

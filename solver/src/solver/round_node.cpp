@@ -12,7 +12,7 @@
 #include <iostream>
 
 
-array<bool, 52> PokerRoundNode::availableCardsFromRound(const RoundView& round_view) {
+array<bool, 52> RoundNode::availableCardsFromRound(const RoundView& round_view) {
     vector<Hand> hands = round_view.getHands();
     array<bool, 52> available_cards{};
     available_cards.fill(true);
@@ -35,7 +35,7 @@ array<bool, 52> PokerRoundNode::availableCardsFromRound(const RoundView& round_v
 }
 
 
-GameNode::Type PokerRoundNode::getNodeType(const RoundView& round_view) {
+GameNode::Type RoundNode::getNodeType(const RoundView& round_view) {
     if (round_view.roundFinished()) {
         return Type::Terminal;
     }
@@ -55,7 +55,7 @@ GameNode::Type PokerRoundNode::getNodeType(const RoundView& round_view) {
     return Type::Decision;
 }
 
-PokerRoundNode::ActionType PokerRoundNode::getActionType(
+RoundNode::ActionType RoundNode::getActionType(
     const RoundView& round_view, GameNode::Type node_type) {
     if (node_type == Type::Decision) {
         return ActionType::MAKE_BET;
@@ -88,7 +88,7 @@ PokerRoundNode::ActionType PokerRoundNode::getActionType(
 
 
 
-PokerRoundNode::PokerRoundNode(
+RoundNode::RoundNode(
     double starting_stack, int n_players,
     shared_ptr<IBetActionMapper> bet_size_rules
 ):
@@ -114,7 +114,7 @@ PokerRoundNode::PokerRoundNode(
     computeChanceProbabilities();
 }
 
-void PokerRoundNode::postBlinds() { 
+void RoundNode::postBlinds() { 
     auto& view = round_.view();
     view.postSmallBlind();
     view.postBigBlind();
@@ -122,10 +122,11 @@ void PokerRoundNode::postBlinds() {
 
 
 
-PokerRoundNode::PokerRoundNode(
+RoundNode::RoundNode(
     shared_ptr<IBetActionMapper> bet_size_rules,
     Round&& round,
-    array<bool, 52>&& available_cards
+    array<bool, 52>&& available_cards,
+    bool single_chance_action
 ):
     bet_size_rules_(bet_size_rules),
     round_(std::move(round)),
@@ -140,7 +141,11 @@ PokerRoundNode::PokerRoundNode(
     node_type_ = getNodeType(round_.view());
     action_type_ = getActionType(round_.view(), node_type_);
 
-    computeLegalActions();
+    if (node_type_ == Type::Chance && single_chance_action) {
+        computeSingleLegalAction();
+    } else {
+        computeLegalActions();
+    }
 
     if (node_type_ == Type::Chance) {
         computeChanceProbabilities();
@@ -150,8 +155,8 @@ PokerRoundNode::PokerRoundNode(
     }
 }
 
-PokerRoundNode::PokerRoundNode(
-    const PokerRoundNode& other
+RoundNode::RoundNode(
+    const RoundNode& other
 ):
     bet_size_rules_(other.bet_size_rules_),
     round_(other.round_),
@@ -163,28 +168,28 @@ PokerRoundNode::PokerRoundNode(
     legal_actions_(other.legal_actions_) {
 }
 
-GameNode::Type PokerRoundNode::getType() const {
+GameNode::Type RoundNode::getType() const {
     return node_type_;
 }
 
-PokerRoundNode::ActionType PokerRoundNode::getActionType() const {
+RoundNode::ActionType RoundNode::getActionType() const {
     return action_type_;
 }
 
-const vector<double>& PokerRoundNode::getTerminalUtilities() const {
+const vector<double>& RoundNode::getTerminalUtilities() const {
     return terminal_utilities_;
 }
 
-const vector<double>& PokerRoundNode::getChanceProbabilities() const {
+const vector<double>& RoundNode::getChanceProbabilities() const {
     return chance_probabilities_;
 }
 
-const vector<int>& PokerRoundNode::getLegalActions() const {
+const vector<int>& RoundNode::getLegalActions() const {
     return legal_actions_;
 }
 
 
-shared_ptr<const PokerRoundNode> PokerRoundNode::applyActionTyped(int action) const {
+shared_ptr<const RoundNode> RoundNode::applyActionTyped(int action) const {
     Round updated_round = round_;
     array<bool, 52> updated_available_cards = available_cards_;
     applyActionToRound(
@@ -194,14 +199,33 @@ shared_ptr<const PokerRoundNode> PokerRoundNode::applyActionTyped(int action) co
         action
     );
 
-    return make_shared<PokerRoundNode>(
+    return make_shared<RoundNode>(
         bet_size_rules_,
         std::move(updated_round),
         std::move(updated_available_cards)
     );
 }
 
-void PokerRoundNode::applyActionToRound(
+shared_ptr<const RoundNode> RoundNode::applyActionLimitChances(int action) const {
+    Round updated_round = round_;
+    array<bool, 52> updated_available_cards = available_cards_;
+    applyActionToRound(
+        updated_round,
+        updated_available_cards,
+        action_type_,
+        action
+    );
+
+    return make_shared<RoundNode>(
+        bet_size_rules_,
+        std::move(updated_round),
+        std::move(updated_available_cards),
+        true
+    );
+}
+
+
+void RoundNode::applyActionToRound(
     Round& update_round,
     array<bool, 52>& update_available_cards,
     ActionType action_type,
@@ -235,34 +259,34 @@ void PokerRoundNode::applyActionToRound(
 }
 
 
-int PokerRoundNode::getCurrentPlayer() const {
+int RoundNode::getCurrentPlayer() const {
     if (node_type_ != Type::Decision) {
         throwWrongNodeTypeFnException("getCurrentPlayer");
     }
     return round_.view().getCurrentPlayerIdx();
 }
 
-int PokerRoundNode::getNumPlayers() const {
+int RoundNode::getNumPlayers() const {
     return round_.view().getNumberOfPlayers();
 }
 
 
-RoundInfoSet PokerRoundNode::getCurrentPlayerInfoSet() const {
+RoundInfoSet RoundNode::getCurrentPlayerInfoSet() const {
     auto& view = round_.view();
     return RoundInfoSet(
         view.getCurrentPlayerHand(),
         view.getCommunityCards(),
         view.getPlayerInitialStacks(),
         view.getPlayerStacks(),
-        view.getActionHistory()
+        view.getRoundActions()
     );
 }
 
-std::optional<RoundInfoSetView> PokerRoundNode::getCurrentPlayerInfoSetView() const {
+std::optional<RoundInfoSetView> RoundNode::getCurrentPlayerInfoSetView() const {
     return round_.getCurrentPlayerInfoSetView();
 }
 
-string PokerRoundNode::getInfoSetKeyString() const {
+string RoundNode::getInfoSetKeyString() const {
     if (node_type_ != Type::Decision) {
         throwWrongNodeTypeFnException("getInfoSetKeyString");
     }
@@ -273,7 +297,7 @@ string PokerRoundNode::getInfoSetKeyString() const {
     return info_set_view->toJsonString();
 }
 
-size_t PokerRoundNode::getInfoSetKeyInt() const {
+size_t RoundNode::getInfoSetKeyInt() const {
     if (node_type_ != Type::Decision) {
         throwWrongNodeTypeFnException("getInfoSetKeyInt");
     }
@@ -281,14 +305,14 @@ size_t PokerRoundNode::getInfoSetKeyInt() const {
     if (!info_set_view) {
         throw runtime_error("Info set view unavailable for current state");
     }
-    return RoundInfoSetRepr{}(*info_set_view);
+    return static_cast<size_t>(InfoSetIdRep{}(*info_set_view));
 }
 
-const RoundView& PokerRoundNode::getRoundView() const {
+const RoundView& RoundNode::getRoundView() const {
     return round_.view();
 }
 
-string PokerRoundNode::toString() const {
+string RoundNode::toString() const {
     if (action_type_ == ActionType::DEAL_FLOP) {
         return "Dealing Flop";
     } else if (action_type_ == ActionType::DEAL_TURN) {
@@ -311,7 +335,7 @@ string PokerRoundNode::toString() const {
         s += to_string(i) + ": ";
 
         Hand& hand = hands[i];
-        if (hand[0] == -1) {
+        if (hand[0] == Card::NOT_SET) {
             s += "--";
         } else {
             s += (
@@ -327,7 +351,7 @@ string PokerRoundNode::toString() const {
         s += " (" + stack_ss.str() + ")";
 
         // Add current street bet in BB rounded to 0.1
-        double street_bet_bb = round(round_.view().getCurrentStageBet(i) * 10.0 / BIG_BLIND_SIZE) / 10.0;
+        double street_bet_bb = round(round_.view().getPlayerBetCurrentStage(i) * 10.0 / BIG_BLIND_SIZE) / 10.0;
         std::ostringstream bet_ss;
         bet_ss << std::fixed << std::setprecision(1) << street_bet_bb;
         s += " (" + bet_ss.str() + ")";
@@ -367,7 +391,7 @@ string PokerRoundNode::toString() const {
     return board_str + " " + pot_str + "\n" + players_info;
 }
 
-string PokerRoundNode::actionToString(int action) const {
+string RoundNode::actionToString(int action) const {
     if (action_type_ == ActionType::DEAL_FLOP) {
         int card0, card1, card2;
         card0 = action % 52;
@@ -427,24 +451,44 @@ string PokerRoundNode::actionToString(int action) const {
     throwWrongNodeTypeFnException("actionToString");
 }
 
-BetType PokerRoundNode::getActionBetType(int action) const {
+BetType RoundNode::getActionBetType(int action) const {
     int bet_size = bet_size_rules_->getBetSize(action, round_.view());
     return round_.view().decideCurrentPlayerBetType(bet_size);
 }
 
-int PokerRoundNode::getActionBetSize(int action) const {
+int RoundNode::getActionBetSize(int action) const {
     return bet_size_rules_->getBetSize(action, round_.view());
 }
 
-double PokerRoundNode::getActionBetSizeInBB(int action) const {
+double RoundNode::getActionBetSizeInBB(int action) const {
     double bet_size = bet_size_rules_->getBetSize(action, round_.view());
     if (bet_size < 0) { return 0.0; }
     return bet_size / round_.view().getBigBlindValue();
 }
 
 
+void RoundNode::computeSingleLegalAction() {
+    switch (action_type_) {
+    case ActionType::DEAL_HAND:
+        computeDealHandActions(true);
+        break;
+    case ActionType::DEAL_FLOP:
+        computeDealFlopActions(true);
+        break;
+    case ActionType::DEAL_TURN:
+        computeDealTurnActions(true);
+        break;
+    case ActionType::DEAL_RIVER:
+        computeDealRiverActions(true);
+        break;
+    case ActionType::MAKE_BET:
+        throw runtime_error("Cannot compute single legal action for make bet");
+    case ActionType::END:
+        break;
+    }
+}
 
-void PokerRoundNode::computeLegalActions() {
+void RoundNode::computeLegalActions() {
     switch (action_type_) {
     case ActionType::DEAL_HAND:
         computeDealHandActions();
@@ -466,7 +510,7 @@ void PokerRoundNode::computeLegalActions() {
     }
 }
 
-void PokerRoundNode::computeChanceProbabilities() {
+void RoundNode::computeChanceProbabilities() {
     if (legal_actions_.empty()) {
         chance_probabilities_.clear();
         return;
@@ -475,22 +519,22 @@ void PokerRoundNode::computeChanceProbabilities() {
     chance_probabilities_.assign(legal_actions_.size(), uniform_prob);
 }
 
-void PokerRoundNode::computeUtilities() {
+void RoundNode::computeUtilities() {
     terminal_utilities_ = round_.view().getExpectedStackChange();
 }
 
-int PokerRoundNode::getNextPlayerWithoutCards() const {
+int RoundNode::getNextPlayerWithoutCards() const {
     int player_idx = 0;
     while (
         player_idx < round_.view().getNumberOfPlayers()
-        && round_.view().getPlayerHand(player_idx)[0] != -1
+        && round_.view().getPlayerHand(player_idx)[0] != Card::NOT_SET
     ) {
         player_idx++;
     }
     return player_idx;
 }
 
-void PokerRoundNode::dealHand(
+void RoundNode::dealHand(
     Round& update_round,
     array<bool, 52>& update_available_cards,
     int action_id
@@ -511,7 +555,7 @@ void PokerRoundNode::dealHand(
     update_available_cards[card_1] = false;
 }
 
-void PokerRoundNode::dealFlop(
+void RoundNode::dealFlop(
     Round& update_round,
     array<bool, 52>& update_available_cards,
     int action_id
@@ -529,7 +573,7 @@ void PokerRoundNode::dealFlop(
     update_available_cards[card_2] = false;
 }
 
-void PokerRoundNode::dealTurn(
+void RoundNode::dealTurn(
     Round& update_round,
     array<bool, 52>& update_available_cards,
     int action_id
@@ -538,7 +582,7 @@ void PokerRoundNode::dealTurn(
     update_available_cards[action_id] = false;
 }
 
-void PokerRoundNode::dealRiver(
+void RoundNode::dealRiver(
     Round& update_round,
     array<bool, 52>& update_available_cards,
     int action_id
@@ -547,7 +591,7 @@ void PokerRoundNode::dealRiver(
     update_available_cards[action_id] = false;
 }
 
-void PokerRoundNode::collectBet(
+void RoundNode::collectBet(
     Round& update_round,
     int action_id
 ) const {
@@ -563,41 +607,44 @@ void PokerRoundNode::collectBet(
 }
 
 
-void PokerRoundNode::computeDealHandActions() {
+void RoundNode::computeDealHandActions(bool single_action) {
     for (int i = 0; i < 52; i++) {
         if (available_cards_[i]) { for (int j = i + 1; j < 52; j++) {
             if (available_cards_[j]) {
                 legal_actions_.push_back(i * 52 + j);
+                if (single_action) { return; }
             }
         }}
     }
 }
 
-void PokerRoundNode::computeDealFlopActions() {
+void RoundNode::computeDealFlopActions(bool single_action) {
     for (int i = 0; i < 52; i++) {
         if (available_cards_[i]) { for (int j = i + 1; j < 52; j++) {
             if (available_cards_[j]) { for (int k = j + 1; k < 52; k++) {
                 if (available_cards_[k]) {
                     legal_actions_.push_back(i * 52 * 52 + j * 52 + k);
+                    if (single_action) { return; }
                 }
             }}
         }}
     }
 }
 
-void PokerRoundNode::computeDealTurnActions() {
+void RoundNode::computeDealTurnActions(bool single_action) {
     for (int i = 0; i < 52; i++) {
         if (available_cards_[i]) {
             legal_actions_.push_back(i);
+            if (single_action) { return; }
         }
     }
 }
 
-void PokerRoundNode::computeDealRiverActions() {
-    computeDealTurnActions();
+void RoundNode::computeDealRiverActions(bool single_action) {
+    computeDealTurnActions(single_action);
 }
 
 
-void PokerRoundNode::computeBetActions() {
+void RoundNode::computeBetActions() {
     legal_actions_ = bet_size_rules_->getLegalActions(round_.view());
 }

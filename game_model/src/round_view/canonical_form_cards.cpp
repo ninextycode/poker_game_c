@@ -1,7 +1,35 @@
 #include "round_view/canonical_form_cards.h"
 #include <algorithm>
+#include <array>
 
+using namespace std;
 
+const array<array<int, 4>, 24> CanonicalFormCards::suit_relabels = {{
+    {0, 1, 2, 3},
+    {0, 1, 3, 2},
+    {0, 2, 1, 3},
+    {0, 2, 3, 1},
+    {0, 3, 1, 2},
+    {0, 3, 2, 1},
+    {1, 0, 2, 3},
+    {1, 0, 3, 2},
+    {1, 2, 0, 3},
+    {1, 2, 3, 0},
+    {1, 3, 0, 2},
+    {1, 3, 2, 0},
+    {2, 0, 1, 3},
+    {2, 0, 3, 1},
+    {2, 1, 0, 3},
+    {2, 1, 3, 0},
+    {2, 3, 0, 1},
+    {2, 3, 1, 0},
+    {3, 0, 1, 2},
+    {3, 0, 2, 1},
+    {3, 1, 0, 2},
+    {3, 1, 2, 0},
+    {3, 2, 0, 1},
+    {3, 2, 1, 0}
+}};
 
 vector<uint8_t> CanonicalFormCards::cardsToCanonicalForm(const vector<int>& cards) {
     vector<uint8_t> uint8_cards;

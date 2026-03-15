@@ -1,3 +1,5 @@
+#if 0 // disable file
+
 #pragma once
 
 #include "solver/round_node.h"
@@ -143,3 +145,5 @@ private:
     mt19937_64 rng_;
     uniform_real_distribution<double> uniform_dist_{0.0, 1.0};
 };
+
+#endif // disable file

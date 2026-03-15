@@ -23,7 +23,7 @@ public:
 
     virtual const vector<int>& getStartingStacks() const = 0;
     virtual const vector<int>& getCurrentStacks() const = 0;
-    virtual const AllPlayersRoundActions& getActionHistory() const = 0;
+    virtual const RoundActions& getActionHistory() const = 0;
     
     virtual vector<uint8_t> getCanonicalFormCards() const;
 
@@ -63,7 +63,7 @@ public:
         const vector<uint8_t>& community_cards,
         const vector<int>& starting_stacks,
         const vector<int>& current_stacks,
-        const AllPlayersRoundActions& action_history
+        const RoundActions& action_history
     );
 
     const vector<int>& getStartingStacks() const override;
@@ -71,7 +71,7 @@ public:
     const vector<uint8_t>& getCanonicalFormCardsRef() const;
     vector<uint8_t> getCanonicalFormCards() const override;
 
-    const AllPlayersRoundActions& getActionHistory() const override;
+    const RoundActions& getActionHistory() const override;
 
     static RoundInfoSet fromBytes(const vector<byte>& bytes);
 
@@ -86,7 +86,7 @@ private:
     vector<uint8_t> community_cards_;
     vector<uint8_t> canonical_form_cards_;
 
-    AllPlayersRoundActions action_history_;
+    RoundActions action_history_;
 };
 
 
@@ -95,7 +95,7 @@ public:
     explicit RoundInfoSetView(const RoundView& round_view);
     const vector<int>& getStartingStacks() const override;
     const vector<int>& getCurrentStacks() const override;
-    const AllPlayersRoundActions& getActionHistory() const override;
+    const RoundActions& getActionHistory() const override;
 
 protected:
     const Hand& getHand() const override;
@@ -104,5 +104,3 @@ protected:
 private:
     const RoundView* round_view_;
 };
-
-#include "round_view/round_infoset.hpp"

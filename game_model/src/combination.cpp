@@ -72,63 +72,63 @@ Combination::operator string() const {
 }
 
 vector<Combination> Combination::calculateCombinations(
-    const vector<int>& community_cards, const vector<Hand>& player_hands
+    const vector<uint8_t>& community_cards, const vector<Hand>& player_hands
 ) {
     vector<Combination> combinations;
+    vector<uint8_t> all_cards;
+    all_cards.reserve(community_cards.size() + 2);
     for (const Hand& hand : player_hands) {
-        if (hand[0] == -1) {
-            throw runtime_error("All hands must have been dealt, but -1 value found");
-        } else {
-            vector<int> all_cards = community_cards;
-            all_cards.push_back(hand[0]);
-            all_cards.push_back(hand[1]);
-            combinations.push_back(calculateCombination(all_cards));
+        if (hand[0] == Card::NOT_SET) {
+            throw runtime_error("All hands must have been dealt, but invalid hand value found");
         }
+        all_cards.assign(community_cards.begin(), community_cards.end());
+        all_cards.push_back(hand[0]);
+        all_cards.push_back(hand[1]);
+        combinations.push_back(calculateCombination(all_cards));
     }
     return combinations;
 }
 
-Combination Combination::calculateCombination(const vector<int>& cards) {
+Combination Combination::calculateCombination(const vector<uint8_t>& cards) {
     if (cards.empty()) {
         return Combination(FOLDED, {});
     }
-    
+
     // Rank is determined by dividing card index by 4
     // Suit is determined by the remainder of the division by 4
 
     // 1. Sort all cards in descending order by rank
-    vector<int> sorted_cards = cards;
-    std::sort(sorted_cards.begin(), sorted_cards.end(), std::greater<int>());
+    vector<uint8_t> sorted_cards = cards;
+    std::sort(sorted_cards.begin(), sorted_cards.end(), std::greater<>());
 
     // 2. Group cards by suit (in descending order)
-    array<vector<int>, 4> suit_groups;
-    for (int card : sorted_cards) {
+    array<vector<uint8_t>, 4> suit_groups;
+    for (uint8_t card : sorted_cards) {
         int suit = card % 4;
         suit_groups[suit].push_back(card);
     }
-    
+
     // 3. Count ranks and group by frequency (for pairs, sets, etc.)
-    vector<int> rank_counts(13, 0); // 13 ranks from 2 to Ace
-    for (int card : sorted_cards) {
+    vector<int> rank_counts(13, 0);  // 13 ranks from 2 to Ace
+    for (uint8_t card : sorted_cards) {
         int rank = card / 4;
         rank_counts[rank]++;
     }
-    
+
     // Collect ranks that form pairs, trips, quads
     vector<int> pair_ranks, trip_ranks, quad_ranks;
-    for (int i = 12; i >= 0; i--) { // Start from Ace (highest rank)
+    for (int i = 12; i >= 0; i--) {  // Start from Ace (highest rank)
         if (rank_counts[i] == 2) pair_ranks.push_back(i);
         else if (rank_counts[i] == 3) trip_ranks.push_back(i);
         else if (rank_counts[i] == 4) quad_ranks.push_back(i);
     }
-    
-    
+
     // 4. Check for straight flush
     for (auto& suit_group : suit_groups) {
         if (suit_group.size() >= 5) {
-            vector<int> straight_flush_cards = findStraight(suit_group);
+            vector<uint8_t> straight_flush_cards = findStraight(suit_group);
             if (!straight_flush_cards.empty()) {
-                if (straight_flush_cards[0] / 4 == 12) { // Ace high
+                if (straight_flush_cards[0] / 4 == 12) {  // Ace high
                     return Combination(ROYAL_FLUSH, straight_flush_cards);
                 }
                 return Combination(STRAIGHT_FLUSH, straight_flush_cards);
@@ -138,143 +138,131 @@ Combination Combination::calculateCombination(const vector<int>& cards) {
 
     // 5. Check for four of a kind
     if (!quad_ranks.empty()) {
-        vector<int> kickers;
+        vector<uint8_t> kickers;
         // Add all cards of the quad
-        for (int card : sorted_cards) {
+        for (uint8_t card : sorted_cards) {
             if (card / 4 == quad_ranks[0]) {
                 kickers.push_back(card);
             }
         }
-        
         // Add the highest remaining card as a kicker
-        for (int card : sorted_cards) {
+        for (uint8_t card : sorted_cards) {
             if (card / 4 != quad_ranks[0]) {
                 kickers.push_back(card);
                 break;
             }
         }
-        
         return Combination(FOUR_OF_A_KIND, kickers);
     }
 
     // 6. Check for full house
     if ((!trip_ranks.empty() && !pair_ranks.empty()) || trip_ranks.size() >= 2) {
-        vector<int> kickers;
+        vector<uint8_t> kickers;
         // Add trips
-        for (int card : sorted_cards) {
+        for (uint8_t card : sorted_cards) {
             if (card / 4 == trip_ranks[0]) {
                 kickers.push_back(card);
             }
         }
-        
         // Add second-best trips or pair
         int second_kicker_rank = trip_ranks.size() > 1 ? max(pair_ranks[0], trip_ranks[1]) : pair_ranks[0];
-
         // Use the highest pair
-        for (int card : sorted_cards) {
+        for (uint8_t card : sorted_cards) {
             if (card / 4 == second_kicker_rank) {
                 kickers.push_back(card);
                 if (kickers.size() == 5) break;
             }
         }
-
         return Combination(FULL_HOUSE, kickers);
     }
 
     // 7. Check for flush
     for (auto& suit_group : suit_groups) {
         if (suit_group.size() >= 5) {
-            vector<int> kickers(suit_group.begin(), suit_group.begin() + 5);
+            vector<uint8_t> kickers(suit_group.begin(), suit_group.begin() + 5);
             return Combination(FLUSH, kickers);
         }
     }
 
     // 8. Check for straight
-    vector<int> straight_cards = findStraight(sorted_cards);
+    vector<uint8_t> straight_cards = findStraight(sorted_cards);
     if (!straight_cards.empty()) {
         return Combination(STRAIGHT, straight_cards);
     }
 
     // 9. Check for three of a kind
     if (!trip_ranks.empty()) {
-        vector<int> kickers;
+        vector<uint8_t> kickers;
         // Add trips
-        for (int card : sorted_cards) {
+        for (uint8_t card : sorted_cards) {
             if (card / 4 == trip_ranks[0]) {
                 kickers.push_back(card);
             }
         }
-        
         // Add highest two remaining cards
-        for (int card : sorted_cards) {
+        for (uint8_t card : sorted_cards) {
             if (card / 4 != trip_ranks[0]) {
                 kickers.push_back(card);
                 if (kickers.size() == 5) break;
             }
         }
-        
         return Combination(THREE_OF_A_KIND, kickers);
     }
 
     // 10. Check for two pair
     if (pair_ranks.size() >= 2) {
-        vector<int> kickers;
+        vector<uint8_t> kickers;
         // Add first pair
-        for (int card : sorted_cards) {
+        for (uint8_t card : sorted_cards) {
             if (card / 4 == pair_ranks[0]) {
                 kickers.push_back(card);
             }
         }
-        
         // Add second pair
-        for (int card : sorted_cards) {
+        for (uint8_t card : sorted_cards) {
             if (card / 4 == pair_ranks[1]) {
                 kickers.push_back(card);
             }
         }
-        
         // Add highest remaining card
-        for (int card : sorted_cards) {
+        for (uint8_t card : sorted_cards) {
             if (card / 4 != pair_ranks[0] && card / 4 != pair_ranks[1]) {
                 kickers.push_back(card);
                 break;
             }
         }
-        
         return Combination(TWO_PAIR, kickers);
     }
 
     // 11. Check for one pair
     if (!pair_ranks.empty()) {
-        vector<int> kickers;
+        vector<uint8_t> kickers;
         // Add pair
-        for (int card : sorted_cards) {
+        for (uint8_t card : sorted_cards) {
             if (card / 4 == pair_ranks[0]) {
                 kickers.push_back(card);
             }
         }
-        
         // Add highest three remaining cards
-        for (int card : sorted_cards) {
+        for (uint8_t card : sorted_cards) {
             if (card / 4 != pair_ranks[0]) {
                 kickers.push_back(card);
                 if (kickers.size() == 5) break;
             }
         }
-        
         return Combination(PAIR, kickers);
     }
 
     // 12. High card
-    vector<int> kickers(
-        sorted_cards.begin(), 
-        sorted_cards.begin() + min(5, (int) sorted_cards.size())
+    vector<uint8_t> kickers(
+        sorted_cards.begin(),
+        sorted_cards.begin() + min(size_t(5), sorted_cards.size())
     );
     return Combination(HIGH_CARD, kickers);
 }
 
 
-vector<int> Combination::findStraight(const vector<int>& sorted_cards) {
+vector<uint8_t> Combination::findStraight(const vector<uint8_t>& sorted_cards) {
     // The function returns the cards that make up highest straight found in the sorted cards
     // If no straight is found, an empty vector is returned
     // Cards must sorted in a descending order
@@ -283,9 +271,9 @@ vector<int> Combination::findStraight(const vector<int>& sorted_cards) {
         return {};
     }
 
-    vector<int> straight_cards;
+    vector<uint8_t> straight_cards;
     straight_cards.push_back(sorted_cards[0]);
-    
+
     // Loop through cards to count consecutive ranks (ignoring duplicates)
     for (size_t i = 1; i < sorted_cards.size(); i++) {
         int currentRank = sorted_cards[i] / 4;
@@ -308,27 +296,26 @@ vector<int> Combination::findStraight(const vector<int>& sorted_cards) {
             straight_cards.push_back(sorted_cards[i]);
         }
     }
-    
+
     // Check for low Ace
     if (
-        straight_cards.size() == 4 && 
-        straight_cards.back() / 4 == 0 && 
-        sorted_cards[0] / 4 == 12 // Ace
+        straight_cards.size() == 4 &&
+        straight_cards.back() / 4 == 0 &&
+        sorted_cards[0] / 4 == 12  // Ace
     ) {
         straight_cards.push_back(sorted_cards[0]);
         return straight_cards;
-    } 
-    
+    }
+
     return {};
 }
 
 
-
-Combination::Combination(CombinationType type, const vector<int>& kickers):
-    type(type), kickers(kickers) {
+Combination::Combination(CombinationType type, const vector<uint8_t>& kickers)
+    : type(type), kickers(kickers) {
 }
 
-const vector<int>& Combination::getKickers() const {
+const vector<uint8_t>& Combination::getKickers() const {
     return kickers;
 }
 

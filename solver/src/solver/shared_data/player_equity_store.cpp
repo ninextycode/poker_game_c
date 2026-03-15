@@ -1,4 +1,4 @@
-#include "solver/player_equity.h"
+#include "solver/shared_data/player_equity_store.h"
 #include "ompeval/EquityCalculator.h"
 
 

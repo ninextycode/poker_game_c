@@ -1,3 +1,5 @@
+#if 0 // disable file
+
 #include "solver/mccfr.h"
 #include <utils.h>
 #include <stdexcept>
@@ -6,7 +8,7 @@
 #include <cassert>
 
 // Builder implementation
-ExternalSamplingCFR::Builder& ExternalSamplingCFR::Builder::setRootNode(shared_ptr<const PokerRoundNode> root_node) {
+ExternalSamplingCFR::Builder& ExternalSamplingCFR::Builder::setRootNode(shared_ptr<const RoundNode> root_node) {
     root_node_ = root_node;
     return *this;
 }
@@ -30,7 +32,7 @@ ExternalSamplingCFR ExternalSamplingCFR::Builder::build() {
 
 // ExternalSamplingCFR implementation
 ExternalSamplingCFR::ExternalSamplingCFR(
-    shared_ptr<const PokerRoundNode> root_node,
+    shared_ptr<const RoundNode> root_node,
     uint64_t seed,
     double e_soft_regsum_strategies
 ) :
@@ -105,7 +107,7 @@ size_t ExternalSamplingCFR::getNumInfoSets() const {
 }
 
 double ExternalSamplingCFR::processNode(
-    shared_ptr<const PokerRoundNode> node,
+    shared_ptr<const RoundNode> node,
     int current_player,
     double pi_current_player,
     double pi_opponents,
@@ -124,7 +126,7 @@ double ExternalSamplingCFR::processNode(
 }
 
 double ExternalSamplingCFR::processDecisionNode(
-    shared_ptr<const PokerRoundNode> node,
+    shared_ptr<const RoundNode> node,
     int current_player,
     double pi_current_player,
     double pi_opponents,
@@ -138,7 +140,7 @@ double ExternalSamplingCFR::processDecisionNode(
 }
 
 double ExternalSamplingCFR::processCurrentPlayerNode(
-    shared_ptr<const PokerRoundNode> node,
+    shared_ptr<const RoundNode> node,
     int current_player,
     double pi_current_player,
     double pi_opponents,
@@ -192,7 +194,7 @@ double ExternalSamplingCFR::processCurrentPlayerNode(
 }
 
 double ExternalSamplingCFR::processOpponentPlayerNode(
-    shared_ptr<const PokerRoundNode> node,
+    shared_ptr<const RoundNode> node,
     int current_player,
     double pi_current_player,
     double pi_opponents,
@@ -221,7 +223,7 @@ double ExternalSamplingCFR::processOpponentPlayerNode(
 }
 
 double ExternalSamplingCFR::processChanceNode(
-    shared_ptr<const PokerRoundNode> node,
+    shared_ptr<const RoundNode> node,
     int current_player,
     double pi_current_player,
     double pi_opponents,
@@ -241,7 +243,7 @@ double ExternalSamplingCFR::processChanceNode(
 }
 
 double ExternalSamplingCFR::processTerminalNode(
-    shared_ptr<const PokerRoundNode> node,
+    shared_ptr<const RoundNode> node,
     int current_player
 ) {
     const vector<double>& utilities = node->getTerminalUtilities();
@@ -250,7 +252,7 @@ double ExternalSamplingCFR::processTerminalNode(
 
 
 pair<RegretData&, ExternalSamplingCFR::InfoSetMeta&> ExternalSamplingCFR::getOrCreateInfoSetData(
-    shared_ptr<const PokerRoundNode> node
+    shared_ptr<const RoundNode> node
 ) {
     size_t hash = node->getInfoSetKeyInt();
     const vector<int>& actions = node->getLegalActions();
@@ -296,3 +298,5 @@ int ExternalSamplingCFR::sampleUniform(int n_actions) {
     uniform_int_distribution<int> dist(0, n_actions - 1);
     return dist(rng_);
 }
+
+#endif // disable file

@@ -71,7 +71,8 @@ struct RoundData {
     vector<int> current_round_player_bets_;
     vector<int> prev_rounds_player_bets_;
     vector<int> total_player_bets_;
-    AllPlayersRoundActions action_history_;
+    // AllPlayersRoundActions all_players_round_actions_;
+    RoundActions round_actions_;
 
     vector<uint8_t> community_cards_;
     int n_hands_dealt_;

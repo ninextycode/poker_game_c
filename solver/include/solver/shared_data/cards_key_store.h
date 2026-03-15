@@ -1,6 +1,7 @@
 #pragma once
 
 #include "solver/infoset_data/cards_key.h"
+#include "solver/infoset_data/cluster_cards_key.h"
 #include "solver/round_cards.h"
 #include "hand_data/stage.h"
 #include <unordered_map>
@@ -39,3 +40,5 @@ void CardsKeyStore<CK>::updateCards(
         }
     }
 }
+
+using ClusterCardsKeyStore = CardsKeyStore<ClusterCardsKey>;

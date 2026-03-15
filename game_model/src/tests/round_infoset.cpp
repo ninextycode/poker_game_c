@@ -11,10 +11,10 @@ protected:
     // Helper to create a RoundInfoSet for testing
     RoundInfoSet createInfoSet(
         const Hand& hand,
-        const vector<int>& community_cards,
+        const vector<uint8_t>& community_cards,
         const vector<int>& starting_stacks = {100, 100},
         const vector<int>& current_stacks = {100, 100},
-        const AllPlayersRoundActions& action_history = AllPlayersRoundActions(2)
+        const RoundActions& action_history = initialRoundActions()
     ) {
         return RoundInfoSet(hand, community_cards, starting_stacks, current_stacks, action_history);
     }
@@ -24,7 +24,7 @@ protected:
 TEST_F(CanonicalFormTest, SuitPermutationProducesSameCanonicalForm) {
     // As Ks on flop Qs Js Ts (all spades)
     Hand hand1 = {Card::cardStringToIndex("As"), Card::cardStringToIndex("Ks")};
-    vector<int> community1 = {
+    vector<uint8_t> community1 = {
         Card::cardStringToIndex("Qs"),
         Card::cardStringToIndex("Js"),
         Card::cardStringToIndex("Ts")
@@ -33,7 +33,7 @@ TEST_F(CanonicalFormTest, SuitPermutationProducesSameCanonicalForm) {
 
     // Ah Kh on flop Qh Jh Th (all hearts - suit permutation of above)
     Hand hand2 = {Card::cardStringToIndex("Ah"), Card::cardStringToIndex("Kh")};
-    vector<int> community2 = {
+    vector<uint8_t> community2 = {
         Card::cardStringToIndex("Qh"),
         Card::cardStringToIndex("Jh"),
         Card::cardStringToIndex("Th")
@@ -47,7 +47,7 @@ TEST_F(CanonicalFormTest, SuitPermutationProducesSameCanonicalForm) {
 // Different rank combinations should have different canonical forms
 TEST_F(CanonicalFormTest, DifferentRanksProduceDifferentCanonicalForm) {
     Hand hand1 = {Card::cardStringToIndex("As"), Card::cardStringToIndex("Ks")};
-    vector<int> community1 = {
+    vector<uint8_t> community1 = {
         Card::cardStringToIndex("Qs"),
         Card::cardStringToIndex("Js"),
         Card::cardStringToIndex("Ts")
@@ -56,7 +56,7 @@ TEST_F(CanonicalFormTest, DifferentRanksProduceDifferentCanonicalForm) {
 
     // Different ranks
     Hand hand2 = {Card::cardStringToIndex("As"), Card::cardStringToIndex("Qs")};
-    vector<int> community2 = {
+    vector<uint8_t> community2 = {
         Card::cardStringToIndex("Ks"),
         Card::cardStringToIndex("Js"),
         Card::cardStringToIndex("Ts")
@@ -68,8 +68,8 @@ TEST_F(CanonicalFormTest, DifferentRanksProduceDifferentCanonicalForm) {
 
 // All four suit rotations of pocket aces should have the same canonical form
 TEST_F(CanonicalFormTest, PocketAcesAllSuitsCanonical) {
-    vector<int> empty_community = {};
-    
+    vector<uint8_t> empty_community = {};
+
     // Test all 6 combinations of pocket aces
     vector<pair<string, string>> ace_pairs = {
         {"As", "Ah"}, {"As", "Ac"}, {"As", "Ad"},
@@ -92,7 +92,7 @@ TEST_F(CanonicalFormTest, PocketAcesAllSuitsCanonical) {
 
 // Suited hands with same ranks but different suits should have same canonical form
 TEST_F(CanonicalFormTest, SuitedHandsSameCanonicalForm) {
-    vector<int> empty_community = {};
+    vector<uint8_t> empty_community = {};
 
     Hand hand1 = {Card::cardStringToIndex("As"), Card::cardStringToIndex("Ks")};
     RoundInfoSet info1 = createInfoSet(hand1, empty_community);
@@ -113,7 +113,7 @@ TEST_F(CanonicalFormTest, SuitedHandsSameCanonicalForm) {
 
 // Offsuit hands with same ranks should have same canonical form
 TEST_F(CanonicalFormTest, OffsuitHandsSameCanonicalForm) {
-    vector<int> empty_community = {};
+    vector<uint8_t> empty_community = {};
 
     // AKo in different suit combinations
     Hand hand1 = {Card::cardStringToIndex("As"), Card::cardStringToIndex("Kh")};
@@ -127,7 +127,7 @@ TEST_F(CanonicalFormTest, OffsuitHandsSameCanonicalForm) {
 
 // Suited and offsuit hands should have different canonical forms
 TEST_F(CanonicalFormTest, SuitedVsOffsuitDifferentCanonicalForm) {
-    vector<int> empty_community = {};
+    vector<uint8_t> empty_community = {};
 
     Hand hand_suited = {Card::cardStringToIndex("As"), Card::cardStringToIndex("Ks")};
     RoundInfoSet info_suited = createInfoSet(hand_suited, empty_community);
@@ -141,15 +141,15 @@ TEST_F(CanonicalFormTest, SuitedVsOffsuitDifferentCanonicalForm) {
 // Community cards should be included in canonical form
 TEST_F(CanonicalFormTest, CommunityCardsIncludedInCanonicalForm) {
     Hand hand = {Card::cardStringToIndex("As"), Card::cardStringToIndex("Ks")};
-    
-    vector<int> flop1 = {
+
+    vector<uint8_t> flop1 = {
         Card::cardStringToIndex("Qs"),
         Card::cardStringToIndex("Js"),
         Card::cardStringToIndex("Ts")
     };
     RoundInfoSet info1 = createInfoSet(hand, flop1);
 
-    vector<int> flop2 = {
+    vector<uint8_t> flop2 = {
         Card::cardStringToIndex("Qh"),
         Card::cardStringToIndex("Jh"),
         Card::cardStringToIndex("Th")
@@ -163,7 +163,7 @@ TEST_F(CanonicalFormTest, CommunityCardsIncludedInCanonicalForm) {
 
 // Hand ordering should be consistent (cards sorted in hand)
 TEST_F(CanonicalFormTest, HandOrderingNormalized) {
-    vector<int> empty_community = {};
+    vector<uint8_t> empty_community = {};
 
     // Same cards in different order
     Hand hand1 = {Card::cardStringToIndex("As"), Card::cardStringToIndex("Ks")};
@@ -180,12 +180,12 @@ TEST_F(CanonicalFormTest, FlopCardsSorted) {
     Hand hand = {Card::cardStringToIndex("As"), Card::cardStringToIndex("Ks")};
 
     // Same flop cards in different orders
-    vector<int> flop1 = {
+    vector<uint8_t> flop1 = {
         Card::cardStringToIndex("Qs"),
         Card::cardStringToIndex("Js"),
         Card::cardStringToIndex("Ts")
     };
-    vector<int> flop2 = {
+    vector<uint8_t> flop2 = {
         Card::cardStringToIndex("Ts"),
         Card::cardStringToIndex("Qs"),
         Card::cardStringToIndex("Js")
@@ -201,7 +201,7 @@ TEST_F(CanonicalFormTest, FlopCardsSorted) {
 TEST_F(CanonicalFormTest, FullBoardCanonicalForm) {
     // River board with all 5 community cards
     Hand hand = {Card::cardStringToIndex("As"), Card::cardStringToIndex("Ks")};
-    vector<int> board1 = {
+    vector<uint8_t> board1 = {
         Card::cardStringToIndex("Qs"),
         Card::cardStringToIndex("Js"),
         Card::cardStringToIndex("Ts"),
@@ -212,7 +212,7 @@ TEST_F(CanonicalFormTest, FullBoardCanonicalForm) {
 
     // Same situation with hearts instead of spades
     Hand hand2 = {Card::cardStringToIndex("Ah"), Card::cardStringToIndex("Kh")};
-    vector<int> board2 = {
+    vector<uint8_t> board2 = {
         Card::cardStringToIndex("Qh"),
         Card::cardStringToIndex("Jh"),
         Card::cardStringToIndex("Th"),
@@ -229,10 +229,10 @@ TEST_F(CanonicalFormTest, FullBoardCanonicalForm) {
 
 // Test hash consistency with canonical forms
 TEST_F(CanonicalFormTest, HashConsistentWithCanonicalForm) {
-    RoundInfoSetRepr hasher;
+    InfoSetIdRep hasher;
 
     Hand hand1 = {Card::cardStringToIndex("As"), Card::cardStringToIndex("Ks")};
-    vector<int> community1 = {
+    vector<uint8_t> community1 = {
         Card::cardStringToIndex("Qs"),
         Card::cardStringToIndex("Js"),
         Card::cardStringToIndex("Ts")
@@ -241,7 +241,7 @@ TEST_F(CanonicalFormTest, HashConsistentWithCanonicalForm) {
 
     // Suit permutation should hash to same value
     Hand hand2 = {Card::cardStringToIndex("Ah"), Card::cardStringToIndex("Kh")};
-    vector<int> community2 = {
+    vector<uint8_t> community2 = {
         Card::cardStringToIndex("Qh"),
         Card::cardStringToIndex("Jh"),
         Card::cardStringToIndex("Th")
@@ -259,10 +259,10 @@ class ByteConversionTest : public ::testing::Test {
 protected:
     RoundInfoSet createInfoSet(
         const Hand& hand,
-        const vector<int>& community_cards,
+        const vector<uint8_t>& community_cards,
         const vector<int>& starting_stacks,
         const vector<int>& current_stacks,
-        const AllPlayersRoundActions& action_history
+        const RoundActions& action_history
     ) {
         return RoundInfoSet(hand, community_cards, starting_stacks, current_stacks, action_history);
     }
@@ -271,7 +271,7 @@ protected:
 // Basic round-trip conversion test
 TEST_F(ByteConversionTest, BasicRoundTrip) {
     Hand hand = {Card::cardStringToIndex("As"), Card::cardStringToIndex("Ks")};
-    vector<int> community = {
+    vector<uint8_t> community = {
         Card::cardStringToIndex("Qs"),
         Card::cardStringToIndex("Js"),
         Card::cardStringToIndex("Ts"),
@@ -280,7 +280,7 @@ TEST_F(ByteConversionTest, BasicRoundTrip) {
     };
     vector<int> starting_stacks = {100, 100};
     vector<int> current_stacks = {100, 100};
-    AllPlayersRoundActions action_history(2);
+    RoundActions action_history = initialRoundActions();
 
     RoundInfoSet original = createInfoSet(hand, community, starting_stacks, current_stacks, action_history);
     vector<byte> bytes = original.toBytes();
@@ -317,7 +317,7 @@ TEST_F(ByteConversionTest, NegativeIntConversion) {
 TEST_F(ByteConversionTest, WithActionHistory) {
     // sorted in ascending order
     Hand hand = {Card::cardStringToIndex("Ks"), Card::cardStringToIndex("As")};
-    vector<int> community = {
+    vector<uint8_t> community = {
         Card::cardStringToIndex("Qs"),
         Card::cardStringToIndex("Js"),
         Card::cardStringToIndex("Ts"),
@@ -327,14 +327,9 @@ TEST_F(ByteConversionTest, WithActionHistory) {
     vector<int> starting_stacks = {1000, 1000};
     vector<int> current_stacks = {950, 950};
 
-    AllPlayersRoundActions action_history(2);
-    // Player 0 preflop actions: post SB (1), call (24)
-    action_history[0][PREFLOP] = {1, 24};
-    // Player 1 preflop actions: post BB (2), raise to 25
-    action_history[1][PREFLOP] = {2, 23};
-    // Flop actions
-    action_history[0][FLOP] = {0, 25};  // check, call
-    action_history[1][FLOP] = {25};     // bet
+    RoundActions action_history = initialRoundActions();
+    action_history[PREFLOP] = {1, 2, 24, 23};
+    action_history[FLOP] = {0, 25, 25};
 
     RoundInfoSet original = createInfoSet(
         hand, community, starting_stacks, current_stacks, action_history
@@ -352,7 +347,7 @@ TEST_F(ByteConversionTest, WithActionHistory) {
 // Test with different player counts
 TEST_F(ByteConversionTest, ThreePlayerGame) {
     Hand hand = {Card::cardStringToIndex("As"), Card::cardStringToIndex("Ks")};
-    vector<int> community = {
+    vector<uint8_t> community = {
         Card::cardStringToIndex("Qs"),
         Card::cardStringToIndex("Js"),
         Card::cardStringToIndex("Ts"),
@@ -361,7 +356,7 @@ TEST_F(ByteConversionTest, ThreePlayerGame) {
     };
     vector<int> starting_stacks = {100, 100, 100};
     vector<int> current_stacks = {90, 90, 90};
-    AllPlayersRoundActions action_history(3);
+    RoundActions action_history = initialRoundActions();
 
     RoundInfoSet original = createInfoSet(hand, community, starting_stacks, current_stacks, action_history);
     vector<byte> bytes = original.toBytes();
@@ -374,7 +369,7 @@ TEST_F(ByteConversionTest, ThreePlayerGame) {
 // Test with large stack values
 TEST_F(ByteConversionTest, LargeStackValues) {
     Hand hand = {Card::cardStringToIndex("As"), Card::cardStringToIndex("Ks")};
-    vector<int> community = {
+    vector<uint8_t> community = {
         Card::cardStringToIndex("Qs"),
         Card::cardStringToIndex("Js"),
         Card::cardStringToIndex("Ts"),
@@ -383,7 +378,7 @@ TEST_F(ByteConversionTest, LargeStackValues) {
     };
     vector<int> starting_stacks = {1000000, 1000000};
     vector<int> current_stacks = {999000, 999000};
-    AllPlayersRoundActions action_history(2);
+    RoundActions action_history = initialRoundActions();
 
     RoundInfoSet original = createInfoSet(hand, community, starting_stacks, current_stacks, action_history);
     vector<byte> bytes = original.toBytes();
@@ -395,7 +390,7 @@ TEST_F(ByteConversionTest, LargeStackValues) {
 // Test toBytes produces consistent output
 TEST_F(ByteConversionTest, ConsistentSerialization) {
     Hand hand = {Card::cardStringToIndex("As"), Card::cardStringToIndex("Ks")};
-    vector<int> community = {
+    vector<uint8_t> community = {
         Card::cardStringToIndex("Qs"),
         Card::cardStringToIndex("Js"),
         Card::cardStringToIndex("Ts"),
@@ -404,7 +399,7 @@ TEST_F(ByteConversionTest, ConsistentSerialization) {
     };
     vector<int> starting_stacks = {100, 100};
     vector<int> current_stacks = {100, 100};
-    AllPlayersRoundActions action_history(2);
+    RoundActions action_history = initialRoundActions();
 
     RoundInfoSet info1 = createInfoSet(hand, community, starting_stacks, current_stacks, action_history);
     RoundInfoSet info2 = createInfoSet(hand, community, starting_stacks, current_stacks, action_history);
@@ -415,7 +410,7 @@ TEST_F(ByteConversionTest, ConsistentSerialization) {
 // Test JSON serialization consistency
 TEST_F(ByteConversionTest, JsonSerialization) {
     Hand hand = {Card::cardStringToIndex("As"), Card::cardStringToIndex("Ks")};
-    vector<int> community = {
+    vector<uint8_t> community = {
         Card::cardStringToIndex("Qs"),
         Card::cardStringToIndex("Js"),
         Card::cardStringToIndex("Ts"),
@@ -424,9 +419,8 @@ TEST_F(ByteConversionTest, JsonSerialization) {
     };
     vector<int> starting_stacks = {100, 100};
     vector<int> current_stacks = {95, 95};
-    AllPlayersRoundActions action_history(2);
-    action_history[0][PREFLOP] = {1, 4};
-    action_history[1][PREFLOP] = {2, 3};
+    RoundActions action_history = initialRoundActions();
+    action_history[PREFLOP] = {1, 2, 4, 3};
 
     RoundInfoSet info = createInfoSet(hand, community, starting_stacks, current_stacks, action_history);
     
@@ -446,12 +440,11 @@ TEST_F(ByteConversionTest, PreflopNoCommunityCards) {
     Hand hand = {Card::cardStringToIndex("As"), Card::cardStringToIndex("Ks")};
     // Preflop with no community cards - but toBytes assumes 5 community cards
     // This tests the current implementation behavior
-    vector<int> community = {0, 0, 0, 0, 0};  // Placeholder for preflop
+    vector<uint8_t> community = {0, 0, 0, 0, 0};  // Placeholder for preflop
     vector<int> starting_stacks = {100, 100};
     vector<int> current_stacks = {99, 98};
-    AllPlayersRoundActions action_history(2);
-    action_history[0][PREFLOP] = {1};
-    action_history[1][PREFLOP] = {2};
+    RoundActions action_history = initialRoundActions();
+    action_history[PREFLOP] = {1, 2};
 
     RoundInfoSet original = createInfoSet(hand, community, starting_stacks, current_stacks, action_history);
     vector<byte> bytes = original.toBytes();
@@ -478,7 +471,7 @@ TEST_F(ByteConversionTest, ComplexMultiPlayerActionHistoryRoundTrip) {
     Hand hand = {Card::cardStringToIndex("Ac"), Card::cardStringToIndex("Kd")};
     
     // Full river board: Ah 7s 2c | Qd | 9h
-    vector<int> community = {
+    vector<uint8_t> community = {
         Card::cardStringToIndex("Ah"),  // flop 1
         Card::cardStringToIndex("7s"),  // flop 2
         Card::cardStringToIndex("2c"),  // flop 3
@@ -489,55 +482,13 @@ TEST_F(ByteConversionTest, ComplexMultiPlayerActionHistoryRoundTrip) {
     // 6 players with varying stack sizes
     vector<int> starting_stacks = {10000, 8500, 12000, 5000, 15000, 7500};
     
-    // 6-player action history
-    AllPlayersRoundActions action_history(6);
-    
-    // PREFLOP: UTG opens, MP calls, CO 3-bets, BTN cold-calls, SB folds, BB calls, UTG folds, MP calls, CO 4-bets, BTN folds, BB 5-bet shoves
-    // Player 0 (SB): posts 50, folds to 3-bet
-    action_history[0][PREFLOP] = {50, -1};  // -1 = fold
-    // Player 1 (BB): posts 100, calls 3-bet to 750, calls 4-bet to 2200, 5-bet all-in to 8500
-    action_history[1][PREFLOP] = {100, 650, 1450, 6300};
-    // Player 2 (UTG): opens to 250, folds to 3-bet
-    action_history[2][PREFLOP] = {250, -1};
-    // Player 3 (MP): calls 250, calls 3-bet to 750
-    action_history[3][PREFLOP] = {250, 500, -1};  // folds to 4-bet
-    // Player 4 (CO): 3-bets to 750, 4-bets to 2200, calls 5-bet all-in (calls 6300 more)
-    action_history[4][PREFLOP] = {750, 1450, 6300};
-    // Player 5 (BTN): cold-calls 750, folds to 4-bet
-    action_history[5][PREFLOP] = {750, -1};
-    
-    // FLOP: Ah 7s 2c - only BB (player 1) and CO (player 4) remain, both all-in so no action
-    // (empty arrays for folded players and all-in players)
-    action_history[0][FLOP] = {};
-    action_history[1][FLOP] = {};
-    action_history[2][FLOP] = {};
-    action_history[3][FLOP] = {};
-    action_history[4][FLOP] = {};
-    action_history[5][FLOP] = {};
-    
-    // TURN: Qd - still all-in, no action
-    action_history[0][TURN] = {};
-    action_history[1][TURN] = {};
-    action_history[2][TURN] = {};
-    action_history[3][TURN] = {};
-    action_history[4][TURN] = {};
-    action_history[5][TURN] = {};
-    
-    // RIVER: 9h - still all-in, no action
-    action_history[0][RIVER] = {};
-    action_history[1][RIVER] = {};
-    action_history[2][RIVER] = {};
-    action_history[3][RIVER] = {};
-    action_history[4][RIVER] = {};
-    action_history[5][RIVER] = {};
-    
-    // Current stacks after all action (folded players retain remaining, all-in players at 0)
-    // SB: 10000 - 50 = 9950
-    // BB: 8500 - 8500 = 0 (all-in)
-    // UTG: 12000 - 250 = 11750
-    // MP: 5000 - 750 = 4250
-    // CO: 15000 - 8500 = 6500 (called the 5-bet)
-    // BTN: 7500 - 750 = 6750
+    RoundActions action_history = initialRoundActions();
+    // PREFLOP: SB posts 50, BB posts 100, UTG opens 250, MP calls 250,
+    // CO 3-bets 750, BTN cold-calls 750, SB folds, BB calls 650,
+    // UTG folds, MP calls 500, CO 4-bets 1450, BTN folds,
+    // BB calls 1450, CO calls 6300, BB 5-bet all-in 6300
+    action_history[PREFLOP] = {50, 100, 250, 250, 750, 750, -1, 650, -1, 500, 1450, -1, 1450, 6300, 6300};
+
     vector<int> current_stacks = {9950, 0, 11750, 4250, 6500, 6750};
     
     RoundInfoSet original = createInfoSet(hand, community, starting_stacks, current_stacks, action_history);
@@ -564,16 +515,11 @@ TEST_F(ByteConversionTest, ComplexMultiPlayerActionHistoryRoundTrip) {
     }
     
     // 3. Action history
-    const AllPlayersRoundActions& orig_history = original.getActionHistory();
-    const AllPlayersRoundActions& rest_history = restored.getActionHistory();
-    EXPECT_EQ(orig_history.size(), rest_history.size())
-        << "Action history player count should match";
-    
-    for (size_t player = 0; player < orig_history.size(); player++) {
-        for (int street = PREFLOP; street <= RIVER; street++) {
-            EXPECT_EQ(orig_history[player][street], rest_history[player][street])
-                << "Action history mismatch for player " << player << " on street " << street;
-        }
+    const RoundActions& orig_history = original.getActionHistory();
+    const RoundActions& rest_history = restored.getActionHistory();
+    for (int street = PREFLOP; street <= RIVER; street++) {
+        EXPECT_EQ(orig_history[street], rest_history[street])
+            << "Action history mismatch on street " << street;
     }
     
     // 4. JSON round-trip should also work
@@ -581,10 +527,10 @@ TEST_F(ByteConversionTest, ComplexMultiPlayerActionHistoryRoundTrip) {
     EXPECT_FALSE(json_str.empty());
     json j = original.toJson();
     EXPECT_EQ(j["starting_stacks"].size(), 6u);
-    EXPECT_EQ(j["action_history"].size(), 6u);
+    EXPECT_EQ(j["action_history"].size(), 4u);
     
     // 5. Hash should be consistent
-    RoundInfoSetRepr hasher;
+    InfoSetIdRep hasher;
     EXPECT_EQ(hasher(original), hasher(restored))
         << "Hash should be identical for original and restored infosets";
 }
@@ -594,7 +540,7 @@ TEST_F(ByteConversionTest, FourPlayerFullStreetActionRoundTrip) {
     Hand hand = {Card::cardStringToIndex("Jh"), Card::cardStringToIndex("Th")};
     
     // Board: Kh 9h 2d | 8s | 7c (hero has flush draw that misses)
-    vector<int> community = {
+    vector<uint8_t> community = {
         Card::cardStringToIndex("Kh"),
         Card::cardStringToIndex("9h"),
         Card::cardStringToIndex("2d"),
@@ -604,52 +550,16 @@ TEST_F(ByteConversionTest, FourPlayerFullStreetActionRoundTrip) {
     
     vector<int> starting_stacks = {500, 500, 500, 500};
     
-    AllPlayersRoundActions action_history(4);
-    
-    // PREFLOP: Standard open and calls
-    // Player 0 (SB): posts 2, completes to 10
-    action_history[0][PREFLOP] = {2, 8};
-    // Player 1 (BB): posts 5, raises to 20
-    action_history[1][PREFLOP] = {5, 15};
-    // Player 2 (BTN): calls 20
-    action_history[2][PREFLOP] = {20};
-    // Player 3 (CO): folds
-    action_history[3][PREFLOP] = {-1};
-    
-    // FLOP: Kh 9h 2d - 3 players remain
-    // Player 0: checks, calls 30
-    action_history[0][FLOP] = {0, 30};
-    // Player 1: bets 30, calls raise to 90
-    action_history[1][FLOP] = {30, 60};
-    // Player 2: raises to 90
-    action_history[2][FLOP] = {90};
-    // Player 3: already folded
-    action_history[3][FLOP] = {};
-    
-    // TURN: 8s - still 3 players
-    // Player 0: checks, folds
-    action_history[0][TURN] = {0, -1};
-    // Player 1: checks
-    action_history[1][TURN] = {0};
-    // Player 2: bets 100
-    action_history[2][TURN] = {100};
-    // Player 3: already folded
-    action_history[3][TURN] = {};
-    
-    // RIVER: 7c - 2 players remain (player 1 and 2)
-    // Player 1: checks, calls 150
-    action_history[1][RIVER] = {0, 150};
-    // Player 2: bets 150
-    action_history[2][RIVER] = {150};
-    // Player 0 and 3: already folded
-    action_history[0][RIVER] = {};
-    action_history[3][RIVER] = {};
-    
-    // Current stacks after all action
-    // Player 0: 500 - 10 - 30 = 460 (folded on turn)
-    // Player 1: 500 - 20 - 90 - 0 - 150 = 240
-    // Player 2: 500 - 20 - 90 - 100 - 150 = 140
-    // Player 3: 500 (folded preflop)
+    RoundActions action_history = initialRoundActions();
+    // PREFLOP: SB posts 2, BB posts 5, BTN calls 20, CO folds, SB completes to 10, BB raises to 20
+    action_history[PREFLOP] = {2, 5, 20, -1, 8, 15};
+    // FLOP: P0 checks, P1 bets 30, P2 raises 90, P0 calls 30, P1 calls 60
+    action_history[FLOP] = {0, 30, 90, 30, 60};
+    // TURN: P0 checks, P1 checks, P2 bets 100, P0 folds
+    action_history[TURN] = {0, 0, 100, -1};
+    // RIVER: P1 checks, P2 bets 150, P1 calls 150
+    action_history[RIVER] = {0, 150, 150};
+
     vector<int> current_stacks = {460, 240, 140, 500};
     
     RoundInfoSet original = createInfoSet(hand, community, starting_stacks, current_stacks, action_history);
@@ -664,31 +574,20 @@ TEST_F(ByteConversionTest, FourPlayerFullStreetActionRoundTrip) {
     EXPECT_EQ(original.getStartingStacks(), restored.getStartingStacks());
     
     // Verify action history in detail
-    const AllPlayersRoundActions& orig_history = original.getActionHistory();
-    const AllPlayersRoundActions& rest_history = restored.getActionHistory();
+    const RoundActions& orig_history = original.getActionHistory();
+    const RoundActions& rest_history = restored.getActionHistory();
     
-    ASSERT_EQ(orig_history.size(), rest_history.size());
-    
-    // Check each player's actions on each street
-    for (size_t player = 0; player < 4; player++) {
-        for (int street = PREFLOP; street <= RIVER; street++) {
-            const auto& orig_actions = orig_history[player][street];
-            const auto& rest_actions = rest_history[player][street];
-            
-            ASSERT_EQ(orig_actions.size(), rest_actions.size())
-                << "Action count mismatch for player " << player << " street " << street;
-            
-            for (size_t action_idx = 0; action_idx < orig_actions.size(); action_idx++) {
-                EXPECT_EQ(orig_actions[action_idx], rest_actions[action_idx])
-                    << "Action mismatch for player " << player 
-                    << " street " << street 
-                    << " action " << action_idx;
-            }
+    for (int street = PREFLOP; street <= RIVER; street++) {
+        ASSERT_EQ(orig_history[street].size(), rest_history[street].size())
+            << "Action count mismatch on street " << street;
+        for (size_t action_idx = 0; action_idx < orig_history[street].size(); action_idx++) {
+            EXPECT_EQ(orig_history[street][action_idx], rest_history[street][action_idx])
+                << "Action mismatch on street " << street << " action " << action_idx;
         }
     }
     
     // Hash consistency
-    RoundInfoSetRepr hasher;
+    InfoSetIdRep hasher;
     EXPECT_EQ(hasher(original), hasher(restored));
 }
 

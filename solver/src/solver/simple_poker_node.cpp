@@ -219,7 +219,7 @@ void SimplePokerNode::computeUtilities() {
     } else {
         // return (EV - bets) for non-showdown utilities
         vector<double> ev = round_.view().getExpectedStack();
-        vector<int> bets = round_.view().getPlayerBets();
+        vector<int> bets = round_.view().getPlayerBetsTotal();
         for (size_t i = 0; i < ev.size(); i++) {
             utility_values_[i] = ev[i] - bets[i];
         }

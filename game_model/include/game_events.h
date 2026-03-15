@@ -1,12 +1,11 @@
 #pragma once
 
 #include <boost/signals2.hpp>
-#include <vector>
+#include <cstdint>
 #include <unordered_map>
+#include <vector>
 #include "hand_data/hand.h"
 #include "simple_poker_game.h"
-#include "combination.h"
-#include "game_data.h"
 #include "hand_data/bet_type.h"
 
 
@@ -55,7 +54,7 @@ using TurnEndSignal = signal<void(const vector<SPot>& pots)>;
 using RiverStartSignal = signal<void(int card)>;
 using RiverEndSignal = signal<void(const vector<SPot>& pots)>;
 using ShowdownSignal = signal<void(
-    const vector<int>& community_cards,
+    const vector<uint8_t>& community_cards,
     const vector<string>& player_names,
     const vector<Hand>& player_hands
 )>;

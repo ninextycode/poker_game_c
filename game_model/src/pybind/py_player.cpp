@@ -109,7 +109,7 @@ void PyPlayer::onBetAccepted(
 }
 
 void PyPlayer::onShowdown(
-    const std::vector<int>& community_cards,
+    const std::vector<uint8_t>& community_cards,
     const std::vector<std::string>& player_names,
     const std::vector<Hand>& player_hands
 ) {

@@ -1,6 +1,7 @@
+#pragma once
+
 #include "abstract/regret_data/regret_data.h"
 #include "round_view/round_infoset.h"
-#include "solver/infoset_data/infoset_key.h"
 #include <vector>
 #include <cstddef>
 
@@ -23,10 +24,14 @@ struct InfoSetMeta {
 
 
 
-using InfoSetMetaMap = unordered_map<InfoSetKey, InfoSetMeta>;
-using RegretDataMap = unordered_map<InfoSetKey, RegretData>;
+template <typename IS>
+using InfoSetMetaMap = unordered_map<IS, InfoSetMeta>;
 
+template <typename IS>
+using InfoSetRegretMap = unordered_map<IS, RegretData>;
+
+template <typename IS>
 struct CFRData {
-    RegretDataMap regret_data_;
-    InfoSetMetaMap infoset_meta_;
+    InfoSetRegretMap<IS> regret_data_;
+    InfoSetMetaMap<IS> infoset_meta_;
 };

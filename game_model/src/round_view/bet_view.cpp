@@ -34,7 +34,7 @@ BetType BetView::decideBetType(int player_idx, int amount) const {
         }
     }
 
-    int potential_total_round_bet = getCurrentStageBet(player_idx) + amount;
+    int potential_total_round_bet = getPlayerBetCurrentStage(player_idx) + amount;
     bool is_allin = amount == data_ref().players_data_.stack[player_idx];
     bool is_check_or_call = potential_total_round_bet <= data_ref().to_call_;
 
@@ -162,11 +162,11 @@ int BetView::getPreviousRoundsPlayerBet(int player_idx) const {
     return data_ref().prev_rounds_player_bets_[player_idx];
 }
 
-int BetView::getCurrentStageBet(int player_idx) const {
+int BetView::getPlayerBetCurrentStage(int player_idx) const {
     return data_ref().current_round_player_bets_[player_idx];
 }
 
-const vector<int>& BetView::getCurrentStageBets() const {
+const vector<int>& BetView::getPlayerBetsCurrentStage() const {
     return data_ref().current_round_player_bets_;
 }
 

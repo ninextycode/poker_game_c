@@ -1,4 +1,5 @@
 #include "round_view/round_infoset.h"
+#include "round_view/canonical_form_cards.h"
 #include "hand_data/stage.h"
 #include "round_view/round_view.h"
 #include <algorithm>
@@ -56,16 +57,12 @@ size_t InfoSetIdRep::operator()(const IRoundInfoSet& round_info_set) const noexc
     const vector<uint8_t>& cards = round_info_set.getCanonicalFormCards();
     hash_combine_vector_uint8(hash, cards);
 
-    const AllPlayersRoundActions& action_history = round_info_set.getActionHistory();
-    int n_players = action_history.size();
-    hash_combine_int(hash, n_players);
-    for (const OnePlayerRoundActions& player_round_actions : action_history) {
-        // hash_combine_int(hash, player_round_actions.size());  // always 4
-        for (const OnePlayerStreetActions& player_street_actions : player_round_actions) {
-            hash_combine_vector_int(hash, player_street_actions);
-        }
+    const RoundActions& action_history = round_info_set.getActionHistory();
+    for (const auto& street_actions : action_history) {
+        hash_combine_vector_int(hash, street_actions);
     }
 
+    // Stacks also differentiate player count, since RoundActions is player-count-agnostic
     const vector<int>& starting_stacks = round_info_set.getStartingStacks();
     hash_combine_vector_int(hash, starting_stacks);
 
@@ -86,12 +83,8 @@ json IRoundInfoSet::toJson() const {
     j["current_stacks"] = getCurrentStacks();
 
     nlohmann::json actions = nlohmann::json::array();
-    for (const OnePlayerRoundActions& player_round_actions : getActionHistory()) {
-        nlohmann::json player_actions = nlohmann::json::array();
-        for (const OnePlayerStreetActions& street_actions : player_round_actions) {
-            player_actions.push_back(street_actions);
-        }
-        actions.push_back(player_actions);
+    for (const auto& street_actions : getActionHistory()) {
+        actions.push_back(street_actions);
     }
     j["action_history"] = actions;
 
@@ -113,31 +106,32 @@ vector<uint8_t> IRoundInfoSet::getCanonicalFormCards() const {
 vector<byte> IRoundInfoSet::toBytes() const {
     const vector<uint8_t>& all_cards = getCanonicalFormCards();
     const vector<int>& starting_stacks = getStartingStacks();
-    const AllPlayersRoundActions& action_history = getActionHistory();
+    const vector<int>& current_stacks = getCurrentStacks();
+    const RoundActions& action_history = getActionHistory();
 
     vector<byte> bytes;
-    // Cards fit in a single byte (0-51)
     for (uint8_t card : all_cards) {
         bytes.push_back(byte(card));
     }
 
-    uint8_t n_players = action_history.size();
+    uint8_t n_players = starting_stacks.size();
     bytes.push_back(byte(n_players));
-    // Stacks need full int encoding
     for (int stack : starting_stacks) {
         array<byte, 4> stack_bytes = intToBytes(stack);
         bytes.insert(bytes.end(), stack_bytes.begin(), stack_bytes.end());
     }
+    for (int stack : current_stacks) {
+        array<byte, 4> stack_bytes = intToBytes(stack);
+        bytes.insert(bytes.end(), stack_bytes.begin(), stack_bytes.end());
+    }
 
-    for (const OnePlayerRoundActions& player_round_actions : action_history) {
-        for (int street = PREFLOP; street <= RIVER; street++) {
-            const OnePlayerStreetActions& player_street_actions = player_round_actions[street];
-            uint8_t n_actions_on_street = player_street_actions.size();
-            bytes.push_back(byte(n_actions_on_street));
-            for (int action : player_street_actions) {
-                array<byte, 4> action_bytes = IRoundInfoSet::intToBytes(action);
-                bytes.insert(bytes.end(), action_bytes.begin(), action_bytes.end());
-            }
+    for (int street = PREFLOP; street <= RIVER; street++) {
+        const auto& street_actions = action_history[street];
+        uint8_t n_actions = street_actions.size();
+        bytes.push_back(byte(n_actions));
+        for (int action : street_actions) {
+            array<byte, 4> action_bytes = intToBytes(action);
+            bytes.insert(bytes.end(), action_bytes.begin(), action_bytes.end());
         }
     }
     return bytes;
@@ -151,7 +145,7 @@ RoundInfoSet::RoundInfoSet(
     const vector<uint8_t>& community_cards,
     const vector<int>& starting_stacks,
     const vector<int>& current_stacks,
-    const AllPlayersRoundActions& action_history
+    const RoundActions& action_history
 ) :
     hand_(hand),
     starting_stacks_(starting_stacks),
@@ -202,7 +196,7 @@ const vector<int>& RoundInfoSet::getCurrentStacks() const {
     return current_stacks_;
 }
 
-const AllPlayersRoundActions& RoundInfoSet::getActionHistory() const {
+const RoundActions& RoundInfoSet::getActionHistory() const {
     return action_history_;
 }
 
@@ -226,8 +220,8 @@ const vector<int>& RoundInfoSetView::getCurrentStacks() const {
     return round_view_->getPlayerStacks();
 }
 
-const AllPlayersRoundActions& RoundInfoSetView::getActionHistory() const {
-    return round_view_->getActionHistory();
+const RoundActions& RoundInfoSetView::getActionHistory() const {
+    return round_view_->getRoundActions();
 }
 
 
@@ -249,36 +243,25 @@ RoundInfoSet RoundInfoSet::fromBytes(const vector<byte>& bytes) {
         starting_stacks.push_back(IRoundInfoSet::bytesToInt(stack_bytes));
     }
 
-    AllPlayersRoundActions action_history;
-    for (uint8_t i = 0; i < n_players; i++) {
-        OnePlayerRoundActions player_round_actions;
-        for (int street = PREFLOP; street <= RIVER; street++) {
-            OnePlayerStreetActions player_street_actions;
-
-            uint8_t n_actions_on_street = uint8_t(bytes[byte_idx++]);
-            for (int k = 0; k < n_actions_on_street; k++) {
-                array<byte, 4> action_bytes{
-                    bytes[byte_idx++], bytes[byte_idx++], bytes[byte_idx++], bytes[byte_idx++]
-                };
-                player_street_actions.push_back(IRoundInfoSet::bytesToInt(action_bytes));
-            }
-            player_round_actions[street] = player_street_actions;
-        }
-        action_history.push_back(player_round_actions);
+    vector<int> current_stacks;
+    for (int i = 0; i < n_players; i++) {
+        array<byte, 4> stack_bytes{
+            bytes[byte_idx++], bytes[byte_idx++], bytes[byte_idx++], bytes[byte_idx++]
+        };
+        current_stacks.push_back(IRoundInfoSet::bytesToInt(stack_bytes));
     }
 
-    vector<int> current_stacks(starting_stacks);
-    for (int i = 0; i < n_players; i++) {
-        bool player_finished = false;
-        const OnePlayerRoundActions& player_round_actions = action_history[i];
-        for (int street = PREFLOP; street <= RIVER; street++) {
-            const OnePlayerStreetActions& player_street_actions = player_round_actions[street];
-            for (int bet : player_street_actions) {
-                if (bet < 0) { player_finished = true; break; }
-                current_stacks[i] -= bet;
-            }
-            if (player_finished) { break; }
+    RoundActions action_history;
+    for (int street = PREFLOP; street <= RIVER; street++) {
+        uint8_t n_actions = uint8_t(bytes[byte_idx++]);
+        OneStreetActions street_actions;
+        for (int k = 0; k < n_actions; k++) {
+            array<byte, 4> action_bytes{
+                bytes[byte_idx++], bytes[byte_idx++], bytes[byte_idx++], bytes[byte_idx++]
+            };
+            street_actions.push_back(IRoundInfoSet::bytesToInt(action_bytes));
         }
+        action_history[street] = street_actions;
     }
 
     return RoundInfoSet(hand, community_cards, starting_stacks, current_stacks, action_history);

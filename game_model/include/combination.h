@@ -1,8 +1,8 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <vector>
-#include "hand_data/card.h"
 #include "hand_data/hand.h"
 
 using namespace std;
@@ -26,25 +26,25 @@ enum CombinationType {
 class Combination {
 public:
     static CombinationType ompEvalRankToCombinationType(int ompeval_rank);
-    static Combination calculateCombination(const vector<int>& cards);
+    static Combination calculateCombination(const vector<uint8_t>& cards);
     static vector<Combination> calculateCombinations(
-        const vector<int>& community_cards, const vector<Hand>& player_hands
+        const vector<uint8_t>& community_cards, const vector<Hand>& player_hands
     );
     static string combinationTypeToString(CombinationType type);
 
     CombinationType getType();
-    const vector<int>& getKickers() const;
+    const vector<uint8_t>& getKickers() const;
 
     static Combination folded();
 
-    Combination(CombinationType type, const vector<int>& kickers);
+    Combination(CombinationType type, const vector<uint8_t>& kickers);
     ~Combination() {};
 
     operator string() const;
 
 private:
     CombinationType type;
-    vector<int> kickers;
+    vector<uint8_t> kickers;
 
-    static vector<int> findStraight(const vector<int>& sorted_cards);
+    static vector<uint8_t> findStraight(const vector<uint8_t>& sorted_cards);
 };

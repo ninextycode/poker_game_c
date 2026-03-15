@@ -136,7 +136,7 @@ void PyObserver::onRiverEnd(const vector<SPot>& pots) {
 }
 
 void PyObserver::onShowdown(
-    const vector<int>& community_cards,
+    const vector<uint8_t>& community_cards,
     const vector<string>& player_names,
     const vector<Hand>& player_hands
 ) {

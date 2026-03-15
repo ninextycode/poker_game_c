@@ -1,5 +1,6 @@
 #include <iostream>
 #include "abstract/nodes/monte_carlo_wrap.h"
+#include "round_view/canonical_form_cards.h"
 #include "solver/action_id_as_chips_rules.h"
 #include "traversal/bfs_iterator.h"
 #include "solver/round_node.h"
@@ -108,7 +109,9 @@ int main(int argc, char** argv) {
                     //     CanonicalFormCards::cardsToCanonicalForm(all_cards_2);
                     
                     // must be in a canonical form
-                    if (CanonicalFormCards::cardsToCanonicalForm(all_cards) != all_cards) {
+                    vector<uint8_t> canonical = CanonicalFormCards::cardsToCanonicalForm(all_cards);
+                    vector<uint8_t> all_cards_u8(all_cards.begin(), all_cards.end());
+                    if (canonical != all_cards_u8) {
                         continue;
                     }
 
@@ -142,14 +145,14 @@ int main(int argc, char** argv) {
         cout << "Processing infoset " << i << " of " << preselected_chance_actions.size() << endl;
         const deque<int>& chance_actions = preselected_chance_actions[i];
 
-        shared_ptr<PokerRoundNode> poker_root_node = make_shared<PokerRoundNode>(
+        shared_ptr<RoundNode> poker_root_node = make_shared<RoundNode>(
             100, 2, make_shared<ActionIdAsChipsMapper>(bet_size_rules)
         );
-        auto mc_poker_root_node = make_shared<MonteCarloWrap<PokerRoundNode>>(
+        auto mc_poker_root_node = make_shared<MonteCarloWrap<RoundNode>>(
             poker_root_node, chance_actions
         );
      
-        BFSIterator<MonteCarloWrap<PokerRoundNode>> iterator(mc_poker_root_node);
+        BFSIterator<MonteCarloWrap<RoundNode>> iterator(mc_poker_root_node);
         while (iterator.hasNext()) {
             auto node = iterator.next();
             out_file << node->getInfoSetKeyString() << endl;

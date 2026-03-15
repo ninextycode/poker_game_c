@@ -111,7 +111,7 @@ private:
      * recursively unwraps to get the PokerRoundNode.
      * Otherwise, returns the node directly.
      */
-    static shared_ptr<const PokerRoundNode> getPokerNode(shared_ptr<const T> node);
+    static shared_ptr<const RoundNode> getPokerNode(shared_ptr<const T> node);
 
     void createIndexes();
     void writeRoundStartNode();
@@ -123,7 +123,7 @@ private:
      * @param node The PokerRoundNode
      * @return Label string: "Chance", "Terminal", or "Player0", "Player1", etc.
      */
-    string getNodeLabel(shared_ptr<const PokerRoundNode> node) const;
+    string getNodeLabel(shared_ptr<const RoundNode> node) const;
 
     json createNodeProperties(size_t node_id) const;
     

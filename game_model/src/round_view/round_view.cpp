@@ -68,7 +68,8 @@ void RoundView::initRoundData(
     data_ref().current_round_player_bets_.assign(data_ref().n_players_, 0);
     data_ref().prev_rounds_player_bets_.assign(data_ref().n_players_, 0);
     data_ref().total_player_bets_.assign(data_ref().n_players_, 0);
-    data_ref().action_history_ = initialRoundActionHistory(data_ref().n_players_);
+    // data_ref().all_players_round_actions_ = initialRoundActionHistory(data_ref().n_players_);
+    data_ref().round_actions_ = initialRoundActions();
 
     data_ref().community_cards_.clear();
     data_ref().n_hands_dealt_ = 0;
@@ -215,13 +216,14 @@ BetResult RoundView::collectBet(int amount) {
 
     } else if (bet_type == WRONG_VALUE) {
         result.bet_value = -1;
-        result.player_stage_bet = getCurrentStageBet(player_idx);
+        result.player_stage_bet = getPlayerBetCurrentStage(player_idx);
         result.new_stack = data_ref().players_data_.stack[player_idx];
         return result;
 
     }
 
-    data_ref().action_history_[player_idx][data_ref().stage_].push_back(amount);
+    // data_ref().all_players_round_actions_[player_idx][data_ref().stage_].push_back(amount);
+    data_ref().round_actions_[data_ref().stage_].push_back(amount);
 
     if (bet_type == FOLD) {
         data_ref().players_data_.folded[player_idx] = true;
@@ -230,7 +232,7 @@ BetResult RoundView::collectBet(int amount) {
         turn_order_view_.fold();
 
         result.bet_value = 0;
-        result.player_stage_bet = getCurrentStageBet(player_idx);
+        result.player_stage_bet = getPlayerBetCurrentStage(player_idx);
         result.new_stack = data_ref().players_data_.stack[player_idx];
         return result;
 
@@ -238,7 +240,7 @@ BetResult RoundView::collectBet(int amount) {
         bet_view_.collectBet(player_idx, amount, bet_type);
 
         result.bet_value = amount;
-        result.player_stage_bet = getCurrentStageBet(player_idx);
+        result.player_stage_bet = getPlayerBetCurrentStage(player_idx);
         result.new_stack = data_ref().players_data_.stack[player_idx];
 
         switch (bet_type) {
@@ -328,20 +330,24 @@ int RoundView::getPlayerInitialStack(int player_idx) const {
     return data_ref().players_data_.initial_stack[player_idx];
 }
 
-int RoundView::getCurrentStageBet(int player_idx) const {
-    return bet_view_.getCurrentStageBet(player_idx);
+int RoundView::getPlayerBetCurrentStage(int player_idx) const {
+    return bet_view_.getPlayerBetCurrentStage(player_idx);
 }
 
-const vector<int>& RoundView::getCurrentStageBets() const {
-    return bet_view_.getCurrentStageBets();
+const vector<int>& RoundView::getPlayerBetsCurrentStage() const {
+    return bet_view_.getPlayerBetsCurrentStage();
 }
 
-const vector<int>& RoundView::getPlayerBets() const {
+const vector<int>& RoundView::getPlayerBetsTotal() const {
     return bet_view_.getPlayerBetsTotal();
 }
 
-const AllPlayersRoundActions& RoundView::getActionHistory() const {
-    return data_ref().action_history_;
+// const AllPlayersRoundActions& RoundView::getAllPlayersRoundActions() const {
+//     return data_ref().all_players_round_actions_;
+// }
+
+const RoundActions& RoundView::getRoundActions() const {
+    return data_ref().round_actions_;
 }
 
 const Hand& RoundView::getCurrentPlayerHand() const {
@@ -349,7 +355,7 @@ const Hand& RoundView::getCurrentPlayerHand() const {
 }
 
 int RoundView::getCurrentPlayerCurrentStageBet() const {
-    return getCurrentStageBet(getCurrentPlayerIdx());
+    return getPlayerBetCurrentStage(getCurrentPlayerIdx());
 }
 
 int RoundView::getNumberOfPlayersNotFolded() const {

@@ -9,7 +9,7 @@
 namespace detail {
     /// Recursively unwraps wrapper types to get the underlying PokerRoundNode
     template<typename U>
-    shared_ptr<const PokerRoundNode> unwrapToPokerNode(shared_ptr<const U> node) {
+    shared_ptr<const RoundNode> unwrapToPokerNode(shared_ptr<const U> node) {
         if constexpr (requires { node->getWrappedNode(); }) {
             return unwrapToPokerNode(node->getWrappedNode());
         } else {
@@ -24,7 +24,7 @@ Neo4jTraversalWriter<T>::Neo4jTraversalWriter(const GraphTraversal<T>& traversal
 }
 
 template<typename T>
-shared_ptr<const PokerRoundNode> Neo4jTraversalWriter<T>::getPokerNode(shared_ptr<const T> node) {
+shared_ptr<const RoundNode> Neo4jTraversalWriter<T>::getPokerNode(shared_ptr<const T> node) {
     return detail::unwrapToPokerNode(node);
 }
 
@@ -125,7 +125,7 @@ void Neo4jTraversalWriter<T>::writeRoundStartNode() {
 }
 
 template<typename T>
-string Neo4jTraversalWriter<T>::getNodeLabel(shared_ptr<const PokerRoundNode> node) const {
+string Neo4jTraversalWriter<T>::getNodeLabel(shared_ptr<const RoundNode> node) const {
     GameNode::Type type = node->getType();
     
     switch (type) {
@@ -133,15 +133,15 @@ string Neo4jTraversalWriter<T>::getNodeLabel(shared_ptr<const PokerRoundNode> no
             return "Terminal";
         case GameNode::Type::Chance: {
             // Use ActionType enum for chance node subtype
-            PokerRoundNode::ActionType action_type = node->getActionType();
+            RoundNode::ActionType action_type = node->getActionType();
             switch (action_type) {
-                case PokerRoundNode::ActionType::DEAL_HAND:
+                case RoundNode::ActionType::DEAL_HAND:
                     return "DealHand";
-                case PokerRoundNode::ActionType::DEAL_FLOP:
+                case RoundNode::ActionType::DEAL_FLOP:
                     return "DealFlop";
-                case PokerRoundNode::ActionType::DEAL_TURN:
+                case RoundNode::ActionType::DEAL_TURN:
                     return "DealTurn";
-                case PokerRoundNode::ActionType::DEAL_RIVER:
+                case RoundNode::ActionType::DEAL_RIVER:
                     return "DealRiver";
                 default:
                     throw runtime_error("Invalid action type for chance node");
@@ -163,7 +163,7 @@ void Neo4jTraversalWriter<T>::writeNodes() {
     unordered_map<string, vector<size_t>> nodes_by_label;
     for (size_t i = 0; i < node_count; ++i) {
         shared_ptr<const T> node = traversal_.getNode(i);
-        shared_ptr<const PokerRoundNode> poker_node = getPokerNode(node);
+        shared_ptr<const RoundNode> poker_node = getPokerNode(node);
         string label = getNodeLabel(poker_node);
         nodes_by_label[label].push_back(i);
     }
@@ -197,7 +197,7 @@ void Neo4jTraversalWriter<T>::writeEdges() {
     // Connect RoundStart to root node
     {
         shared_ptr<const T> root = traversal_.getNode(0);
-        shared_ptr<const PokerRoundNode> poker_root = getPokerNode(root);
+        shared_ptr<const RoundNode> poker_root = getPokerNode(root);
         string root_label = getNodeLabel(poker_root);
         string cypher = "MATCH (r:RoundStart {round_id: $round_id}) "
                        "MATCH (root:" + root_label + " {round_id: $round_id, node_id: 0}) "
@@ -208,18 +208,18 @@ void Neo4jTraversalWriter<T>::writeEdges() {
     }
     
     // Helper to get relationship type based on action type
-    auto getRelType = [](shared_ptr<const PokerRoundNode> node) -> string {
-        PokerRoundNode::ActionType action_type = node->getActionType();
+    auto getRelType = [](shared_ptr<const RoundNode> node) -> string {
+        RoundNode::ActionType action_type = node->getActionType();
         switch (action_type) {
-            case PokerRoundNode::ActionType::DEAL_HAND:
+            case RoundNode::ActionType::DEAL_HAND:
                 return "Hand";
-            case PokerRoundNode::ActionType::DEAL_FLOP:
+            case RoundNode::ActionType::DEAL_FLOP:
                 return "Flop";
-            case PokerRoundNode::ActionType::DEAL_TURN:
+            case RoundNode::ActionType::DEAL_TURN:
                 return "Turn";
-            case PokerRoundNode::ActionType::DEAL_RIVER:
+            case RoundNode::ActionType::DEAL_RIVER:
                 return "River";
-            case PokerRoundNode::ActionType::MAKE_BET:
+            case RoundNode::ActionType::MAKE_BET:
                 return "Bet";
             default:
                 throw runtime_error("Invalid action type for edge");
@@ -235,14 +235,14 @@ void Neo4jTraversalWriter<T>::writeEdges() {
         if (children.empty()) continue;
         
         shared_ptr<const T> parent_node = traversal_.getNode(parent_id);
-        shared_ptr<const PokerRoundNode> poker_parent = getPokerNode(parent_node);
+        shared_ptr<const RoundNode> poker_parent = getPokerNode(parent_node);
         string source_label = getNodeLabel(poker_parent);
         string rel_type = getRelType(poker_parent);
         bool is_decision = (poker_parent->getType() == GameNode::Type::Decision);
         
         for (const auto& [action, child_id] : children) {
             shared_ptr<const T> child_node = traversal_.getNode(child_id);
-            shared_ptr<const PokerRoundNode> poker_child = getPokerNode(child_node);
+            shared_ptr<const RoundNode> poker_child = getPokerNode(child_node);
             string target_label = getNodeLabel(poker_child);
             string edge_key = source_label + "->" + target_label + "|" + rel_type;
             
@@ -300,7 +300,7 @@ void Neo4jTraversalWriter<T>::writeEdges() {
 template<typename T>
 json Neo4jTraversalWriter<T>::createNodeProperties(size_t node_id) const {
     shared_ptr<const T> node = traversal_.getNode(node_id);
-    shared_ptr<const PokerRoundNode> poker_node = getPokerNode(node);
+    shared_ptr<const RoundNode> poker_node = getPokerNode(node);
     const RoundView& view = poker_node->getRoundView();
     
     json props;
@@ -324,14 +324,14 @@ json Neo4jTraversalWriter<T>::createNodeProperties(size_t node_id) const {
     
     // Current stage bets in BB
     vector<double> current_stage_bets_bb;
-    for (int bet : view.getCurrentStageBets()) {
+    for (int bet : view.getPlayerBetsCurrentStage()) {
         current_stage_bets_bb.push_back(bet / bb);
     }
     props["current_stage_bets_bb"] = current_stage_bets_bb;
     
     // Total round bets in BB
     vector<double> total_round_bets_bb;
-    for (int bet : view.getPlayerBets()) {
+    for (int bet : view.getPlayerBetsTotal()) {
         total_round_bets_bb.push_back(bet / bb);
     }
     props["total_round_bets_bb"] = total_round_bets_bb;

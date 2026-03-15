@@ -51,9 +51,9 @@ vector<int> ICardsCluster::getObservedStagesClusters(
 
 
 CardsClusterMap::CardsClusterMap(
-    const unordered_map<array<uint8_t, 5>, int>& flop_cluster_map,
-    const unordered_map<array<uint8_t, 6>, int>& turn_cluster_map,
-    const unordered_map<array<uint8_t, 7>, int>& river_cluster_map,
+    const CardsToIntMap<5>& flop_cluster_map,
+    const CardsToIntMap<6>& turn_cluster_map,
+    const CardsToIntMap<7>& river_cluster_map,
     int n_flop_clusters,
     int n_turn_clusters,
     int n_river_clusters

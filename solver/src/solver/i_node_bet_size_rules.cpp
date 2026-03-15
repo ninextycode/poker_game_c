@@ -10,11 +10,11 @@ bool CheckDuplicateActions::noDuplicateActions(
     double starting_stack, int n_players,
     shared_ptr<IBetActionMapper> bet_size_rules
 ) {
-    auto root = make_shared<PokerRoundNode>(
+    auto root = make_shared<RoundNode>(
         starting_stack, n_players, bet_size_rules
     );
-    auto mc_root = make_shared<MonteCarloWrap<PokerRoundNode>>(root);
-    BFSIterator<MonteCarloWrap<PokerRoundNode>> iterator(mc_root);
+    auto mc_root = make_shared<MonteCarloWrap<RoundNode>>(root);
+    BFSIterator<MonteCarloWrap<RoundNode>> iterator(mc_root);
 
     while (iterator.hasNext()) {
 
@@ -24,7 +24,7 @@ bool CheckDuplicateActions::noDuplicateActions(
         if (unique_actions.size() != legal_actions.size()) {
             return false;
         }
-        if (node->getWrappedNode()->getActionType() == PokerRoundNode::ActionType::MAKE_BET) {
+        if (node->getWrappedNode()->getActionType() == RoundNode::ActionType::MAKE_BET) {
             vector<int> bet_sizes;
             for (int action : legal_actions) {
                 bet_sizes.push_back(node->getWrappedNode()->getActionBetSize(action));
