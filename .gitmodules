@@ -13,6 +13,6 @@
 [submodule "extern/json"]
 	path = extern/json
 	url = git@github.com:nlohmann/json.git
-[submodule "external/CLI11"]
-	path = external/CLI11
+[submodule "extern/CLI11"]
+	path = extern/CLI11
 	url = https://github.com/CLIUtils/CLI11.git
