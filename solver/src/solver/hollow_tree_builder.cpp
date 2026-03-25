@@ -70,12 +70,14 @@ shared_ptr<HollowActionNode> HollowTreeBuilder::build(
     }
 
     // Root decision node goes on the stack as an in-progress node.
-    pending_decision_nodes.push_back(PendingDecisionNode{
-        root_node,
-        root_node->getLegalActions(),
-        0,
-        {}
-    });
+    pending_decision_nodes.push_back(
+        PendingDecisionNode{
+            root_node,
+            root_node->getLegalActions(),
+            0,
+            {}
+        }
+    );
 
     // Single loop: always look at the top in-progress decision and process its
     // next child. When all children are processed, build its HollowActionNode,
@@ -103,12 +105,12 @@ shared_ptr<HollowActionNode> HollowTreeBuilder::build(
             if (pending_decision_nodes.empty()) {
                 // This was the root decision node.
                 return hollow_decision;
+            } else { 
+                // Otherwise, this decision is a child of the new top.
+                pending_decision_nodes.back().hollow_children_built.push_back(
+                    std::move(hollow_decision)
+                );
             }
-
-            // Otherwise, this decision is a child of the new top.
-            pending_decision_nodes.back().hollow_children_built.push_back(
-                std::move(hollow_decision)
-            );
         } else {
             // There is a child to process for this decision.
             int action =

@@ -35,7 +35,7 @@ array<bool, 52> RoundNode::availableCardsFromRound(const RoundView& round_view) 
 }
 
 
-GameNode::Type RoundNode::getNodeType(const RoundView& round_view) {
+GameNode::Type RoundNode::getType(const RoundView& round_view) {
     if (round_view.roundFinished()) {
         return Type::Terminal;
     }
@@ -138,7 +138,7 @@ RoundNode::RoundNode(
     legal_actions_({})
 {
 
-    node_type_ = getNodeType(round_.view());
+    node_type_ = getType(round_.view());
     action_type_ = getActionType(round_.view(), node_type_);
 
     if (node_type_ == Type::Chance && single_chance_action) {
@@ -276,8 +276,6 @@ RoundInfoSet RoundNode::getCurrentPlayerInfoSet() const {
     return RoundInfoSet(
         view.getCurrentPlayerHand(),
         view.getCommunityCards(),
-        view.getPlayerInitialStacks(),
-        view.getPlayerStacks(),
         view.getRoundActions()
     );
 }

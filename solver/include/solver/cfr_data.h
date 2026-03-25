@@ -2,8 +2,9 @@
 
 #include "abstract/regret_data/regret_data.h"
 #include "round_view/round_infoset.h"
-#include <vector>
 #include <cstddef>
+#include <unordered_map>
+#include <vector>
 
 using namespace std;
 
@@ -21,7 +22,6 @@ struct InfoSetMeta {
         available_actions(available_actions)
     {}
 };
-
 
 
 template <typename IS>

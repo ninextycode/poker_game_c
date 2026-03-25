@@ -1,9 +1,8 @@
 #pragma once
 
-#include <algorithm>
-#include <array>
-#include <bit>
 #include <cstddef>
+#include <cstdint>
+#include <fstream>
 #include <vector>
 #include "round_view/action_history.h"
 
@@ -25,6 +24,11 @@ public:
 
     static void appendRoundActions(vector<byte>& buf, const RoundActions& actions);
     static RoundActions readRoundActions(const vector<byte>& buf, size_t& idx);
+
+    static void writeU64(ofstream& out, uint64_t v);
+    static uint64_t readU64(ifstream& in);
+    static void writeBlob(ofstream& out, const vector<byte>& buf);
+    static vector<byte> readBlob(ifstream& in);
 };
 
 #include "solver/binary_utils.hpp"

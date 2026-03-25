@@ -15,6 +15,9 @@ using namespace std;
 class IBetActionMapper;
 class RoundNode : public TypedGameNode<RoundNode> {
 public:
+    static constexpr int SMALL_BLIND_SIZE = 500;
+    static constexpr int BIG_BLIND_SIZE = 2 * SMALL_BLIND_SIZE;
+
     enum class ActionType {
         DEAL_HAND,
         DEAL_FLOP,
@@ -65,10 +68,6 @@ public:
 
     const RoundView& getRoundView() const;
 private:
-
-    static constexpr int SMALL_BLIND_SIZE = 500;
-    static constexpr int BIG_BLIND_SIZE = 2 * SMALL_BLIND_SIZE;
-
     static constexpr std::array<bool, 52> ALL_TRUE = []() {
         std::array<bool, 52> arr{};
         arr.fill(true);
@@ -92,7 +91,7 @@ private:
     void computeSingleLegalAction();
     void computeUtilities();
 
-    static Type getNodeType(const RoundView& round_view);
+    static Type getType(const RoundView& round_view);
     static ActionType getActionType(const RoundView& round_view, Type node_type);
 
     static array<bool, 52> availableCardsFromRound(const RoundView& round_view);

@@ -1,7 +1,8 @@
 # Solver subproject
 file(GLOB_RECURSE SOLVER_SOURCES "src/*.cpp")
-list(FILTER SOLVER_SOURCES EXCLUDE REGEX "src/exec/.*\.cpp$") 
+list(FILTER SOLVER_SOURCES EXCLUDE REGEX "src/exec/.*\.cpp$")
 list(FILTER SOLVER_SOURCES EXCLUDE REGEX "src/test/.*\.cpp$")
+list(FILTER SOLVER_SOURCES EXCLUDE REGEX "src/pybind/.*\.cpp$")
 
 
 find_package(CURL REQUIRED)
@@ -19,6 +20,7 @@ target_link_libraries(solver PUBLIC game_model)
 target_link_libraries(solver PUBLIC game_algorithms)
 target_link_libraries(solver PUBLIC CURL::libcurl)
 target_link_libraries(solver PUBLIC OpenMP::OpenMP_CXX)
+target_link_libraries(solver PUBLIC CLI11::CLI11)
 
 # Create executables for all exec files
 file(GLOB EXEC_SOURCES "src/exec/*.cpp")
@@ -40,3 +42,11 @@ if(SOLVER_TEST_SOURCES)
     target_include_directories(test_solver PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/test")
     gtest_discover_tests(test_solver)
 endif()
+
+# solver_py — Python module (mirrors game_model_py)
+file(GLOB SOLVER_PYBIND_SOURCES "src/pybind/*.cpp")
+pybind11_add_module(solver_py ${SOLVER_PYBIND_SOURCES})
+target_include_directories(solver_py PRIVATE ${pybind11_INCLUDE_DIRS})
+target_link_libraries(solver_py PRIVATE solver)
+set_target_properties(solver_py PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY ${PYTHON_LIBRARY_OUTPUT_DIRECTORY})

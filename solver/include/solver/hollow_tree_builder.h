@@ -1,17 +1,13 @@
 #pragma once
 
 #include "solver/round_node.h"
-#include "solver/infoset_data/cluster_cards_key.h"
-#include "solver/shared_data/cards_key_store.h"
+#include "solver/infoset_data/cluster_cards_key_factory.h"
 #include "solver/shared_data/player_equity_store.h"
 #include <cstdint>
 #include <functional>
 #include <chrono>
 #include <memory>
 #include "solver/hollow_round_node.h"
-
-
-using ClusterCardsKeyStore = CardsKeyStore<ClusterCardsKey>;
 
 
 struct TreeBuildProgress {

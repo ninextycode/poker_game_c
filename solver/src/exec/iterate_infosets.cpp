@@ -38,9 +38,9 @@ int main(int argc, char** argv) {
     // 2 cards to player 1, 2 cards to player 2
     // 3 cards to flop, 1 card to turn, 1 card to river
     vector<Hand> hands;
-    vector<array<int, 3>> flop_cards;
-    vector<int> turn_card;
-    vector<int> river_card;
+    vector<array<uint8_t, 3>> flop_cards;
+    vector<uint8_t> turn_card;
+    vector<uint8_t> river_card;
 
     // fill hands 
     for (uint8_t i = 0; i < 52; i++) {
@@ -50,9 +50,9 @@ int main(int argc, char** argv) {
     }
 
     // fill flop cards
-    for (int i = 0; i < 52; i++) {
-        for (int j = i + 1; j < 52; j++) {
-            for (int k = j + 1; k < 52; k++) {
+    for (uint8_t i = 0; i < 52; i++) {
+        for (uint8_t j = i + 1; j < 52; j++) {
+            for (uint8_t k = j + 1; k < 52; k++) {
                 flop_cards.push_back({i, j, k});
             }
         }
@@ -62,7 +62,7 @@ int main(int argc, char** argv) {
     vector<pair<size_t, size_t>> hand_pairs;
     for (size_t i = 0; i < hands.size(); i++) {
         for (size_t j = 0; j < hands.size(); j++) {
-            vector<int> all_cards = {hands[i][0], hands[i][1], hands[j][0], hands[j][1]};
+            vector<uint8_t> all_cards = {hands[i][0], hands[i][1], hands[j][0], hands[j][1]};
             unordered_set<int> unique_cards(all_cards.begin(), all_cards.end());
             if (unique_cards.size() != all_cards.size()) {
                 continue;
@@ -82,10 +82,10 @@ int main(int argc, char** argv) {
         
         vector<deque<int>>& local_results = per_pair_results[pair_idx];
 
-        for (const array<int, 3>& flop_card : flop_cards) {
-            for (int turn_card = 0; turn_card < 52; turn_card++) {
-                for (int river_card = 0; river_card < 52; river_card++) {
-                    vector<int> all_cards({
+        for (const array<uint8_t, 3>& flop_card : flop_cards) {
+            for (uint8_t turn_card = 0; turn_card < 52; turn_card++) {
+                for (uint8_t river_card = 0; river_card < 52; river_card++) {
+                    vector<uint8_t> all_cards({
                         hand1[0], hand1[1], hand2[0], hand2[1], 
                         flop_card[0], flop_card[1], flop_card[2],
                         turn_card, river_card

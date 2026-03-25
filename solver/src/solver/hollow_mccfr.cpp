@@ -1,59 +1,201 @@
 #include "solver/hollow_mccfr.h"
 
+RNGVariant HollowMCCFR::makeRNG(RNGType type) {
+    uint64_t seed = std::random_device{}();
+    switch (type) {
+        case RNGType::SplitMix64:  return rng::SplitMix64{seed};
+        case RNGType::MinstdRand:  return rng::MinstdRand{seed};
+        case RNGType::MT19937:     return rng::MT19937{seed};
+        case RNGType::MT19937_64:  return rng::MT19937_64{seed};
+    }
+    return rng::SplitMix64{seed};
+}
+
 HollowMCCFR::HollowMCCFR(
-    shared_ptr<HollowRoundNode> root_node,
-    shared_ptr<CFRData<ISKey>> cfr_regred_data
+    shared_ptr<HollowActionNode> root_node,
+    int n_players,
+    shared_ptr<CFRData<ISKey>> cfr_regred_data,
+    RNGType rng_type
 ) :
     root_node_(root_node),
-    cfr_regred_data_(cfr_regred_data)
+    cfr_regred_data_(cfr_regred_data),
+    rng_(makeRNG(rng_type)),
+    n_players_(n_players)
 {
 }
 
 void HollowMCCFR::run() {
-    runForPlayer(0);
+    for (int i = 0; i < n_players_; i++) {
+        PlayerMCCFR player(root_node_, i, *cfr_regred_data_, rng_);
+        player.run();
+    }
 }
 
+HollowMCCFR::PlayerMCCFR::PlayerMCCFR(
+    shared_ptr<HollowActionNode> root_node,
+    int player_idx,
+    CFRData<ISKey>& cfr_regred_data,
+    RNGVariant& rng
+)
+    : root_node_(root_node),
+      player_idx_(player_idx),
+      cfr_regred_data_(cfr_regred_data),
+      rng_(rng)
+{
+}
 
-void HollowMCCFR::runForPlayer(int player_idx) {
+int HollowMCCFR::PlayerMCCFR::sampleAction(const vector<double>& strategy) {
+    double r = std::visit([](auto& rng) { return rng.uniform01(); }, rng_);
+    for (size_t i = 0; i < strategy.size() - 1; ++i) {
+        r -= strategy[i];
+        if (r < 0.0) return static_cast<int>(i);
+    }
+    return static_cast<int>(strategy.size() - 1);
+}
 
-    double pi_current_player = 1.0;
-    double pi_opponents = 1.0;
-    double pi_chance = 1.0;
+void HollowMCCFR::PlayerMCCFR::run() {
+    nodes_to_visit_.clear();
 
-    struct NodeData {
-        shared_ptr<HollowRoundNode> node;
-        double pi_current_player;
-        double pi_opponents;
-        double pi_chance;
-    };
+    ISKey root_node_key = root_node_->getInfoSetKey();
+    auto [root_regret_it, _] = cfr_regred_data_.regret_data_.try_emplace(
+        root_node_key,
+        root_node_->getChildren().size()
+    );
+    RegretData& regret_data = root_regret_it->second;
+    const vector<double>& strategy = regret_data.getRegretSumStrategy();
 
-    vector<NodeData> nodes_to_visit;
+    nodes_to_visit_.push_back({root_node_, 1.0, {}, strategy, NO_PARENT, 0.0});
 
-    nodes_to_visit.push_back({root_node_, pi_current_player, pi_opponents, pi_chance});
+    while (!nodes_to_visit_.empty()) {
+        processNode();
+    }
+}
 
-    while (!nodes_to_visit.empty()) {
-        auto node_data = nodes_to_visit.back();
-        nodes_to_visit.pop_back();
-
-        auto node = node_data.node;
-
-        if (node->isTerminal()) {
-            continue;
+void HollowMCCFR::PlayerMCCFR::processNode() {
+    auto& node_data = nodes_to_visit_.back();
+    if (node_data.node->isTerminal()) {
+        processTerminalNode();
+    } else {
+        auto action_node = static_pointer_cast<HollowActionNode>(node_data.node);
+        if (action_node->getCurrentPlayer() == player_idx_) {
+            processPlayerNode();
         } else {
-            shared_ptr<HollowActionNode> decision_node = \
-                static_pointer_cast<HollowActionNode>(node);
-            
-            int node_player_idx = decision_node->getCurrentPlayer();
-            ISKey node_key = decision_node->getInfoSetKey();
-
-            if (node_player_idx == player_idx) {
-                pi_current_player = node_data.pi_current_player;
-                pi_opponents = node_data.pi_opponents;
-                pi_chance = node_data.pi_chance;
-            } else {
-                pi_opponents = node_data.pi_opponents;
-                pi_chance = node_data.pi_chance;
-            }
+            processOpponentNode();
         }
+    }
+}
+
+void HollowMCCFR::PlayerMCCFR::finalizeNode(double value) {
+    auto& node_data = nodes_to_visit_.back();
+    int parent_idx = node_data.parent_index;
+
+    // consistency check
+    if (parent_idx != NO_PARENT) {
+        auto& parent = nodes_to_visit_[parent_idx];
+        size_t idx = parent.children_values.size();
+        double p_as_child = parent.children_probabilities[idx];
+        double p_as_parent = node_data.parent_child_transition_probability;
+        if (p_as_child != p_as_parent) {
+            throw logic_error("Transition probability is not consistent at index " + to_string(idx));
+        }
+    }
+
+    nodes_to_visit_.pop_back();
+
+    if (parent_idx != NO_PARENT) {
+        nodes_to_visit_[parent_idx].children_values.push_back(value);
+    }
+}
+
+void HollowMCCFR::PlayerMCCFR::processTerminalNode() {
+    auto& node_data = nodes_to_visit_.back();
+    auto terminal_node = static_pointer_cast<HollowTerminalNode>(node_data.node);
+    double player_utility = terminal_node->getRoundEV()[player_idx_];
+
+    finalizeNode(player_utility);
+}
+
+void HollowMCCFR::PlayerMCCFR::processPlayerNode() {
+    int my_idx = nodes_to_visit_.size() - 1;
+    auto& node_data = nodes_to_visit_[my_idx];
+    auto action_node = static_pointer_cast<HollowActionNode>(node_data.node);
+    ISKey node_key = action_node->getInfoSetKey();
+    const vector<shared_ptr<HollowRoundNode>>& children = action_node->getChildren();
+
+    auto [regret_it, _] = cfr_regred_data_.regret_data_.try_emplace(
+        node_key,
+        children.size()
+    );
+    RegretData& regret_data = regret_it->second;
+    const vector<double>& strategy = regret_data.getRegretSumStrategy();
+
+    if (node_data.children_probabilities.empty()) {
+        // initialize children probabilities
+        node_data.children_probabilities = strategy;
+    }
+
+    size_t next_child_idx = node_data.children_values.size();
+
+    if (next_child_idx < children.size()) {
+        double child_probability = strategy[next_child_idx];
+        double child_reach_probability = node_data.active_player_reach_probability * child_probability;
+        nodes_to_visit_.push_back({
+            action_node->getChildByIndex(next_child_idx),
+            child_reach_probability,
+            {},
+            {},
+            my_idx,
+            child_probability
+        });
+
+    } else {
+        // Accumulate the played strategy (sigma^t) before updating regrets,
+        // otherwise accumulateStrategy would derive sigma^{t+1} from the new regret sums.
+        regret_data.accumulateStrategy(node_data.active_player_reach_probability);
+
+        double node_value = 0;
+        const vector<double>& children_values = node_data.children_values;
+        for (size_t i = 0; i < children.size(); i++) {
+            node_value += strategy[i] * children_values[i];
+        }
+
+        for (size_t i = 0; i < children.size(); i++) {
+            regret_data.setInstantRegret(i, children_values[i] - node_value);
+        }
+        regret_data.accumulateRegret(1.0);
+
+        finalizeNode(node_value);
+    }
+}
+
+void HollowMCCFR::PlayerMCCFR::processOpponentNode() {
+    int my_idx = nodes_to_visit_.size() - 1;
+    auto& node_data = nodes_to_visit_[my_idx];
+
+    if (node_data.children_values.empty()) {
+        auto action_node = static_pointer_cast<HollowActionNode>(node_data.node);
+        ISKey node_key = action_node->getInfoSetKey();
+        const vector<shared_ptr<HollowRoundNode>>& children = action_node->getChildren();
+
+        auto [opp_regret_it, _] = cfr_regred_data_.regret_data_.try_emplace(
+            node_key,
+            children.size()
+        );
+        RegretData& regret_data = opp_regret_it->second;
+        const vector<double>& strategy = regret_data.getRegretSumStrategy();
+
+        int sampled_idx = sampleAction(strategy);
+        node_data.children_probabilities = {strategy[sampled_idx]};
+
+        nodes_to_visit_.push_back({
+            children[sampled_idx],
+            node_data.active_player_reach_probability,
+            {},
+            {},
+            my_idx,
+            strategy[sampled_idx]
+        });
+    } else {
+        finalizeNode(node_data.children_values[0]);
     }
 }

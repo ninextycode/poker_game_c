@@ -2,65 +2,68 @@
 #include "hand_data/stage.h"
 #include <array>
 #include <cassert>
-#include <stdexcept>
-#include <vector>
-#include <unordered_map>
 #include <cstdint>
+#include <cstring>
+#include <stdexcept>
+#include <utility>
+#include <vector>
 
+namespace {
 
+template <size_t N>
+array<uint8_t, N> first_n_uint8(const vector<uint8_t>& v) {
+    assert(v.size() >= N);
+    array<uint8_t, N> out;
+    memcpy(out.data(), v.data(), N);
+    return out;
+}
 
-Stage ICardsCluster::getStageFromNumberOfCards(int n_cards) {
+} // namespace
+
+Stage CardsClusterMap::getStageFromNumberOfCards(int n_cards) {
     switch (n_cards) {
-    case 2:
-        return Stage::PREFLOP;
-    case 5:
-        return Stage::FLOP;
-    case 6:
-        return Stage::TURN;
-    case 7:
-        return Stage::RIVER;
-    default:
-        throw invalid_argument("Invalid number of cards");
+        case 2:
+            return Stage::PREFLOP;
+        case 5:
+            return Stage::FLOP;
+        case 6:
+            return Stage::TURN;
+        case 7:
+            return Stage::RIVER;
+        default:
+            throw invalid_argument("Invalid number of cards");
     }
 }
 
-
-int ICardsCluster::getCluster(
-    const vector<uint8_t>& canonical_cards
-) const {
-    Stage stage = getStageFromNumberOfCards(canonical_cards.size());
+int CardsClusterMap::getCluster(const vector<uint8_t>& canonical_cards) const {
+    Stage stage = getStageFromNumberOfCards(static_cast<int>(canonical_cards.size()));
     return getCluster(canonical_cards, stage);
 }
 
-vector<int> ICardsCluster::getObservedStagesClusters(
-    const vector<uint8_t>& canonical_cards, Stage last_stage
-) const {
-    vector<int> clusters;
-    for (Stage s = Stage::PREFLOP; s <= last_stage; s = Stage(s + 1)) {
-        clusters.push_back(getCluster(canonical_cards, s));
-    }
-    return clusters;
-}
 
-vector<int> ICardsCluster::getObservedStagesClusters(
-    const vector<uint8_t>& canonical_cards
-) const {
-    Stage last_stage = getStageFromNumberOfCards(canonical_cards.size());
-    return getObservedStagesClusters(canonical_cards, last_stage);
-}
+CardsClusterMap CardsClusterMap::readCardsClusterMap(const filesystem::path& folder) {
+    auto flop_cluster_map = readStageCardsMapMP<5>(folder / "flop_clusters.bin");
+    auto turn_cluster_map = readStageCardsMapMP<6>(folder / "turn_clusters.bin");
+    auto river_cluster_map = readStageCardsMapMP<7>(folder / "river_clusters.bin");
 
+    return CardsClusterMap(
+        std::move(flop_cluster_map),
+        std::move(turn_cluster_map),
+        std::move(river_cluster_map)
+    );
+}
 
 CardsClusterMap::CardsClusterMap(
-    const CardsToIntMap<5>& flop_cluster_map,
-    const CardsToIntMap<6>& turn_cluster_map,
-    const CardsToIntMap<7>& river_cluster_map,
+    CardsToIntMap<5> flop_cluster_map,
+    CardsToIntMap<6> turn_cluster_map,
+    CardsToIntMap<7> river_cluster_map,
     int n_flop_clusters,
     int n_turn_clusters,
     int n_river_clusters
 ) :
-    flop_cluster_map_(flop_cluster_map),
-    turn_cluster_map_(turn_cluster_map),
-    river_cluster_map_(river_cluster_map),
+    flop_cluster_map_(std::move(flop_cluster_map)),
+    turn_cluster_map_(std::move(turn_cluster_map)),
+    river_cluster_map_(std::move(river_cluster_map)),
     n_preflop_clusters_(52 * 52),
     n_flop_clusters_(n_flop_clusters),
     n_turn_clusters_(n_turn_clusters),
@@ -71,13 +74,13 @@ CardsClusterMap::CardsClusterMap(
             n_flop_clusters_ = max(n_flop_clusters_, cluster);
         }
     }
-    
+
     if (n_turn_clusters_ == -1) {
         for (const auto& [cards, cluster] : turn_cluster_map_) {
             n_turn_clusters_ = max(n_turn_clusters_, cluster);
         }
     }
-    
+
     if (n_river_clusters_ == -1) {
         for (const auto& [cards, cluster] : river_cluster_map_) {
             n_river_clusters_ = max(n_river_clusters_, cluster);
@@ -100,29 +103,28 @@ int CardsClusterMap::getNClusters(Stage stage) const {
     }
 }
 
-int CardsClusterMap::getCluster(const vector<uint8_t>& canonical_cards, Stage stage) const {
+int CardsClusterMap::getCluster(const vector<uint8_t>& sorted_canonical_cards, Stage stage) const {
     switch (stage) {
         case Stage::PREFLOP:
-            return getPreflopCluster(canonical_cards);
+            return getPreflopCluster(sorted_canonical_cards);
         case Stage::FLOP:
-            return getFlopCluster(canonical_cards);
+            return getFlopCluster(sorted_canonical_cards);
         case Stage::TURN:
-            return getTurnCluster(canonical_cards);
+            return getTurnCluster(sorted_canonical_cards);
         case Stage::RIVER:
-            return getRiverCluster(canonical_cards);
+            return getRiverCluster(sorted_canonical_cards);
         default:
             throw invalid_argument("Invalid stage");
     }
 }
 
-int CardsClusterMap::getPreflopCluster(const vector<uint8_t>& canonical_cards) const {
-    // todo need to check this function
-    assert(canonical_cards[0] < canonical_cards[1]);
-    
-    uint8_t rank1 = canonical_cards[0] / 4;
-    uint8_t rank2 = canonical_cards[1] / 4;
-    uint8_t suit1 = canonical_cards[0] % 4;
-    uint8_t suit2 = canonical_cards[1] % 4;
+int CardsClusterMap::getPreflopCluster(const Hand& hand) const {
+    assert(hand[0] < hand[1]);
+
+    uint8_t rank1 = hand[0] / 4;
+    uint8_t rank2 = hand[1] / 4;
+    uint8_t suit1 = hand[0] % 4;
+    uint8_t suit2 = hand[1] % 4;
     bool same_suit = suit1 == suit2;
 
     if (same_suit) {
@@ -132,26 +134,30 @@ int CardsClusterMap::getPreflopCluster(const vector<uint8_t>& canonical_cards) c
     }
 }
 
-int CardsClusterMap::getFlopCluster(const vector<uint8_t>& canonical_cards) const {
-    array<uint8_t, 5> cards;
-    for (size_t i = 0; i < 5; i++) {
-        cards[i] = canonical_cards[i];
-    }
+int CardsClusterMap::getFlopCluster(const array<uint8_t, 5>& cards) const {
     return flop_cluster_map_.at(cards);
 }
 
-int CardsClusterMap::getTurnCluster(const vector<uint8_t>& canonical_cards) const {
-    array<uint8_t, 6> cards;
-    for (size_t i = 0; i < 6; i++) {
-        cards[i] = canonical_cards[i];
-    }
+int CardsClusterMap::getTurnCluster(const array<uint8_t, 6>& cards) const {
     return turn_cluster_map_.at(cards);
 }
 
-int CardsClusterMap::getRiverCluster(const vector<uint8_t>& canonical_cards) const {
-    array<uint8_t, 7> cards;
-    for (size_t i = 0; i < 7; i++) {
-        cards[i] = canonical_cards[i];
-    }
+int CardsClusterMap::getRiverCluster(const array<uint8_t, 7>& cards) const {
     return river_cluster_map_.at(cards);
+}
+
+int CardsClusterMap::getPreflopCluster(const vector<uint8_t>& canonical_cards) const {
+    return getPreflopCluster(first_n_uint8<2>(canonical_cards));
+}
+
+int CardsClusterMap::getFlopCluster(const vector<uint8_t>& sorted_canonical_cards) const {
+    return getFlopCluster(first_n_uint8<5>(sorted_canonical_cards));
+}
+
+int CardsClusterMap::getTurnCluster(const vector<uint8_t>& sorted_canonical_cards) const {
+    return getTurnCluster(first_n_uint8<6>(sorted_canonical_cards));
+}
+
+int CardsClusterMap::getRiverCluster(const vector<uint8_t>& sorted_canonical_cards) const {
+    return getRiverCluster(first_n_uint8<7>(sorted_canonical_cards));
 }

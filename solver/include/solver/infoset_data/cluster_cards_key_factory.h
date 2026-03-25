@@ -1,0 +1,25 @@
+#pragma once
+
+#include "solver/infoset_data/cluster_cards_key.h"
+#include "solver/infoset_data/cards_cluster.h"
+#include "solver/round_cards.h"
+#include "solver/shared_data/cards_key_store.h"
+#include "hand_data/stage.h"
+
+#include <memory>
+
+using namespace std;
+
+class ClusterCardsKeyFactory : public ICardsKeyFactory<ClusterCardsKey> {
+public:
+    explicit ClusterCardsKeyFactory(shared_ptr<const CardsClusterMap> cards_cluster_mapper);
+
+    ClusterCardsKey createCardsKey(
+        const RoundCards& round_cards,
+        Stage stage,
+        int player_idx
+    ) const override;
+
+private:
+    shared_ptr<const CardsClusterMap> cards_cluster_mapper_;
+};

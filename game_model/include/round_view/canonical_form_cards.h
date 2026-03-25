@@ -8,20 +8,23 @@ using namespace std;
 
 class CanonicalFormCards {
 public:
-    static vector<uint8_t> cardsToCanonicalForm(const vector<int>& cards);
-    static vector<uint8_t> cardsToCanonicalForm(const vector<uint8_t>& cards);
+    enum class CanonicalFormType {
+        STAGE_DEPENDENT,
+        STAGE_INDEPENDENT
+    };
 
-    CanonicalFormCards(const vector<int>& cards);
-    CanonicalFormCards(const vector<uint8_t>& cards);
-
-    const vector<uint8_t>& getOriginalCards() const;
-    const vector<uint8_t>& getCanonicalFormCards() const;
+    static vector<uint8_t> cardsToCanonicalForm(
+        const vector<uint8_t>& cards,
+        CanonicalFormType canonical_form_type = CanonicalFormType::STAGE_DEPENDENT
+    );
 
 private:
-    vector<uint8_t> original_cards_;
-    vector<uint8_t> canonical_form_cards_;
+    static vector<uint8_t> relabelSuits(
+        const vector<uint8_t>& cards,
+        const array<uint8_t, 4>& suit_relabel,
+        CanonicalFormType canonical_form_type = CanonicalFormType::STAGE_DEPENDENT
+    );
 
-    static vector<uint8_t> relabelSuits(const vector<uint8_t>& cards, const array<int, 4>& suit_relabel);
     static uint64_t getCardsFormId(const vector<uint8_t>& cards);
-    static const array<array<int, 4>, 24> suit_relabels;
+    static const array<array<uint8_t, 4>, 24> suit_relabels;
 };

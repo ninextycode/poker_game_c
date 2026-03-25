@@ -14,17 +14,14 @@ using json = nlohmann::json;
 
 
 
-
 class RoundView;
 
 class IRoundInfoSet {
 public:
     virtual ~IRoundInfoSet() = default;
 
-    virtual const vector<int>& getStartingStacks() const = 0;
-    virtual const vector<int>& getCurrentStacks() const = 0;
     virtual const RoundActions& getActionHistory() const = 0;
-    
+
     virtual vector<uint8_t> getCanonicalFormCards() const;
 
     string toJsonString() const;
@@ -51,7 +48,7 @@ public:
 class InfoSetIdRep : public IRoundInfoSetRep {
 public:
     uint64_t operator() (const IRoundInfoSet& is) const noexcept override;
-    string toString(const  IRoundInfoSet& is) const override { return is.toJsonString(); }
+    string toString(const IRoundInfoSet& is) const override { return is.toJsonString(); }
 };
 
 
@@ -61,13 +58,9 @@ public:
     RoundInfoSet(
         const Hand& hand,
         const vector<uint8_t>& community_cards,
-        const vector<int>& starting_stacks,
-        const vector<int>& current_stacks,
         const RoundActions& action_history
     );
 
-    const vector<int>& getStartingStacks() const override;
-    const vector<int>& getCurrentStacks() const override;
     const vector<uint8_t>& getCanonicalFormCardsRef() const;
     vector<uint8_t> getCanonicalFormCards() const override;
 
@@ -75,14 +68,11 @@ public:
 
     static RoundInfoSet fromBytes(const vector<byte>& bytes);
 
-protected:
     const Hand& getHand() const override;
     const vector<uint8_t>& getCommunityCards() const override;
 
 private:
     Hand hand_;
-    vector<int> starting_stacks_;
-    vector<int> current_stacks_;
     vector<uint8_t> community_cards_;
     vector<uint8_t> canonical_form_cards_;
 
@@ -93,11 +83,8 @@ private:
 class RoundInfoSetView : public IRoundInfoSet {
 public:
     explicit RoundInfoSetView(const RoundView& round_view);
-    const vector<int>& getStartingStacks() const override;
-    const vector<int>& getCurrentStacks() const override;
     const RoundActions& getActionHistory() const override;
 
-protected:
     const Hand& getHand() const override;
     const vector<uint8_t>& getCommunityCards() const override;
 

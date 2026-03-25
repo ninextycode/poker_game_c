@@ -1,22 +1,38 @@
 #pragma once
 
-#include "solver/infoset_data/cards_cluster.h"
 #include "solver/infoset_data/cards_key.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <vector>
 
 using namespace std;
 
+class CardsClusterMap;
 
 class ClusterCardsKey {
 public:
-    static void setCardsClusterMap(shared_ptr<CardsClusterMap> cards_cluster_map);
+    ClusterCardsKey(vector<int> clusters_on_observed_stages);
 
-    ClusterCardsKey(const vector<uint8_t>& canonical_cards);
+    /**
+     * Build cluster ids from a stage-dependent canonical card vector (same encoding as
+     * RoundCards::getStageDependentCanonical*): lengths 2 (preflop), 5 (flop), 6 (turn), 7 (river).
+     * Hole cards and flop (first 5) are already stage-independent canonical; turn/river prefixes are
+     * converted with CanonicalFormCards::cardsToCanonicalForm(..., STAGE_INDEPENDENT).
+     */
+    static ClusterCardsKey fromStateDependentCanonical(
+        const vector<uint8_t>& state_dependent_canonical,
+        const CardsClusterMap& mapper
+    );
+
     size_t getHash() const;
     bool operator==(const ClusterCardsKey& other) const;
 
+    vector<byte> serialize() const;
+    static ClusterCardsKey deserialize(const vector<byte>& bytes);
+
 private:
     vector<int> clusters_on_observed_stages_;
-    static shared_ptr<CardsClusterMap> cards_cluster_map_;
 };
 
 static_assert(CardsKey<ClusterCardsKey>, "ClusterCardsKey must be a CardsKey");

@@ -6,12 +6,13 @@
 #include <cstdint>
 #include <unordered_map>
 #include "hand_data/pot.h"
-#include "solver/infoset_data/cluster_cards_key.h"
+#include "solver/infoset_data/cluster_cards_key_factory.h"
+#include "solver/shared_data/cards_key_store.h"
 #include "solver/infoset_data/hash_action_key.h"
 #include "solver/infoset_data/infoset_key.h"
-#include "solver/shared_data/cards_key_store.h"
 #include "solver/shared_data/player_equity_store.h"
 #include "solver/action_id_as_chips_rules.h"
+#include "solver/round_node.h"
 
 
 using namespace std;
@@ -54,29 +55,6 @@ struct GameTreeData {
     shared_ptr<HollowRoundNode> root;
 };
 
-class SerializationUtils {
-public:
-    static uint64_t writeTreeToFile(
-        const string& path,
-        int n_players, int starting_stack_bb,
-        const ActionIdAsChipsMapper::BetSizeRules& bet_size_rules,
-        const shared_ptr<HollowRoundNode>& root = nullptr
-    );
-
-    static GameTreeData readTreeFromFile(const string& path);
-
-    static void writeRulesToStream(ofstream& out, const ActionIdAsChipsMapper::BetSizeRules& rules);
-    static ActionIdAsChipsMapper::BetSizeRules readRulesFromStream(ifstream& in);
-
-    static void writeNodeToStream(ofstream& out, const HollowRoundNode& node);
-    static DeserializeData readNodeFromStream(
-        ifstream& in,
-        shared_ptr<ClusterCardsKeyStore> cards_key_store,
-        shared_ptr<PlayerEquityStore> player_equity_store
-    );
-};
-
-
 class HollowActionNode : public HollowRoundNode {
 public:
     static constexpr uint8_t TYPE_TAG = 0;
@@ -105,7 +83,8 @@ public:
     const HashActionKey& getActionKey() const;
     const vector<shared_ptr<HollowRoundNode>>& getChildren() const;
     const vector<int>& getChildrenActions() const;
-    shared_ptr<HollowRoundNode> getChild(int action) const;
+    shared_ptr<HollowRoundNode> getChildByAction(int action) const;
+    shared_ptr<HollowRoundNode> getChildByIndex(size_t idx) const;
     int getCurrentPlayer() const;
     bool isTerminal() const override { return false; }
 
@@ -131,6 +110,8 @@ private:
 class HollowTerminalNode : public HollowRoundNode {
 public:
     static constexpr uint8_t TYPE_TAG = 1;
+
+    static constexpr int BIG_BLIND_SIZE = RoundNode::BIG_BLIND_SIZE;
 
     HollowTerminalNode(
         Stage stage,

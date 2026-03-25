@@ -1,5 +1,6 @@
 #include "solver/hollow_tree_builder.h"
 #include "solver/hollow_round_node.h"
+#include "solver/serialization_utils.h"
 #include "solver/round_node.h"
 #include "solver/action_id_as_chips_rules.h"
 

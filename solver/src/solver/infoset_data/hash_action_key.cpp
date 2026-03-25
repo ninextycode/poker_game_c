@@ -1,6 +1,27 @@
 #include "solver/infoset_data/hash_action_key.h"
 #include "solver/infoset_data/hash_utils.h"
+#include "solver/binary_utils.h"
 
+#include <stdexcept>
+
+vector<byte> HashActionKey::serialize() const {
+    vector<byte> out;
+    BinaryUtils::appendRoundActions(out, action_history_);
+    return out;
+}
+
+HashActionKey HashActionKey::deserialize(const vector<byte>& bytes) {
+    size_t idx = 0;
+    RoundActions action_history = BinaryUtils::readRoundActions(bytes, idx);
+    if (idx != bytes.size()) {
+        throw invalid_argument("HashActionKey::deserialize: trailing bytes");
+    }
+    return fromRoundActions(action_history);
+}
+
+HashActionKey HashActionKey::fromRoundActions(const RoundActions& actions) {
+    return HashActionKey(actions);
+}
 
 HashActionKey::HashActionKey(
     const RoundActions& actions

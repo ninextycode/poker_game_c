@@ -11,17 +11,23 @@ PlayerEquityStore::PlayerEquityStore(
 void PlayerEquityStore::updateCards(
     const RoundCards& round_cards
 ) {
-    uint64_t end_player_mask = 1 << hands_.size();
+    const vector<Hand>& hands = round_cards.getPlayerHands();
+    const array<uint8_t, 5>& community_cards = round_cards.getCommunityCards();
+
+    uint64_t end_player_mask = 1 << hands.size();
 
     for (Stage stage = Stage::PREFLOP; stage <= Stage::RIVER; stage=Stage(stage + 1)) {
         for (uint64_t player_mask = 0; player_mask < end_player_mask; player_mask++) {
             vector<int> indices = playerMaskToIndices(player_mask);
             if (indices.size() < 2) { continue; }
 
-            vector<double> equity = calculateEquity(stage, indices);
+            vector<double> equity = calculateEquity(stage, indices, hands, community_cards);
             stage_to_player_equity_[stage][player_mask] = equity;
         }
     }
+
+    // just copy river equity to showdown for now
+    stage_to_player_equity_[Stage::SHOWDOWN] = stage_to_player_equity_[Stage::RIVER];
 }
 
 
@@ -35,14 +41,16 @@ const vector<double>& PlayerEquityStore::getEquity(
 
 vector<double> PlayerEquityStore::calculateEquity(
     Stage stage,
-    const vector<int>& players
-) const {
+    const vector<int>& players,
+    const vector<Hand>& hands,
+    const array<uint8_t, 5>& community_cards
+) {
     ompeval::EquityCalculator calculator;
     vector<ompeval::CardRange> ranges;
 
     for (int player : players) {
         ranges.push_back(
-            ompeval::CardRange({hands_[player]})
+            ompeval::CardRange({hands[player]})
         );
     }
 
@@ -62,7 +70,7 @@ vector<double> PlayerEquityStore::calculateEquity(
 
     uint64_t board_mask = 0;
     for (int i = 0; i < n_board_cards; i++) {
-        board_mask |= ompeval::EquityCalculator::cardIdxToBitMask(community_cards_[i]);
+        board_mask |= ompeval::EquityCalculator::cardIdxToBitMask(community_cards[i]);
     }
 
     bool enumerate_all = true;

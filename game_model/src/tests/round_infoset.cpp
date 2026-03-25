@@ -12,11 +12,9 @@ protected:
     RoundInfoSet createInfoSet(
         const Hand& hand,
         const vector<uint8_t>& community_cards,
-        const vector<int>& starting_stacks = {100, 100},
-        const vector<int>& current_stacks = {100, 100},
         const RoundActions& action_history = initialRoundActions()
     ) {
-        return RoundInfoSet(hand, community_cards, starting_stacks, current_stacks, action_history);
+        return RoundInfoSet(hand, community_cards, action_history);
     }
 };
 
@@ -260,11 +258,9 @@ protected:
     RoundInfoSet createInfoSet(
         const Hand& hand,
         const vector<uint8_t>& community_cards,
-        const vector<int>& starting_stacks,
-        const vector<int>& current_stacks,
         const RoundActions& action_history
     ) {
-        return RoundInfoSet(hand, community_cards, starting_stacks, current_stacks, action_history);
+        return RoundInfoSet(hand, community_cards, action_history);
     }
 };
 
@@ -278,16 +274,14 @@ TEST_F(ByteConversionTest, BasicRoundTrip) {
         Card::cardStringToIndex("9s"),
         Card::cardStringToIndex("8s")
     };
-    vector<int> starting_stacks = {100, 100};
-    vector<int> current_stacks = {100, 100};
     RoundActions action_history = initialRoundActions();
 
-    RoundInfoSet original = createInfoSet(hand, community, starting_stacks, current_stacks, action_history);
+    RoundInfoSet original = createInfoSet(hand, community, action_history);
     vector<byte> bytes = original.toBytes();
     RoundInfoSet restored = RoundInfoSet::fromBytes(bytes);
 
     EXPECT_EQ(original.getCanonicalFormCards(), restored.getCanonicalFormCards());
-    EXPECT_EQ(original.getStartingStacks(), restored.getStartingStacks());
+    EXPECT_EQ(original.getActionHistory(), restored.getActionHistory());
 }
 
 // Test int to bytes and bytes to int conversion
@@ -324,16 +318,12 @@ TEST_F(ByteConversionTest, WithActionHistory) {
         Card::cardStringToIndex("9s"),
         Card::cardStringToIndex("8s")
     };
-    vector<int> starting_stacks = {1000, 1000};
-    vector<int> current_stacks = {950, 950};
 
     RoundActions action_history = initialRoundActions();
     action_history[PREFLOP] = {1, 2, 24, 23};
     action_history[FLOP] = {0, 25, 25};
 
-    RoundInfoSet original = createInfoSet(
-        hand, community, starting_stacks, current_stacks, action_history
-    );
+    RoundInfoSet original = createInfoSet(hand, community, action_history);
     vector<byte> bytes = original.toBytes();
     
     // Verify bytes contain expected data
@@ -344,7 +334,7 @@ TEST_F(ByteConversionTest, WithActionHistory) {
     EXPECT_EQ(int(bytes[1]), hand[1]);
 }
 
-// Test with different player counts
+// Test with different player counts (encoded only in action history, not stacks)
 TEST_F(ByteConversionTest, ThreePlayerGame) {
     Hand hand = {Card::cardStringToIndex("As"), Card::cardStringToIndex("Ks")};
     vector<uint8_t> community = {
@@ -354,20 +344,17 @@ TEST_F(ByteConversionTest, ThreePlayerGame) {
         Card::cardStringToIndex("9s"),
         Card::cardStringToIndex("8s")
     };
-    vector<int> starting_stacks = {100, 100, 100};
-    vector<int> current_stacks = {90, 90, 90};
     RoundActions action_history = initialRoundActions();
 
-    RoundInfoSet original = createInfoSet(hand, community, starting_stacks, current_stacks, action_history);
+    RoundInfoSet original = createInfoSet(hand, community, action_history);
     vector<byte> bytes = original.toBytes();
     RoundInfoSet restored = RoundInfoSet::fromBytes(bytes);
 
-    EXPECT_EQ(original.getStartingStacks(), restored.getStartingStacks());
-    EXPECT_EQ(original.getStartingStacks().size(), 3u);
+    EXPECT_EQ(original.getActionHistory(), restored.getActionHistory());
 }
 
-// Test with large stack values
-TEST_F(ByteConversionTest, LargeStackValues) {
+// Round-trip with default action history (stacks are not part of infoset)
+TEST_F(ByteConversionTest, RoundTripDefaultActions) {
     Hand hand = {Card::cardStringToIndex("As"), Card::cardStringToIndex("Ks")};
     vector<uint8_t> community = {
         Card::cardStringToIndex("Qs"),
@@ -376,15 +363,14 @@ TEST_F(ByteConversionTest, LargeStackValues) {
         Card::cardStringToIndex("9s"),
         Card::cardStringToIndex("8s")
     };
-    vector<int> starting_stacks = {1000000, 1000000};
-    vector<int> current_stacks = {999000, 999000};
     RoundActions action_history = initialRoundActions();
 
-    RoundInfoSet original = createInfoSet(hand, community, starting_stacks, current_stacks, action_history);
+    RoundInfoSet original = createInfoSet(hand, community, action_history);
     vector<byte> bytes = original.toBytes();
     RoundInfoSet restored = RoundInfoSet::fromBytes(bytes);
 
-    EXPECT_EQ(original.getStartingStacks(), restored.getStartingStacks());
+    EXPECT_EQ(original.getCanonicalFormCards(), restored.getCanonicalFormCards());
+    EXPECT_EQ(original.getActionHistory(), restored.getActionHistory());
 }
 
 // Test toBytes produces consistent output
@@ -397,12 +383,10 @@ TEST_F(ByteConversionTest, ConsistentSerialization) {
         Card::cardStringToIndex("9s"),
         Card::cardStringToIndex("8s")
     };
-    vector<int> starting_stacks = {100, 100};
-    vector<int> current_stacks = {100, 100};
     RoundActions action_history = initialRoundActions();
 
-    RoundInfoSet info1 = createInfoSet(hand, community, starting_stacks, current_stacks, action_history);
-    RoundInfoSet info2 = createInfoSet(hand, community, starting_stacks, current_stacks, action_history);
+    RoundInfoSet info1 = createInfoSet(hand, community, action_history);
+    RoundInfoSet info2 = createInfoSet(hand, community, action_history);
 
     EXPECT_EQ(info1.toBytes(), info2.toBytes());
 }
@@ -417,21 +401,17 @@ TEST_F(ByteConversionTest, JsonSerialization) {
         Card::cardStringToIndex("9s"),
         Card::cardStringToIndex("8s")
     };
-    vector<int> starting_stacks = {100, 100};
-    vector<int> current_stacks = {95, 95};
     RoundActions action_history = initialRoundActions();
     action_history[PREFLOP] = {1, 2, 4, 3};
 
-    RoundInfoSet info = createInfoSet(hand, community, starting_stacks, current_stacks, action_history);
-    
+    RoundInfoSet info = createInfoSet(hand, community, action_history);
+
     string json_str = info.toJsonString();
     EXPECT_FALSE(json_str.empty());
-    
+
     // Verify JSON contains expected keys
     json j = info.toJson();
     EXPECT_TRUE(j.contains("cards"));
-    EXPECT_TRUE(j.contains("starting_stacks"));
-    EXPECT_TRUE(j.contains("current_stacks"));
     EXPECT_TRUE(j.contains("action_history"));
 }
 
@@ -441,12 +421,10 @@ TEST_F(ByteConversionTest, PreflopNoCommunityCards) {
     // Preflop with no community cards - but toBytes assumes 5 community cards
     // This tests the current implementation behavior
     vector<uint8_t> community = {0, 0, 0, 0, 0};  // Placeholder for preflop
-    vector<int> starting_stacks = {100, 100};
-    vector<int> current_stacks = {99, 98};
     RoundActions action_history = initialRoundActions();
     action_history[PREFLOP] = {1, 2};
 
-    RoundInfoSet original = createInfoSet(hand, community, starting_stacks, current_stacks, action_history);
+    RoundInfoSet original = createInfoSet(hand, community, action_history);
     vector<byte> bytes = original.toBytes();
     
     // Should be able to serialize without crash
@@ -479,9 +457,6 @@ TEST_F(ByteConversionTest, ComplexMultiPlayerActionHistoryRoundTrip) {
         Card::cardStringToIndex("9h")   // river
     };
     
-    // 6 players with varying stack sizes
-    vector<int> starting_stacks = {10000, 8500, 12000, 5000, 15000, 7500};
-    
     RoundActions action_history = initialRoundActions();
     // PREFLOP: SB posts 50, BB posts 100, UTG opens 250, MP calls 250,
     // CO 3-bets 750, BTN cold-calls 750, SB folds, BB calls 650,
@@ -489,9 +464,7 @@ TEST_F(ByteConversionTest, ComplexMultiPlayerActionHistoryRoundTrip) {
     // BB calls 1450, CO calls 6300, BB 5-bet all-in 6300
     action_history[PREFLOP] = {50, 100, 250, 250, 750, 750, -1, 650, -1, 500, 1450, -1, 1450, 6300, 6300};
 
-    vector<int> current_stacks = {9950, 0, 11750, 4250, 6500, 6750};
-    
-    RoundInfoSet original = createInfoSet(hand, community, starting_stacks, current_stacks, action_history);
+    RoundInfoSet original = createInfoSet(hand, community, action_history);
     
     // Serialize to bytes
     vector<byte> bytes = original.toBytes();
@@ -504,17 +477,8 @@ TEST_F(ByteConversionTest, ComplexMultiPlayerActionHistoryRoundTrip) {
     // 1. Cards (canonical form)
     EXPECT_EQ(original.getCanonicalFormCards(), restored.getCanonicalFormCards())
         << "Canonical form cards should match after round-trip";
-    
-    // 2. Starting stacks
-    EXPECT_EQ(original.getStartingStacks(), restored.getStartingStacks())
-        << "Starting stacks should match after round-trip";
-    EXPECT_EQ(restored.getStartingStacks().size(), 6u);
-    for (size_t i = 0; i < 6; i++) {
-        EXPECT_EQ(original.getStartingStacks()[i], restored.getStartingStacks()[i])
-            << "Starting stack mismatch for player " << i;
-    }
-    
-    // 3. Action history
+
+    // 2. Action history
     const RoundActions& orig_history = original.getActionHistory();
     const RoundActions& rest_history = restored.getActionHistory();
     for (int street = PREFLOP; street <= RIVER; street++) {
@@ -522,14 +486,13 @@ TEST_F(ByteConversionTest, ComplexMultiPlayerActionHistoryRoundTrip) {
             << "Action history mismatch on street " << street;
     }
     
-    // 4. JSON round-trip should also work
+    // 3. JSON round-trip should also work
     string json_str = original.toJsonString();
     EXPECT_FALSE(json_str.empty());
     json j = original.toJson();
-    EXPECT_EQ(j["starting_stacks"].size(), 6u);
     EXPECT_EQ(j["action_history"].size(), 4u);
-    
-    // 5. Hash should be consistent
+
+    // 4. Hash should be consistent
     InfoSetIdRep hasher;
     EXPECT_EQ(hasher(original), hasher(restored))
         << "Hash should be identical for original and restored infosets";
@@ -548,8 +511,6 @@ TEST_F(ByteConversionTest, FourPlayerFullStreetActionRoundTrip) {
         Card::cardStringToIndex("7c")
     };
     
-    vector<int> starting_stacks = {500, 500, 500, 500};
-    
     RoundActions action_history = initialRoundActions();
     // PREFLOP: SB posts 2, BB posts 5, BTN calls 20, CO folds, SB completes to 10, BB raises to 20
     action_history[PREFLOP] = {2, 5, 20, -1, 8, 15};
@@ -560,19 +521,14 @@ TEST_F(ByteConversionTest, FourPlayerFullStreetActionRoundTrip) {
     // RIVER: P1 checks, P2 bets 150, P1 calls 150
     action_history[RIVER] = {0, 150, 150};
 
-    vector<int> current_stacks = {460, 240, 140, 500};
-    
-    RoundInfoSet original = createInfoSet(hand, community, starting_stacks, current_stacks, action_history);
+    RoundInfoSet original = createInfoSet(hand, community, action_history);
     
     vector<byte> bytes = original.toBytes();
     RoundInfoSet restored = RoundInfoSet::fromBytes(bytes);
     
     // Verify canonical form cards
     EXPECT_EQ(original.getCanonicalFormCards(), restored.getCanonicalFormCards());
-    
-    // Verify starting stacks
-    EXPECT_EQ(original.getStartingStacks(), restored.getStartingStacks());
-    
+
     // Verify action history in detail
     const RoundActions& orig_history = original.getActionHistory();
     const RoundActions& rest_history = restored.getActionHistory();
