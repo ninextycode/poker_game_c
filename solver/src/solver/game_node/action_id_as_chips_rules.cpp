@@ -1,5 +1,5 @@
-#include "solver/action_id_as_chips_rules.h"
-#include "solver/binary_utils.h"
+#include "solver/game_node/action_id_as_chips_rules.h"
+#include "solver/binary_utils/binary_utils.h"
 #include "round_view/round_view.h"
 #include <algorithm>
 #include <climits>

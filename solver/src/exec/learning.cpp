@@ -1,4 +1,4 @@
-#include "solver/simple_poker_node.h"
+#include "solver/old/simple_poker_node.h"
 #include "kuhn_hand_data/kuhn_round_data.h"
 #include "abstract/regret_data/regret_data_utils.h"
 #include "cfr/cfr_plus.h"

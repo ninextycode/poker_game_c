@@ -41,10 +41,18 @@ int CardsClusterMap::getCluster(const vector<uint8_t>& canonical_cards) const {
 }
 
 
+#include <iostream>
+
 CardsClusterMap CardsClusterMap::readCardsClusterMap(const filesystem::path& folder) {
+    cout << "loading flop clusters" << endl;
     auto flop_cluster_map = readStageCardsMapMP<5>(folder / "flop_clusters.bin");
+    cout << "loaded flop clusters" << endl;
+    cout << "loading turn clusters" << endl;
     auto turn_cluster_map = readStageCardsMapMP<6>(folder / "turn_clusters.bin");
+    cout << "loaded turn clusters" << endl;
+    cout << "loading river clusters" << endl;
     auto river_cluster_map = readStageCardsMapMP<7>(folder / "river_clusters.bin");
+    cout << "loaded river clusters" << endl;
 
     return CardsClusterMap(
         std::move(flop_cluster_map),
@@ -64,7 +72,7 @@ CardsClusterMap::CardsClusterMap(
     flop_cluster_map_(std::move(flop_cluster_map)),
     turn_cluster_map_(std::move(turn_cluster_map)),
     river_cluster_map_(std::move(river_cluster_map)),
-    n_preflop_clusters_(52 * 52),
+    n_preflop_clusters_(13 * 13),  // 13 ranks, 2 cards, suited and off-suit
     n_flop_clusters_(n_flop_clusters),
     n_turn_clusters_(n_turn_clusters),
     n_river_clusters_(n_river_clusters)

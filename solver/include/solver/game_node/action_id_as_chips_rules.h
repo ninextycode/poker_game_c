@@ -1,7 +1,7 @@
 #pragma once
 
 #include "hand_data/stage.h"
-#include "solver/basic_note_bet_size_rules.h"
+#include "solver/game_node/i_note_bet_size_rules.h"
 #include <cstddef>
 #include <vector>
 

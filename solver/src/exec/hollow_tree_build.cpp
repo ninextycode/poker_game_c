@@ -1,7 +1,7 @@
-#include "solver/hollow_tree_builder.h"
-#include "solver/hollow_round_node.h"
-#include "solver/round_node.h"
-#include "solver/action_id_as_chips_rules.h"
+#include "solver/hollow_node/hollow_tree_builder.h"
+#include "solver/hollow_node/hollow_round_node.h"
+#include "solver/game_node/round_node.h"
+#include "solver/game_node/action_id_as_chips_rules.h"
 #include <iostream>
 #include <iomanip>
 #include <memory>

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "solver/infoset_data/infoset_key.h"
-#include "solver/binary_utils.h"
+#include "solver/binary_utils/binary_utils.h"
 
 #include <cstddef>
 #include <cstdint>

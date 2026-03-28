@@ -1,4 +1,4 @@
-#include "solver/kuhn_node.h"
+#include "solver/old/kuhn_node.h"
 #include <sstream>
 
 KuhnGameNode::KuhnGameNode(const KuhnRoundData& round_data)

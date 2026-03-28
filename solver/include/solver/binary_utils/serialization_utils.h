@@ -1,7 +1,7 @@
 #pragma once
 
-#include "solver/cfr_data.h"
-#include "solver/hollow_round_node.h"
+#include "solver/mccfr/cfr_data.h"
+#include "solver/hollow_node/hollow_round_node.h"
 
 #include <concepts>
 #include <cstdint>
@@ -66,4 +66,4 @@ public:
     );
 };
 
-#include "solver/serialization_utils.hpp"
+#include "solver/binary_utils/serialization_utils.hpp"

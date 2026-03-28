@@ -5,21 +5,22 @@
 #include "hand_data/hand.h"
 #include "hand_data/stage.h"
 #include "round_view/round_infoset.h"
-#include "solver/action_id_as_chips_rules.h"
-#include "solver/round_node.h"
-#include "solver/serialization_utils.h"
+#include "solver/game_node/action_id_as_chips_rules.h"
+#include "solver/game_node/round_node.h"
+#include "solver/binary_utils/serialization_utils.h"
 #include "solver/infoset_data/cards_cluster.h"
 #include "solver/infoset_data/cluster_cards_key.h"
 #include "solver/infoset_data/cluster_cards_key_factory.h"
 #include "solver/infoset_data/hash_action_key.h"
 #include "solver/infoset_data/infoset_key.h"
-#include "solver/round_cards.h"
+#include "solver/round_cards/round_cards.h"
 #include "round_view/action_history.h"
 
 #include <array>
 #include <cstddef>
 #include <fstream>
 #include <memory>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -34,6 +35,55 @@ using namespace std;
 using ClusterInfosetKey = InfoSetKey<ClusterCardsKey, HashActionKey>;
 
 namespace {
+
+string roundActionsToString(const RoundActions& streets) {
+    ostringstream oss;
+    oss << "[";
+    for (size_t s = 0; s < streets.size(); ++s) {
+        if (s > 0) {
+            oss << ", ";
+        }
+        oss << "[";
+        const vector<int>& acts = streets[s];
+        for (size_t j = 0; j < acts.size(); ++j) {
+            if (j > 0) {
+                oss << ',';
+            }
+            oss << acts[j];
+        }
+        oss << "]";
+    }
+    oss << "]";
+    return oss.str();
+}
+
+string clusterCardsKeyToString(const ClusterCardsKey& k) {
+    ostringstream oss;
+    oss << "ClusterCardsKey(hash=" << k.getHash() << ", clusters=[";
+    const vector<int>& clusters = k.getClustersOnObservedStages();
+    for (size_t i = 0; i < clusters.size(); ++i) {
+        if (i > 0) {
+            oss << ',';
+        }
+        oss << clusters[i];
+    }
+    oss << "])";
+    return oss.str();
+}
+
+string hashActionKeyToString(const HashActionKey& k) {
+    ostringstream oss;
+    oss << "HashActionKey(hash=" << k.getHash() << ", action_history=" << roundActionsToString(k.getActionHistory())
+        << ")";
+    return oss.str();
+}
+
+string clusterInfosetKeyToString(const ClusterInfosetKey& k) {
+    ostringstream oss;
+    oss << "ClusterInfosetKey(hash=" << k.getHash() << ", cards=" << clusterCardsKeyToString(k.cardsKey())
+        << ", action_key=" << hashActionKeyToString(k.actionKey()) << ")";
+    return oss.str();
+}
 
 py::bytes py_bytes_from_byte_vec(const vector<byte>& v) {
     return py::bytes(reinterpret_cast<const char*>(v.data()), v.size());
@@ -53,6 +103,9 @@ vector<byte> byte_vec_from_py_bytes(py::bytes b) {
 
 PYBIND11_MODULE(solver_py, m) {
     m.doc() = "Solver: infoset keys, cluster maps, CFR regret data";
+
+    py::module_ gm = py::module_::import("game_model_py");
+    m.attr("BetType") = gm.attr("BetType");
 
     m.attr("CARD_NOT_SET") = Card::NOT_SET;
 
@@ -77,23 +130,6 @@ PYBIND11_MODULE(solver_py, m) {
         .value("DEAL_RIVER", RoundNode::ActionType::DEAL_RIVER)
         .value("MAKE_BET", RoundNode::ActionType::MAKE_BET)
         .value("END", RoundNode::ActionType::END)
-        .export_values();
-
-    py::enum_<BetType>(m, "BetType")
-        .value("WRONG_STATE", WRONG_STATE)
-        .value("WRONG_VALUE", WRONG_VALUE)
-        .value("FOLD", FOLD)
-        .value("SMALL_BLIND", SMALL_BLIND)
-        .value("BIG_BLIND", BIG_BLIND)
-        .value("SMALL_BLIND_ALLIN", SMALL_BLIND_ALLIN)
-        .value("BIG_BLIND_ALLIN", BIG_BLIND_ALLIN)
-        .value("CHECK", CHECK)
-        .value("CALL", CALL)
-        .value("BET", BET)
-        .value("RAISE", RAISE)
-        .value("ALLIN_CALL", ALLIN_CALL)
-        .value("ALLIN_BET", ALLIN_BET)
-        .value("ALLIN_RAISE", ALLIN_RAISE)
         .export_values();
 
     py::class_<ActionIdAsChipsMapper::BetSizeRules>(m, "BetSizeRules")
@@ -265,6 +301,16 @@ PYBIND11_MODULE(solver_py, m) {
             "__eq__",
             [](const ClusterCardsKey& a, const ClusterCardsKey& b) { return a == b; }
         )
+        .def("__str__", [](const ClusterCardsKey& k) { return clusterCardsKeyToString(k); })
+        .def("__repr__", [](const ClusterCardsKey& k) { return clusterCardsKeyToString(k); })
+        .def(
+            "get_clusters_on_observed_stages",
+            [](const ClusterCardsKey& k) {
+                const vector<int>& v = k.getClustersOnObservedStages();
+                return vector<int>(v.begin(), v.end());
+            },
+            "Cluster id per observed street (preflop through current), same order as training."
+        )
         .def(
             "serialize",
             [](const ClusterCardsKey& k) { return py_bytes_from_byte_vec(k.serialize()); }
@@ -313,6 +359,8 @@ PYBIND11_MODULE(solver_py, m) {
             "__eq__",
             [](const HashActionKey& a, const HashActionKey& b) { return a == b; }
         )
+        .def("__str__", [](const HashActionKey& k) { return hashActionKeyToString(k); })
+        .def("__repr__", [](const HashActionKey& k) { return hashActionKeyToString(k); })
         .def(
             "get_action_history",
             [](const HashActionKey& h) {
@@ -350,6 +398,8 @@ PYBIND11_MODULE(solver_py, m) {
             "__eq__",
             [](const ClusterInfosetKey& a, const ClusterInfosetKey& b) { return a == b; }
         )
+        .def("__str__", [](const ClusterInfosetKey& k) { return clusterInfosetKeyToString(k); })
+        .def("__repr__", [](const ClusterInfosetKey& k) { return clusterInfosetKeyToString(k); })
         .def(
             "serialize",
             [](const ClusterInfosetKey& k) { return py_bytes_from_byte_vec(k.serialize()); }

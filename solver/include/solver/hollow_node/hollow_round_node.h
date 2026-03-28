@@ -11,8 +11,8 @@
 #include "solver/infoset_data/hash_action_key.h"
 #include "solver/infoset_data/infoset_key.h"
 #include "solver/shared_data/player_equity_store.h"
-#include "solver/action_id_as_chips_rules.h"
-#include "solver/round_node.h"
+#include "solver/game_node/action_id_as_chips_rules.h"
+#include "solver/game_node/round_node.h"
 
 
 using namespace std;

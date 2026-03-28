@@ -1,10 +1,10 @@
-#include "solver/action_id_as_chips_rules.h"
-#include "solver/hollow_mccfr.h"
-#include "solver/serialization_utils.h"
-#include "solver/hollow_tree_builder.h"
+#include "solver/game_node/action_id_as_chips_rules.h"
+#include "solver/mccfr/hollow_mccfr.h"
+#include "solver/binary_utils/serialization_utils.h"
+#include "solver/hollow_node/hollow_tree_builder.h"
 #include "solver/infoset_data/cards_cluster.h"
 #include "solver/infoset_data/cluster_cards_key_factory.h"
-#include "solver/round_node.h"
+#include "solver/game_node/round_node.h"
 
 #include <CLI/CLI.hpp>
 
@@ -123,6 +123,7 @@ int main(int argc, char** argv) {
     int log_every = 1000;
     optional<int> save_every_opt;
     string output_dir;
+    bool full_tree = false;
 
     CLI::App app{"Hollow MCCFR — heads-up training with regret metrics and optional checkpoints"};
     app.add_option("-n,--iterations", n_iterations, "Training iterations")
@@ -134,7 +135,15 @@ int main(int argc, char** argv) {
     app.add_option(
         "-o,--output-dir",
         output_dir,
-        "Directory for regret_data_<iter>.bin snapshots (8-digit iter). Created if missing; if it already exists it must be empty. If omitted, no files are written."
+        "Directory for game_tree_<n>_players_<stack>bb.bin (game metadata; full node list only with --full-tree) "
+        "and regret_data_<iter>.bin snapshots (8-digit iter). Created if missing; if it already "
+        "exists it must be empty. If omitted, no files are written."
+    );
+    app.add_flag(
+        "--full-tree",
+        full_tree,
+        "With --output-dir, serialize the entire hollow tree to game_tree_<n>_players_<stack>bb.bin. "
+        "Default: header only (rules/stack/players, zero nodes), small and fast."
     );
     app.add_option(
         "-s,--save-every",
@@ -217,6 +226,34 @@ int main(int argc, char** argv) {
         cards_key_store,
         player_equity_store
     );
+
+    if (!output_dir.empty()) {
+        const string tree_filename = string("game_tree_") + to_string(n_players) + "_players_"
+            + to_string(static_cast<int>(starting_stack_bb)) + "bb.bin";
+        const filesystem::path tree_path = output_dir_path / tree_filename;
+        try {
+            shared_ptr<HollowRoundNode> tree_to_write = full_tree
+                ? static_pointer_cast<HollowRoundNode>(hollow_root)
+                : nullptr;
+            const uint64_t num_nodes = SerializationUtils::writeTreeToFile(
+                tree_path.string(),
+                n_players,
+                static_cast<int>(starting_stack_bb),
+                bet_size_rules,
+                tree_to_write
+            );
+            if (full_tree) {
+                cout << "Wrote full hollow game tree (" << num_nodes << " nodes) to " << tree_path
+                     << "\n";
+            } else {
+                cout << "Wrote hollow game tree header (0 nodes; use --full-tree for body) to "
+                     << tree_path << "\n";
+            }
+        } catch (const exception& e) {
+            cerr << "Failed to write hollow game tree: " << e.what() << "\n";
+            return 1;
+        }
+    }
 
     auto cfr_store = make_shared<CFRData<HollowMCCFR::ISKey>>();
     HollowMCCFR mccfr(hollow_root, n_players, cfr_store);

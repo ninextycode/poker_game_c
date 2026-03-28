@@ -2,7 +2,7 @@
 
 #include "neo4j/neo4j.h"
 #include "traversal/graph_traversal.h"
-#include "solver/round_node.h"
+#include "solver/game_node/round_node.h"
 #include "hand_data/stage.h"
 #include <string>
 

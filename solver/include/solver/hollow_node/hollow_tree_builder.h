@@ -1,13 +1,13 @@
 #pragma once
 
-#include "solver/round_node.h"
+#include "solver/game_node/round_node.h"
 #include "solver/infoset_data/cluster_cards_key_factory.h"
 #include "solver/shared_data/player_equity_store.h"
 #include <cstdint>
 #include <functional>
 #include <chrono>
 #include <memory>
-#include "solver/hollow_round_node.h"
+#include "solver/hollow_node/hollow_round_node.h"
 
 
 struct TreeBuildProgress {

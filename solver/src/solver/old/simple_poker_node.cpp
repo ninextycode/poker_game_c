@@ -1,4 +1,4 @@
-#include "solver/simple_poker_node.h"
+#include "solver/old/simple_poker_node.h"
 #include "hand_data/stage.h"
 #include "hand_data/card.h"
 #include <stdexcept>

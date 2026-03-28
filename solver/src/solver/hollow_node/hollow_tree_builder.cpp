@@ -1,5 +1,5 @@
-#include "solver/hollow_tree_builder.h"
-#include "solver/hollow_round_node.h"
+#include "solver/hollow_node/hollow_tree_builder.h"
+#include "solver/hollow_node/hollow_round_node.h"
 
 #include <stdexcept>
 #include <vector>

@@ -1,4 +1,4 @@
-#include "solver/round_cards.h"
+#include "solver/round_cards/round_cards.h"
 #include "hand_data/card.h"
 #include "round_view/canonical_form_cards.h"
 
@@ -44,7 +44,11 @@ void RoundCards::sampleRandomCards() {
         community_cards_[c] = deck[i + c];
     }
 
-    updateCards(player_hands_, community_cards_);
+    resetCanonicalStorage();
+    recomputeCanonicalPreflop();
+    recomputeCanonicalPostflop(Stage::FLOP);
+    recomputeCanonicalPostflop(Stage::TURN);
+    recomputeCanonicalPostflop(Stage::RIVER);
 }
 
 void RoundCards::resetCanonicalStorage() {

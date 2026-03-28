@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-#include "solver/action_id_as_chips_rules.h"
+#include "solver/game_node/action_id_as_chips_rules.h"
 #include "round_view/round_view.h"
 
 using namespace std;

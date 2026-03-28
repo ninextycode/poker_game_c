@@ -31,4 +31,4 @@ public:
     static vector<byte> readBlob(ifstream& in);
 };
 
-#include "solver/binary_utils.hpp"
+#include "solver/binary_utils/binary_utils.hpp"

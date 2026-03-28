@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "solver/round_node.h"
+#include "solver/game_node/round_node.h"
 #include "abstract/regret_data/regret_data.h"
 #include "abstract/regret_data/regret_data_map.h"
 #include "round_view/round_infoset.h"

@@ -1,9 +1,9 @@
 #include <iostream>
 #include <fstream>
 #include "abstract/nodes/monte_carlo_wrap.h"
-#include "solver/action_id_as_chips_rules.h"
+#include "solver/game_node/action_id_as_chips_rules.h"
 #include "traversal/graph_traversal.h"
-#include "solver/round_node.h"
+#include "solver/game_node/round_node.h"
 #include "neo4j/neo4j_traversal.h"
 using namespace std;
 

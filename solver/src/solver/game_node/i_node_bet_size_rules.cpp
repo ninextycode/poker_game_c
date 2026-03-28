@@ -1,6 +1,6 @@
 #include "abstract/nodes/monte_carlo_wrap.h"
-#include "solver/i_note_bet_size_rules.h"
-#include "solver/round_node.h"
+#include "solver/game_node/i_note_bet_size_rules.h"
+#include "solver/game_node/round_node.h"
 #include "traversal/bfs_iterator.h"
 #include <set>
 #include <iostream>

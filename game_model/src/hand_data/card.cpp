@@ -5,10 +5,6 @@
 
 using namespace std;
 
-string Card::suits_order = "shcd";
-string Card::ranks_order = "23456789tjqka";
-
-
 
 Card::Card(uint8_t cardIdx) : Card(cardIdx / 4, cardIdx % 4) {
 

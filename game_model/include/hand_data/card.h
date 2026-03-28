@@ -28,15 +28,15 @@ public:
     static uint8_t cardStringToIndex(const string& card_str);
     static uint64_t cardToBitMask(const Card& card);
     static uint64_t cardIndexToBitMask(uint8_t card_idx);
-private:
 
     static uint8_t charToRank(char c);
     static uint8_t charToSuit(char c);
     static char rankToChar(uint8_t r);
     static char suitToChar(uint8_t s);
+private:
+    static constexpr string suits_order = "shcd";
+    static constexpr string ranks_order = "23456789tjqka";
 
-    static string suits_order;
-    static string ranks_order;
     uint8_t rank;  // 0-12 (2 to Ace)
     uint8_t suit;  // 0-3 (s,h,c,d)
 };

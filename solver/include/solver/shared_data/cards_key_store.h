@@ -2,7 +2,7 @@
 
 #include "solver/infoset_data/cards_key.h"
 #include "solver/infoset_data/cluster_cards_key.h"
-#include "solver/round_cards.h"
+#include "solver/round_cards/round_cards.h"
 #include "hand_data/stage.h"
 #include <concepts>
 #include <memory>
@@ -40,7 +40,9 @@ public:
         for (Stage stage = Stage::PREFLOP; stage <= Stage::RIVER; stage = Stage(stage + 1)) {
             for (int player_idx = 0; player_idx < round_cards.getNumberOfPlayers(); player_idx++) {
                 CK key = factory_->createCardsKey(round_cards, stage, player_idx);
-                stage_to_player_cards_key_map_[stage].try_emplace(player_idx, key);
+                // Must overwrite each deal: try_emplace only inserts once and would freeze
+                // the first sampled cards' ClusterCardsKey for all later iterations.
+                stage_to_player_cards_key_map_[stage].insert_or_assign(player_idx, std::move(key));
             }
         }
     }

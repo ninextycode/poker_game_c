@@ -28,6 +28,9 @@ public:
     size_t getHash() const;
     bool operator==(const ClusterCardsKey& other) const;
 
+    /** Cluster id per observed street (length 1–4: preflop … river). */
+    const vector<int>& getClustersOnObservedStages() const { return clusters_on_observed_stages_; }
+
     vector<byte> serialize() const;
     static ClusterCardsKey deserialize(const vector<byte>& bytes);
 

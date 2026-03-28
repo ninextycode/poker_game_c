@@ -1,9 +1,9 @@
 #include <iostream>
 #include "abstract/nodes/monte_carlo_wrap.h"
 #include "round_view/canonical_form_cards.h"
-#include "solver/action_id_as_chips_rules.h"
+#include "solver/game_node/action_id_as_chips_rules.h"
 #include "traversal/bfs_iterator.h"
-#include "solver/round_node.h"
+#include "solver/game_node/round_node.h"
 #include <set>
 #include <fstream>
 #include <unordered_set>

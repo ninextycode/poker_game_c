@@ -50,3 +50,6 @@ target_include_directories(solver_py PRIVATE ${pybind11_INCLUDE_DIRS})
 target_link_libraries(solver_py PRIVATE solver)
 set_target_properties(solver_py PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY ${PYTHON_LIBRARY_OUTPUT_DIRECTORY})
+
+# solver_py imports game_model_py at runtime (pybind shared types, e.g. BetType); build game_model_py first.
+add_dependencies(solver_py game_model_py)

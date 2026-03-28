@@ -1,6 +1,6 @@
-#include "solver/serialization_utils.h"
+#include "solver/binary_utils/serialization_utils.h"
 #include "abstract/regret_data/regret_data.h"
-#include "solver/binary_utils.h"
+#include "solver/binary_utils/binary_utils.h"
 
 #include <cstddef>
 #include <cstdint>

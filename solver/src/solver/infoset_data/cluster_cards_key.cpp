@@ -1,7 +1,7 @@
 #include "solver/infoset_data/cluster_cards_key.h"
 #include "solver/infoset_data/cards_cluster.h"
 #include "solver/infoset_data/hash_utils.h"
-#include "solver/binary_utils.h"
+#include "solver/binary_utils/binary_utils.h"
 #include "round_view/canonical_form_cards.h"
 #include "hand_data/hand.h"
 

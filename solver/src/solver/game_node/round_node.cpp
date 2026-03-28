@@ -1,8 +1,8 @@
-#include "solver/round_node.h"
+#include "solver/game_node/round_node.h"
 #include "abstract/nodes/game_node.h"
 #include "hand_data/card.h"
 #include "round_view/round_data.h"
-#include "solver/i_note_bet_size_rules.h"
+#include "solver/game_node/i_note_bet_size_rules.h"
 #include <cmath>
 #include <cstddef>
 #include <iomanip>

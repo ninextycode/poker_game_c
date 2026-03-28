@@ -1,4 +1,4 @@
-#include "solver/hollow_mccfr.h"
+#include "solver/mccfr/hollow_mccfr.h"
 
 RNGVariant HollowMCCFR::makeRNG(RNGType type) {
     uint64_t seed = std::random_device{}();
@@ -59,7 +59,7 @@ void HollowMCCFR::PlayerMCCFR::run() {
     ISKey root_node_key = root_node_->getInfoSetKey();
     auto [root_regret_it, _] = cfr_regred_data_.regret_data_.try_emplace(
         root_node_key,
-        root_node_->getChildren().size()
+        root_node_->getChildren().size()  // constructor argument for RegretData
     );
     RegretData& regret_data = root_regret_it->second;
     const vector<double>& strategy = regret_data.getRegretSumStrategy();
@@ -124,7 +124,7 @@ void HollowMCCFR::PlayerMCCFR::processPlayerNode() {
 
     auto [regret_it, _] = cfr_regred_data_.regret_data_.try_emplace(
         node_key,
-        children.size()
+        children.size()  // constructor argument for RegretData
     );
     RegretData& regret_data = regret_it->second;
     const vector<double>& strategy = regret_data.getRegretSumStrategy();
@@ -179,7 +179,7 @@ void HollowMCCFR::PlayerMCCFR::processOpponentNode() {
 
         auto [opp_regret_it, _] = cfr_regred_data_.regret_data_.try_emplace(
             node_key,
-            children.size()
+            children.size()  // constructor argument for RegretData
         );
         RegretData& regret_data = opp_regret_it->second;
         const vector<double>& strategy = regret_data.getRegretSumStrategy();

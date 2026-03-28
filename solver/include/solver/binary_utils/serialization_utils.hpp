@@ -1,6 +1,6 @@
 #pragma once
 
-#include "solver/binary_utils.h"
+#include "solver/binary_utils/binary_utils.h"
 
 #include <cstdint>
 #include <fstream>

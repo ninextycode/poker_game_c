@@ -1,7 +1,7 @@
 #if 0 // disable file
 
-#include "solver/round_node.h"
-#include "solver/action_id_as_chips_rules.h"
+#include "solver/game_node/round_node.h"
+#include "solver/game_node/action_id_as_chips_rules.h"
 #include "abstract/regret_data/regret_data_utils.h"
 #include <iostream>
 #include <iomanip>
