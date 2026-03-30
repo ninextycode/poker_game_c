@@ -1,7 +1,6 @@
 #pragma once
 
 #include "hand_data/stage.h"
-#include "solver/game_node/i_note_bet_size_rules.h"
 #include <cstddef>
 #include <vector>
 
@@ -9,9 +8,7 @@ using namespace std;
 
 class RoundView;
 
-
-
-class ActionIdAsChipsMapper : public IBetActionMapper {
+class ActionIdAsChipsMapper {
 public:
     struct BetSizeRules {
         vector<double> preflop_bet_sizes_bb;
@@ -51,10 +48,10 @@ public:
     static int getNBets(const RoundView& round_view);
 
     ActionIdAsChipsMapper(const BetSizeRules& bet_size_rules);
-    ~ActionIdAsChipsMapper() override = default;
+    ~ActionIdAsChipsMapper() = default;
 
-    int getBetSize(int action_id, const RoundView& round_view) const override;
-    vector<int> getLegalActions(const RoundView& round_view) const override;
+    int getBetSize(int action_id, const RoundView& round_view) const;
+    vector<int> getLegalActions(const RoundView& round_view) const;
 
 private:
     BetSizeRules bet_size_rules_;

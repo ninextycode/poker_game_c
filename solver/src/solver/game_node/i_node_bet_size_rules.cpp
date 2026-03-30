@@ -1,5 +1,6 @@
 #include "abstract/nodes/monte_carlo_wrap.h"
 #include "solver/game_node/i_note_bet_size_rules.h"
+#include "solver/game_node/action_id_as_chips_rules.h"
 #include "solver/game_node/round_node.h"
 #include "traversal/bfs_iterator.h"
 #include <set>
@@ -8,7 +9,7 @@
 
 bool CheckDuplicateActions::noDuplicateActions(
     double starting_stack, int n_players,
-    shared_ptr<IBetActionMapper> bet_size_rules
+    shared_ptr<ActionIdAsChipsMapper> bet_size_rules
 ) {
     auto root = make_shared<RoundNode>(
         starting_stack, n_players, bet_size_rules

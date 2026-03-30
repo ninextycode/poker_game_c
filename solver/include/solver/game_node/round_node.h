@@ -12,7 +12,7 @@
 
 using namespace std;
 
-class IBetActionMapper;
+class ActionIdAsChipsMapper;
 class RoundNode : public TypedGameNode<RoundNode> {
 public:
     static constexpr int SMALL_BLIND_SIZE = 500;
@@ -29,11 +29,11 @@ public:
 
     RoundNode(
         double starting_stack, int n_players,
-        shared_ptr<IBetActionMapper> bet_size_rules
+        shared_ptr<ActionIdAsChipsMapper> bet_size_rules
     );
 
     RoundNode(
-        shared_ptr<IBetActionMapper> bet_size_rules,
+        shared_ptr<ActionIdAsChipsMapper> bet_size_rules,
         Round&& round,
         array<bool, 52>&& available_cards,
         bool single_chance_action = false
@@ -51,6 +51,15 @@ public:
     shared_ptr<const RoundNode> applyActionTyped(int action) const override;
 
     shared_ptr<const RoundNode> applyActionLimitChances(int action) const;
+
+    /**
+     * Applies a sequence of chip increments via RoundView::collectBet (same as betting actions).
+     * Throws if the street completes before all entries in `bets` are applied.
+     */
+    shared_ptr<const RoundNode> applyStageBets(
+        const vector<int>& bets,
+        bool limit_chances
+    ) const;
 
     int getCurrentPlayer() const override;
     int getNumPlayers() const;
@@ -74,7 +83,7 @@ private:
         return arr;
     }();
 
-    shared_ptr<IBetActionMapper> bet_size_rules_;
+    shared_ptr<ActionIdAsChipsMapper> bet_size_rules_;
     
     Round round_;
     array<bool, 52> available_cards_;

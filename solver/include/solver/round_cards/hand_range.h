@@ -1,19 +1,16 @@
 #pragma once
 
 #include "hand_data/hand.h"
-#include "solver/rng.h"
 #include <array>
 #include <cstdint>
 #include <unordered_map>
 
 using namespace std;
 
-class HandSampler {
+class HandRange {
 public:
-    HandSampler(uint64_t seed);
-    ~HandSampler() = default;
-
-    Hand sampleRandomHand();
+    HandRange();
+    ~HandRange() = default;
 
     void setWeightsByCanonicalPreflop(const unordered_map<string, double>& weights);
 
@@ -22,9 +19,11 @@ public:
 
     double getWeight(uint8_t card1, uint8_t card2) const;
     double getWeight(uint8_t rank1, uint8_t rank2, bool suited) const;
+
+    static Hand getHandByIndex(size_t index);
+    double getWeightByIndex(size_t index) const;
+
 private:
-    uint64_t seed_;
-    rng::SplitMix64 rng_;
     size_t handToIndex(uint8_t card1, uint8_t card2) const;
     array<size_t, 12> offsuitHandToIndices(uint8_t rank1, uint8_t rank2) const;
     array<size_t, 4> suitedHandToIndices(uint8_t rank1, uint8_t rank2) const;

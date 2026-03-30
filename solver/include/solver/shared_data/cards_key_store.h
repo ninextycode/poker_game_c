@@ -39,6 +39,10 @@ public:
     void updateCards(const RoundCards& round_cards) {
         for (Stage stage = Stage::PREFLOP; stage <= Stage::RIVER; stage = Stage(stage + 1)) {
             for (int player_idx = 0; player_idx < round_cards.getNumberOfPlayers(); player_idx++) {
+                if (round_cards.isPlayerDead(player_idx)) {
+                    stage_to_player_cards_key_map_[stage].erase(player_idx);
+                    continue;
+                }
                 CK key = factory_->createCardsKey(round_cards, stage, player_idx);
                 // Must overwrite each deal: try_emplace only inserts once and would freeze
                 // the first sampled cards' ClusterCardsKey for all later iterations.

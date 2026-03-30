@@ -13,6 +13,8 @@
 #include "solver/infoset_data/cluster_cards_key_factory.h"
 #include "solver/infoset_data/hash_action_key.h"
 #include "solver/infoset_data/infoset_key.h"
+#include "solver/round_cards/card_sampler.h"
+#include "solver/round_cards/hand_range.h"
 #include "solver/round_cards/round_cards.h"
 #include "round_view/action_history.h"
 
@@ -20,6 +22,7 @@
 #include <cstddef>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -492,10 +495,73 @@ PYBIND11_MODULE(solver_py, m) {
             py::arg("player_idx")
         );
 
+    py::class_<HandRange>(m, "HandRange", "1326 weighted preflop hands (canonical indices).")
+        .def(py::init<>())
+        .def(
+            "set_weights_by_canonical_preflop",
+            &HandRange::setWeightsByCanonicalPreflop,
+            py::arg("weights")
+        )
+        .def(
+            "set_weight",
+            static_cast<void (HandRange::*)(uint8_t, uint8_t, double)>(&HandRange::setWeight),
+            py::arg("card1"),
+            py::arg("card2"),
+            py::arg("weight")
+        )
+        .def(
+            "set_weight_ranked",
+            static_cast<void (HandRange::*)(uint8_t, uint8_t, bool, double)>(&HandRange::setWeight),
+            py::arg("rank1"),
+            py::arg("rank2"),
+            py::arg("suited"),
+            py::arg("weight")
+        );
+
+    py::class_<CardSampler>(m, "CardSampler", "Random dealing: weighted hole cards and board runout.")
+        .def(
+            py::init<int, uint64_t>(),
+            py::arg("n_players"),
+            py::arg("seed"),
+            "Uniform random hole cards (no per-player range weights)."
+        )
+        .def(
+            py::init<vector<optional<HandRange>>, uint64_t>(),
+            py::arg("player_ranges"),
+            py::arg("seed"),
+            "Per-player optional HandRange (None = uniform over 1326). Same length as number of players."
+        )
+        .def("seed", &CardSampler::seed, py::arg("s"))
+        .def(
+            "sample_into_round_cards",
+            [](CardSampler& cs, RoundCards& rc) {
+                vector<Hand> hands;
+                array<uint8_t, 5> community_cards{};
+                cs.sampleRoundCards(hands, community_cards);
+                rc.updateCards(hands, community_cards);
+            },
+            py::arg("round_cards"),
+            "Deal hole cards and full board according to frozen state and weights; writes into round_cards."
+        )
+        .def("freeze_hand", &CardSampler::freezeHand, py::arg("player_idx"), py::arg("hand"))
+        .def("freeze_flop", &CardSampler::freezeFlop, py::arg("flop"))
+        .def("freeze_turn", &CardSampler::freezeTurn, py::arg("turn"))
+        .def("freeze_river", &CardSampler::freezeRiver, py::arg("river"))
+        .def("unfreeze_all", &CardSampler::unfreezeAll);
+
     py::class_<RoundCards>(m, "RoundCards", "Hole cards, board, and canonical card encodings per street.")
         .def(py::init<int>(), py::arg("n_players"))
-        .def("seed", &RoundCards::seed, py::arg("s"))
-        .def("sample_random_cards", &RoundCards::sampleRandomCards)
+        .def(
+            py::init<int, vector<int>>(),
+            py::arg("n_players"),
+            py::arg("dead_players"),
+            "Player indices in dead_players have no hole cards (e.g. folded preflop)."
+        )
+        .def("is_dead_player", &RoundCards::isPlayerDead, py::arg("player_idx"))
+        .def("flop_is_set", &RoundCards::isFlopSet)
+        .def("hands_are_set", &RoundCards::areHandsSet)
+        .def("turn_card_is_set", &RoundCards::isTurnSet)
+        .def("river_card_is_set", &RoundCards::isRiverSet)
         .def("reset", &RoundCards::reset)
         .def(
             "set_hands",
@@ -516,19 +582,40 @@ PYBIND11_MODULE(solver_py, m) {
             py::arg("player_hands")
         )
         .def(
+            "set_hand",
+            [](RoundCards& rc, int player_idx, const vector<uint8_t>& h) {
+                if (h.size() != 2) {
+                    throw invalid_argument("set_hand: hand must have length 2");
+                }
+                rc.setHand(player_idx, Hand{h[0], h[1]});
+            },
+            py::arg("player_idx"),
+            py::arg("hole_cards")
+        )
+        .def(
             "set_flop",
-            [](RoundCards& rc, const vector<uint8_t>& flop_py) {
+            [](RoundCards& rc, const vector<uint8_t>& flop_py, bool keep_next_stages) {
                 if (flop_py.size() != 3) {
                     throw invalid_argument("set_flop: flop must have length 3");
                 }
                 array<uint8_t, 3> flop = {flop_py[0], flop_py[1], flop_py[2]};
-                rc.setFlop(flop);
+                rc.setFlop(flop, keep_next_stages);
             },
-            py::arg("flop")
+            py::arg("flop"),
+            py::arg("keep_next_stages") = true
         )
-        .def("set_turn", &RoundCards::setTurn, py::arg("turn_card"))
+        .def(
+            "set_turn",
+            static_cast<void (RoundCards::*)(uint8_t, bool)>(&RoundCards::setTurn),
+            py::arg("turn_card"),
+            py::arg("keep_next_stages") = true
+        )
         .def("set_river", &RoundCards::setRiver, py::arg("river_card"))
         .def("get_number_of_players", &RoundCards::getNumberOfPlayers)
+        .def("get_dead_players", &RoundCards::getDeadPlayers)
+        .def("get_alive_players", &RoundCards::getAlivePlayers)
+        .def("is_player_alive", &RoundCards::isPlayerAlive, py::arg("player_idx"))
+        .def("get_player_alive_mask", &RoundCards::getPlayerAliveMask)
         .def(
             "update_cards",
             [](RoundCards& rc, const vector<vector<uint8_t>>& hands_py, const vector<uint8_t>& comm_py) {

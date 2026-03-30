@@ -256,8 +256,8 @@ vector<double> HollowTerminalNode::getRoundEV() const {
             total_equity[players[0]] += pot.amount;
         } else {
             vector<double> pot_equity = player_equity_store_->getEquity(stage_, players);
-            for (const int& player_idx : players) {
-                total_equity[player_idx] += pot_equity[player_idx] * pot.amount;
+            for (size_t i = 0; i < players.size(); ++i) {
+                total_equity[players[i]] += pot_equity[i] * pot.amount;
             }
         }
     }

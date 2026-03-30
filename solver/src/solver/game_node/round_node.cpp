@@ -2,7 +2,8 @@
 #include "abstract/nodes/game_node.h"
 #include "hand_data/card.h"
 #include "round_view/round_data.h"
-#include "solver/game_node/i_note_bet_size_rules.h"
+#include "solver/game_node/action_id_as_chips_rules.h"
+#include "hand_data/stage.h"
 #include <cmath>
 #include <cstddef>
 #include <iomanip>
@@ -90,7 +91,7 @@ RoundNode::ActionType RoundNode::getActionType(
 
 RoundNode::RoundNode(
     double starting_stack, int n_players,
-    shared_ptr<IBetActionMapper> bet_size_rules
+    shared_ptr<ActionIdAsChipsMapper> bet_size_rules
 ):
     bet_size_rules_(std::move(bet_size_rules)),
 
@@ -123,7 +124,7 @@ void RoundNode::postBlinds() {
 
 
 RoundNode::RoundNode(
-    shared_ptr<IBetActionMapper> bet_size_rules,
+    shared_ptr<ActionIdAsChipsMapper> bet_size_rules,
     Round&& round,
     array<bool, 52>&& available_cards,
     bool single_chance_action
@@ -224,6 +225,36 @@ shared_ptr<const RoundNode> RoundNode::applyActionLimitChances(int action) const
     );
 }
 
+shared_ptr<const RoundNode> RoundNode::applyStageBets(
+    const vector<int>& bets,
+    bool limit_chances
+) const {
+    if (node_type_ != Type::Decision || action_type_ != ActionType::MAKE_BET) {
+        throw logic_error("RoundNode::applyStageBets requires a betting decision node");
+    }
+    Round r = round_;
+    array<bool, 52> cards = available_cards_;
+    for (size_t i = 0; i < bets.size(); ++i) {
+        if (r.view().getCurrentPlayerIdx() < 0) {
+            throw logic_error("RoundNode::applyStageBets: no player to act");
+        }
+        if (r.view().getCurrentStage() == Stage::SHOWDOWN) {
+            throw logic_error("RoundNode::applyStageBets: unexpected showdown");
+        }
+        r.view().collectBet(bets[i]);
+        if (r.view().stageFinished() && i + 1 < bets.size()) {
+            throw logic_error(
+                "RoundNode::applyStageBets: betting round ended before all bets were applied"
+            );
+        }
+    }
+    return make_shared<RoundNode>(
+        bet_size_rules_,
+        std::move(r),
+        std::move(cards),
+        limit_chances
+    );
+}
 
 void RoundNode::applyActionToRound(
     Round& update_round,

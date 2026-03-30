@@ -1,11 +1,12 @@
-#include "solver/round_cards/hand_sampler.h"
+#include "solver/round_cards/hand_range.h"
 
 #include <algorithm>
 #include <stdexcept>
+#include <string>
 
 using namespace std;
 
-constinit const array<Hand, 1326> HandSampler::index_to_hand_ = [] {
+constinit const array<Hand, 1326> HandRange::index_to_hand_ = [] {
     array<Hand, 1326> out{};
     size_t i = 0;
     for (uint8_t high = 1; high < 52; ++high) {
@@ -17,11 +18,11 @@ constinit const array<Hand, 1326> HandSampler::index_to_hand_ = [] {
     return out;
 }();
 
-HandSampler::HandSampler(uint64_t seed) : seed_(seed), rng_(seed) {
+HandRange::HandRange() {
     probability_weights_.fill(1.0);
 }
 
-size_t HandSampler::handToIndex(uint8_t card1, uint8_t card2) const {
+size_t HandRange::handToIndex(uint8_t card1, uint8_t card2) const {
     if (card1 == card2) {
         throw invalid_argument("HandSampler::handToIndex: duplicate card");
     }
@@ -30,7 +31,7 @@ size_t HandSampler::handToIndex(uint8_t card1, uint8_t card2) const {
     return static_cast<size_t>(high) * (high - 1) / 2 + low;
 }
 
-array<size_t, 6> HandSampler::pairHandToIndices(uint8_t rank) const {
+array<size_t, 6> HandRange::pairHandToIndices(uint8_t rank) const {
     if (rank > 12) {
         throw invalid_argument("HandSampler::pairHandToIndices: rank must be in [0, 12]");
     }
@@ -46,7 +47,7 @@ array<size_t, 6> HandSampler::pairHandToIndices(uint8_t rank) const {
     return out;
 }
 
-array<size_t, 4> HandSampler::suitedHandToIndices(uint8_t rank1, uint8_t rank2) const {
+array<size_t, 4> HandRange::suitedHandToIndices(uint8_t rank1, uint8_t rank2) const {
     const uint8_t r_high = max(rank1, rank2);
     const uint8_t r_low = min(rank1, rank2);
     if (r_high > 12 || r_low > 12) {
@@ -64,7 +65,7 @@ array<size_t, 4> HandSampler::suitedHandToIndices(uint8_t rank1, uint8_t rank2) 
     return out;
 }
 
-array<size_t, 12> HandSampler::offsuitHandToIndices(uint8_t rank1, uint8_t rank2) const {
+array<size_t, 12> HandRange::offsuitHandToIndices(uint8_t rank1, uint8_t rank2) const {
     const uint8_t r_high = max(rank1, rank2);
     const uint8_t r_low = min(rank1, rank2);
     if (r_high > 12 || r_low > 12) {
@@ -86,7 +87,7 @@ array<size_t, 12> HandSampler::offsuitHandToIndices(uint8_t rank1, uint8_t rank2
     return out;
 }
 
-void HandSampler::setWeightsByCanonicalPreflop(const unordered_map<string, double>& weights) {
+void HandRange::setWeightsByCanonicalPreflop(const unordered_map<string, double>& weights) {
     for (const auto& [canonical_hand, weight] : weights) {
         uint8_t rank1 = Card::charToRank(canonical_hand[0]);
         uint8_t rank2 = Card::charToRank(canonical_hand[1]);
@@ -95,11 +96,11 @@ void HandSampler::setWeightsByCanonicalPreflop(const unordered_map<string, doubl
     }
 }
 
-void HandSampler::setWeight(uint8_t card1, uint8_t card2, double weight) {
+void HandRange::setWeight(uint8_t card1, uint8_t card2, double weight) {
     probability_weights_[handToIndex(card1, card2)] = weight;
 }
 
-void HandSampler::setWeight(uint8_t rank1, uint8_t rank2, bool suited, double weight) {
+void HandRange::setWeight(uint8_t rank1, uint8_t rank2, bool suited, double weight) {
     const uint8_t r_high = max(rank1, rank2);
     const uint8_t r_low = min(rank1, rank2);
     if (r_high == r_low) {
@@ -117,11 +118,11 @@ void HandSampler::setWeight(uint8_t rank1, uint8_t rank2, bool suited, double we
     }
 }
 
-double HandSampler::getWeight(uint8_t card1, uint8_t card2) const {
+double HandRange::getWeight(uint8_t card1, uint8_t card2) const {
     return probability_weights_[handToIndex(card1, card2)];
 }
 
-double HandSampler::getWeight(uint8_t rank1, uint8_t rank2, bool suited) const {
+double HandRange::getWeight(uint8_t rank1, uint8_t rank2, bool suited) const {
     const uint8_t r_high = max(rank1, rank2);
     const uint8_t r_low = min(rank1, rank2);
     if (r_high == r_low) {
@@ -136,20 +137,10 @@ double HandSampler::getWeight(uint8_t rank1, uint8_t rank2, bool suited) const {
     return getMeanWeight(idxs);
 }
 
-Hand HandSampler::sampleRandomHand() {
-    double sum = 0.0;
-    for (double w : probability_weights_) {
-        sum += w;
-    }
-    if (sum <= 0.0) {
-        throw runtime_error("HandSampler::sampleRandomHand: total weight is not positive");
-    }
-    double r = rng_.uniform01() * sum;
-    for (size_t i = 0; i < 1326; ++i) {
-        r -= probability_weights_[i];
-        if (r <= 0.0) {
-            return index_to_hand_[i];
-        }
-    }
-    return index_to_hand_[1325];
+Hand HandRange::getHandByIndex(size_t index) {
+    return HandRange::index_to_hand_[index];
+}
+
+double HandRange::getWeightByIndex(size_t index) const {
+    return probability_weights_[index];
 }

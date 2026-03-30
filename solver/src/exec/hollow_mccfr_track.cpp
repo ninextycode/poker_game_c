@@ -5,9 +5,12 @@
 #include "solver/infoset_data/cards_cluster.h"
 #include "solver/infoset_data/cluster_cards_key_factory.h"
 #include "solver/game_node/round_node.h"
+#include "solver/round_cards/card_sampler.h"
+#include "solver/round_cards/round_cards.h"
 
 #include <CLI/CLI.hpp>
 
+#include <array>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -19,6 +22,7 @@
 #include <optional>
 #include <sstream>
 #include <system_error>
+#include <vector>
 
 using namespace std;
 
@@ -279,13 +283,17 @@ int main(int argc, char** argv) {
 
     RoundCards round_cards = RoundCards(n_players);
     uint64_t k_round_cards_seed = 1;
-    round_cards.seed(k_round_cards_seed);
+    CardSampler card_sampler(n_players, k_round_cards_seed);
+    card_sampler.seed(k_round_cards_seed);
 
     const auto iter_t0 = chrono::steady_clock::now();
     auto last_log_t = iter_t0;
 
     for (int i = 1; i <= n_iterations; ++i) {
-        round_cards.sampleRandomCards();
+        vector<Hand> hands;
+        array<uint8_t, 5> community_cards{};
+        card_sampler.sampleRoundCards(hands, community_cards);
+        round_cards.updateCards(hands, community_cards);
         player_equity_store->updateCards(round_cards);
         cards_key_store->updateCards(round_cards);
 

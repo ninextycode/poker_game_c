@@ -1,5 +1,8 @@
 #include "solver/shared_data/player_equity_store.h"
+#include "hand_data/card.h"
 #include "ompeval/EquityCalculator.h"
+
+#include <bit>
 
 
 PlayerEquityStore::PlayerEquityStore(
@@ -11,18 +14,54 @@ PlayerEquityStore::PlayerEquityStore(
 void PlayerEquityStore::updateCards(
     const RoundCards& round_cards
 ) {
-    const vector<Hand>& hands = round_cards.getPlayerHands();
+    stage_to_player_equity_.clear();
+
     const array<uint8_t, 5>& community_cards = round_cards.getCommunityCards();
+    const vector<int>& alive = round_cards.getAlivePlayers();
+    const int k = static_cast<int>(alive.size());
+    if (k < 2) {
+        stage_to_player_equity_[Stage::SHOWDOWN] = stage_to_player_equity_[Stage::RIVER];
+        return;
+    }
 
-    uint64_t end_player_mask = 1 << hands.size();
-
+    const uint32_t n_subsets = 1u << k;
     for (Stage stage = Stage::PREFLOP; stage <= Stage::RIVER; stage=Stage(stage + 1)) {
-        for (uint64_t player_mask = 0; player_mask < end_player_mask; player_mask++) {
-            vector<int> indices = playerMaskToIndices(player_mask);
-            if (indices.size() < 2) { continue; }
+        for (uint32_t sub = 0; sub < n_subsets; ++sub) {
+            if (std::popcount(sub) < 2) {
+                continue;
+            }
 
-            vector<double> equity = calculateEquity(stage, indices, hands, community_cards);
-            stage_to_player_equity_[stage][player_mask] = equity;
+            uint64_t player_mask = 0;
+            for (int j = 0; j < k; ++j) {
+                if (sub & (1u << j)) {
+                    player_mask |= 1ULL << alive[j];
+                }
+            }
+
+            vector<int> indices = playerMaskToIndices(static_cast<uint16_t>(player_mask));
+            if (indices.size() < 2) {
+                continue;
+            }
+
+            bool skip = false;
+            for (int player_idx : indices) {
+                if (!round_cards.isPlayerAlive(player_idx) || !round_cards.isHandSet(player_idx)) {
+                    skip = true;
+                    break;
+                }
+            }
+            if (skip) {
+                continue;
+            }
+
+            vector<Hand> hands_parallel;
+            hands_parallel.reserve(indices.size());
+            for (int player_idx : indices) {
+                hands_parallel.push_back(round_cards.getPlayerHand(player_idx));
+            }
+
+            vector<double> equity = calculateEquity(stage, indices, hands_parallel, community_cards);
+            stage_to_player_equity_[stage][static_cast<uint16_t>(player_mask)] = equity;
         }
     }
 
@@ -35,7 +74,8 @@ const vector<double>& PlayerEquityStore::getEquity(
     Stage stage,
     vector<int> players
 ) const {
-    return stage_to_player_equity_.at(stage).at(indicesToPlayerMask(players));
+    const auto& by_mask = stage_to_player_equity_.at(stage);
+    return by_mask.at(indicesToPlayerMask(players));
 }
 
 
@@ -48,9 +88,10 @@ vector<double> PlayerEquityStore::calculateEquity(
     ompeval::EquityCalculator calculator;
     vector<ompeval::CardRange> ranges;
 
-    for (int player : players) {
+    // hands[k] corresponds to players[k] (parallel order for ompeval).
+    for (size_t i = 0; i < players.size(); ++i) {
         ranges.push_back(
-            ompeval::CardRange({hands[player]})
+            ompeval::CardRange({hands[i]})
         );
     }
 

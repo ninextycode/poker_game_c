@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "solver/game_node/action_id_as_chips_rules.h"
+#include "solver/game_node/i_note_bet_size_rules.h"
 #include "round_view/round_view.h"
 
 using namespace std;
