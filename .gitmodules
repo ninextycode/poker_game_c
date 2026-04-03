@@ -19,3 +19,6 @@
 [submodule "extern/gtl"]
 	path = extern/gtl
 	url = https://github.com/greg7mdp/gtl.git
+[submodule "extern/pthash"]
+	path = extern/pthash
+	url = https://github.com/jermp/pthash
