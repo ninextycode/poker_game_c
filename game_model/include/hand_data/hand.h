@@ -7,6 +7,7 @@ using namespace std;
 typedef array<uint8_t, 2> Hand;
 
 static constexpr Hand EMPTY_HAND = {Card::NOT_SET, Card::NOT_SET};
+static constexpr int EMPTY_HAND_INDEX = Card::NOT_SET * 52 + Card::NOT_SET;
 
 // Converts a Hand to a uint8_t array representation.
 // inline array<uint8_t, 2> toUInt8Hand(const Hand& hand) {

@@ -304,11 +304,11 @@ bool HandData::allHandsDealt() const {
     return game_cards_.allHandsDealt();
 };
 
-vector<Pot> HandData::getPots() const {
+vector<Pot<>> HandData::getPots() const {
     return bet_collector_.getTotalPots();
 }
 
-vector<Pot> HandData::getPotsBeforeCurrentStage() const {
+vector<Pot<>> HandData::getPotsBeforeCurrentStage() const {
     return bet_collector_.getPotsBeforeCurrentStage();
 }
 
@@ -363,7 +363,7 @@ vector<int> HandData::getPlayerInitialStacks() const {
     return initial_stacks;
 }
 
-vector<Pot> HandData::getWinningsPots() const {
+vector<Pot<>> HandData::getWinningsPots() const {
     return winning_pots_;
 }
 
@@ -372,10 +372,10 @@ vector<int> HandData::getHandRanks() const {
 }
 		
 vector<PotEquity> HandData::getPotsEquity() const {
-    vector<Pot> pots = getPots();
+    vector<Pot<>> pots = getPots();
     vector<PotEquity> pot_equities;
 
-    for (Pot& pot : pots) {
+    for (Pot<>& pot : pots) {
         vector<double> equity = game_cards_.getEquity(pot.players);
         pot_equities.push_back(
             PotEquity{

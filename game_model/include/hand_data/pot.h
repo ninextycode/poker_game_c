@@ -5,12 +5,14 @@
 using namespace std;
 
 
+template<typename T = int>
 class Pot {
 public:
     Pot() = default;
-    Pot(const vector<int>& players, int amount);
+    Pot(const vector<int>& players, T amount)
+        : players(players), amount(amount) {}
     vector<int> players;
-    int amount = 0;
+    T amount = 0;
 
     bool operator==(const Pot& other) const {
         return players == other.players && amount == other.amount;
@@ -19,6 +21,6 @@ public:
 
 
 struct PotEquity {
-    Pot pot;
+    Pot<> pot;
     vector<double> equity;
 };

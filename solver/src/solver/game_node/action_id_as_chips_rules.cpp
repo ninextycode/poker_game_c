@@ -161,7 +161,7 @@ vector<int> ActionIdAsChipsMapper::getPreflopLegalActions(
     must_keep_actions.push_back(true);
 
     int effective_stack = round_view.getCurrentPlayerEffectiveStack();
-    int actual_stack = round_view.getCurrentPlayerStack();
+    int actual_stack = round_view.getCurrentPlayerStackChips();
     bool call_is_allin = to_call >= effective_stack;
     if (call_is_allin || round_view.onlyCallOrFold()) { return legal_actions; }
 
@@ -237,7 +237,7 @@ vector<int> ActionIdAsChipsMapper::getPostflopLegalActions(
     must_keep_actions.push_back(true);
 
     int effective_stack = round_view.getCurrentPlayerEffectiveStack();
-    int actual_stack = round_view.getCurrentPlayerStack();
+    int actual_stack = round_view.getCurrentPlayerStackChips();
     bool call_is_allin = to_call >= effective_stack;
     if (call_is_allin || round_view.onlyCallOrFold()) { return legal_actions; }
 
@@ -290,7 +290,7 @@ vector<int> ActionIdAsChipsMapper::getPostflopLegalActions(
             int facing_bet = to_call + already_bet;
             total_bet_after_action = int(round(bet_size_relative * facing_bet));
         } else {
-            int pot = round_view.getTotalPot();
+            int pot = round_view.getTotalPotChips();
             total_bet_after_action = int(round(bet_size_relative * pot));
         }
         int bet_size = total_bet_after_action - already_bet;
@@ -369,7 +369,7 @@ bool ActionIdAsChipsMapper::sprAllinLimitReached(
     
     int effective_stack = round_view.getCurrentPlayerEffectiveStack();
     if (effective_stack <= bet_size) { return true; }
-    int pot = round_view.getTotalPot();
+    int pot = round_view.getTotalPotChips();
     int bet_to_call = round_view.getCurrentPlayerValueToCall();
     int stack_after_bet = effective_stack - bet_size;
     int pot_after_bet_called = pot + bet_size + (bet_size - bet_to_call);
@@ -394,7 +394,7 @@ int ActionIdAsChipsMapper::getGeometricBetSize(
     }
 
     double stack = round_view.getCurrentPlayerEffectiveStack();
-    double pot = round_view.getTotalPot();
+    double pot = round_view.getTotalPotChips();
     double to_call = round_view.getCurrentPlayerValueToCall();
     stack = stack - to_call;
     pot = pot + to_call;
@@ -412,7 +412,7 @@ vector<int> ActionIdAsChipsMapper::mergeCloseBets(
     const vector<bool>& must_keep_actions,
     const RoundView& round_view
 ) const {
-    int pot = round_view.getTotalPot();
+    int pot = round_view.getTotalPotChips();
     double threshold = bet_size_rules_.epsilon_merge_threshold * pot;
 
     // Create pairs of (bet_size, must_keep) and sort by bet_size

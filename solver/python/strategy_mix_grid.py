@@ -138,7 +138,14 @@ def sort_actions_cold_to_hot(action_ids: Sequence[int]) -> list[int]:
 
 @dataclass
 class StrategyMixGridResult:
-    """Aggregated regret-sum strategy per 13×13 cell (mean over concrete combos in cell)."""
+    """
+    Aggregated regret-sum strategy per 13×13 cell (mean over concrete combos in cell).
+
+    Miss breakdown:
+    - ``misses_cluster_key``: canonical hand/board not in cluster map (``try_build_infoset_key``).
+    - ``misses_no_regret``: cluster key ok, but checkpoint has no row for that infoset key.
+    - ``misses_len_mismatch``: regret length ≠ current legal action count (unexpected).
+    """
 
     legal_actions: list[int]
     action_order: list[int]
@@ -146,6 +153,9 @@ class StrategyMixGridResult:
     counts: np.ndarray  # shape (13, 13), number of combos averaged per cell
     hits: int
     misses: int
+    misses_cluster_key: int = 0
+    misses_no_regret: int = 0
+    misses_len_mismatch: int = 0
 
 
 @dataclass
@@ -242,8 +252,8 @@ def _infer_board_from_explorer_for_stage(
     """
     Community cards for ``stage`` using the five-slot layout (flop = first 3, then turn, river).
 
-    At a **Decision** node, reads from the current infoset (``round_cards`` is often stale
-    after tree navigation). Otherwise uses ``explorer.round_cards.get_community_board()``.
+    At a **Decision** node, reads from ``RoundNode.get_community_cards()`` (``round_cards``
+    is often stale after tree navigation). Otherwise uses ``explorer.round_cards.get_community_board()``.
     """
     exp = _expected_community_len(stage)
     if exp is None:
@@ -251,7 +261,7 @@ def _infer_board_from_explorer_for_stage(
     if exp == 0:
         return []
     if explorer.node.get_type() == sp.GameNodeType.Decision:
-        cc = [int(x) for x in explorer.node.get_current_player_infoset().get_community_cards()]
+        cc = [int(x) for x in explorer.node.get_community_cards()]
     else:
         cc = list(explorer.round_cards.get_community_board())
     ns = int(sp.CARD_NOT_SET)
@@ -263,6 +273,26 @@ def _infer_board_from_explorer_for_stage(
             "Pass board=[...] with that many card indices, or sync round_cards from the infoset."
         )
     return b
+
+
+def action_key_from_regret_map_matching_flop_street(
+    regret_map: Mapping[sp.ClusterInfosetKey, object],
+    flop_street: Sequence[int],
+) -> sp.HashActionKey | None:
+    """
+    Return a :class:`HashActionKey` from the checkpoint whose **flop** street (``get_action_history()[1]``)
+    equals ``flop_street``. Training stores betting history on keys this way; using it for grid lookups
+    keeps **preflop** (and hashed prefix) aligned with the regret file even when the live tree infoset
+    differs.
+    """
+    want = list(flop_street)
+    for k in regret_map:
+        hist = k.action_key().get_action_history()
+        if len(hist) < 2:
+            continue
+        if list(hist[1]) == want:
+            return k.action_key()
+    return None
 
 
 def _resolve_board_for_stage(
@@ -298,6 +328,7 @@ def collect_strategy_mix_grid(
     *,
     blocked: set[int] | None = None,
     board: Sequence[int] | None = None,
+    action_key: sp.HashActionKey | None = None,
 ) -> StrategyMixGridResult:
     """
     At the current **decision** node, average regret-sum strategies over all hero hole pairs
@@ -309,8 +340,20 @@ def collect_strategy_mix_grid(
     ``blocked`` defaults to the community cards plus any
     extra dead cards you pass.
 
+    If ``action_key`` is set, it is used for :class:`ClusterInfosetKey` lookups instead of
+    ``HashActionKey.from_round_actions(infoset.get_action_history())`` — e.g. take it from a
+    matching checkpoint key via :func:`action_key_from_regret_map_matching_flop_street` so
+    **preflop** matches the serialized regret map.
+
     Hands whose canonical cards are missing from the **cluster map** (or missing regret data)
     are skipped like a regret miss — they do not crash the run.
+
+    **Why many misses even after millions of MCCFR iterations:** each iteration updates regrets
+    for infosets **visited on that traversal**, not for every possible hero hole-card combination.
+    The grid enumerates ~``C(49,2)`` concrete pairs at this flop; many map to cluster keys that
+    were **never reached** in training, so the checkpoint has no row for that key. Use
+    ``misses_cluster_key`` / ``misses_no_regret`` / ``misses_len_mismatch`` to see which case
+    dominates.
     """
     if explorer.node.get_type() != sp.GameNodeType.Decision:
         raise RuntimeError("collect_strategy_mix_grid requires a decision node")
@@ -323,7 +366,8 @@ def collect_strategy_mix_grid(
     blocked_set |= set(board_list)
 
     info = explorer.node.get_current_player_infoset()
-    action_key = sp.HashActionKey.from_round_actions(info.get_action_history())
+    if action_key is None:
+        action_key = sp.HashActionKey.from_round_actions(info.get_action_history())
     legal = list(explorer.get_legal_actions())
     n_act = len(legal)
 
@@ -334,6 +378,9 @@ def collect_strategy_mix_grid(
     counts = np.zeros((13, 13), dtype=np.int32)
     hits = 0
     misses = 0
+    misses_cluster_key = 0
+    misses_no_regret = 0
+    misses_len_mismatch = 0
 
     rc = sp.RoundCards(1)
     factory = explorer.cluster_cards_key_factory
@@ -346,14 +393,17 @@ def collect_strategy_mix_grid(
             key = try_build_infoset_key_single_hero(factory, rc, stage, action_key)
             if key is None:
                 misses += 1
+                misses_cluster_key += 1
                 continue
             rd = rmap.get(key)
             if rd is None:
                 misses += 1
+                misses_no_regret += 1
                 continue
             probs = list(rd.get_regret_sum_strategy())
             if len(probs) != n_act:
                 misses += 1
+                misses_len_mismatch += 1
                 continue
             hits += 1
             ci, cj = chart_cell_indices(c1, c2)
@@ -373,6 +423,9 @@ def collect_strategy_mix_grid(
         counts=counts,
         hits=hits,
         misses=misses,
+        misses_cluster_key=misses_cluster_key,
+        misses_no_regret=misses_no_regret,
+        misses_len_mismatch=misses_len_mismatch,
     )
 
 
@@ -624,6 +677,25 @@ def discrete_action_colors(
     return out
 
 
+def _strategy_mix_legend_labels(
+    order: Sequence[int],
+    big_blind_chips: int | float | None,
+) -> tuple[list[str], str]:
+    """Return (legend strings, legend title). ``big_blind_chips`` is chip value of one BB."""
+    if big_blind_chips is None or not float(big_blind_chips) > 0:
+        return [str(a) for a in order], "action id"
+    bb = float(big_blind_chips)
+    labels: list[str] = []
+    for a in order:
+        if a == -1:
+            labels.append("fold")
+        elif a == 0:
+            labels.append("check")
+        else:
+            labels.append(f"{a / bb:g} bb")
+    return labels, "action"
+
+
 def plot_strategy_mix_grid(
     result: StrategyMixGridResult | WeightedStrategyMixGridResult,
     *,
@@ -638,9 +710,11 @@ def plot_strategy_mix_grid(
     figsize: tuple[float, float] = (10, 10),
     cell_gap: float = 0.06,
     ax: plt.Axes | None = None,
+    big_blind_chips: int | float | None = None,
 ) -> tuple[Figure, plt.Axes]:
     """
-    Draw a 13×13 grid: each cell stacks colored bands **horizontally** (strategy mix left→right).
+    Draw a 13×13 grid: each cell stacks colored bands **horizontally** (strategy mix left→right:
+    largest bet/raise on the left, then smaller bets, then check, then fold).
 
     Top-left is AA; bottom-right is 22; suited upper triangle; offsuit lower triangle.
     ``cell_gap`` is extra space between cells (in the same units as one cell width = 1).
@@ -652,9 +726,14 @@ def plot_strategy_mix_grid(
     Colored bands are **bottom-anchored** within each cell (the empty margin sits above the bar).
 
     Pass ``ax`` to draw into an existing axes (e.g. ``fig.subplots(1, 2)`` for two charts).
+
+    Pass ``big_blind_chips`` (chip size of one big blind from ``RoundNode.get_big_blind_value()``)
+    to show fold/check and positive chip actions in the legend as ``bb`` instead of raw ids.
     """
     legal = result.legal_actions
     order = result.action_order
+    # Left→right: hot (large bets) … cold (small bets) … check … fold; colormap still uses `order`.
+    display_order = list(reversed(order))
     colors = discrete_action_colors(order, cmap_name=cmap_name)
     idx_in_legal = {a: i for i, a in enumerate(legal)}
 
@@ -725,7 +804,7 @@ def plot_strategy_mix_grid(
             # Anchor colored bands on that edge: rectangle bottom-left y = y0 + 1 - bar_h.
             y_bar = y0 + 1.0 - bar_h
             x_cur = x0
-            for a in order:
+            for a in display_order:
                 li = idx_in_legal[a]
                 p = result.mix[i, j, li]
                 if np.isnan(p) or p <= 0:
@@ -761,15 +840,16 @@ def plot_strategy_mix_grid(
 
     handles = [
         plt.Rectangle((0, 0), 1, 1, facecolor=colors[a], edgecolor="0.3")
-        for a in order
+        for a in display_order
     ]
+    legend_labels, legend_title = _strategy_mix_legend_labels(display_order, big_blind_chips)
     ax.legend(
         handles,
-        [str(a) for a in order],
+        legend_labels,
         loc="upper left",
         bbox_to_anchor=(1.02, 1.0),
         fontsize=8,
-        title="action id",
+        title=legend_title,
     )
 
     title_lines: list[str] = []

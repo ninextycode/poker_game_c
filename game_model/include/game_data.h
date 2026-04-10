@@ -77,7 +77,7 @@ public:
     int getBigBlind() const;
 
 private:    
-    SPot convertPot(const Pot& pot);
+    SPot convertPot(const Pot<int>& pot);
 
     int getNActivePlayers();
     void updatePlayerIndices();

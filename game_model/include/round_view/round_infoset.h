@@ -12,8 +12,6 @@
 using namespace std;
 using json = nlohmann::json;
 
-
-
 class RoundView;
 
 class IRoundInfoSet {
@@ -22,7 +20,7 @@ public:
 
     virtual const RoundActions& getActionHistory() const = 0;
 
-    virtual vector<uint8_t> getCanonicalFormCards() const;
+    virtual vector<uint8_t> getCanonicalFormCards() const = 0;
 
     string toJsonString() const;
     json toJson() const;
@@ -31,12 +29,7 @@ public:
 
     static array<byte, 4> intToBytes(int value);
     static int bytesToInt(const array<byte, 4>& bytes);
-
-protected:
-    virtual const Hand& getHand() const = 0;
-    virtual const vector<uint8_t>& getCommunityCards() const = 0;
 };
-
 
 class IRoundInfoSetRep {
 public:
@@ -44,21 +37,24 @@ public:
     virtual string toString(const IRoundInfoSet& is) const = 0;
 };
 
-
 class InfoSetIdRep : public IRoundInfoSetRep {
 public:
-    uint64_t operator() (const IRoundInfoSet& is) const noexcept override;
+    uint64_t operator() (const IRoundInfoSet& round_info_set) const noexcept override;
     string toString(const IRoundInfoSet& is) const override { return is.toJsonString(); }
 };
 
-
-
 class RoundInfoSet : public IRoundInfoSet {
 public:
+    /** Build from raw hand + board; stores only stage-dependent canonical cards + history. */
     RoundInfoSet(
         const Hand& hand,
         const vector<uint8_t>& community_cards,
         const RoundActions& action_history
+    );
+
+    explicit RoundInfoSet(
+        vector<uint8_t> canonical_form_cards,
+        RoundActions action_history
     );
 
     const vector<uint8_t>& getCanonicalFormCardsRef() const;
@@ -68,25 +64,16 @@ public:
 
     static RoundInfoSet fromBytes(const vector<byte>& bytes);
 
-    const Hand& getHand() const override;
-    const vector<uint8_t>& getCommunityCards() const override;
-
 private:
-    Hand hand_;
-    vector<uint8_t> community_cards_;
     vector<uint8_t> canonical_form_cards_;
-
     RoundActions action_history_;
 };
-
 
 class RoundInfoSetView : public IRoundInfoSet {
 public:
     explicit RoundInfoSetView(const RoundView& round_view);
     const RoundActions& getActionHistory() const override;
-
-    const Hand& getHand() const override;
-    const vector<uint8_t>& getCommunityCards() const override;
+    vector<uint8_t> getCanonicalFormCards() const override;
 
 private:
     const RoundView* round_view_;

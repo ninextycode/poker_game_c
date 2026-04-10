@@ -34,7 +34,7 @@ BetType BetView::decideBetType(int player_idx, int amount) const {
         }
     }
 
-    int potential_total_round_bet = getPlayerBetCurrentStage(player_idx) + amount;
+    int potential_total_round_bet = getPlayerBetChipsCurrentStage(player_idx) + amount;
     bool is_allin = amount == data_ref().players_data_.stack[player_idx];
     bool is_check_or_call = potential_total_round_bet <= data_ref().to_call_;
 
@@ -106,7 +106,7 @@ void BetView::collectBet(int player_idx, int amount, BetType bet_type) {
         bet_type == SMALL_BLIND_ALLIN ||
         bet_type == BIG_BLIND_ALLIN;
 
-    bool is_proper_raise = getTotalPlayerBet(player_idx) >= getMinRaiseTo();
+    bool is_proper_raise = getTotalPlayerBetChips(player_idx) >= getMinRaiseToChips();
     data_ref().players_data_.allin[player_idx] = is_allin;
 
     if (is_allin_not_blind && !is_proper_raise) {
@@ -141,11 +141,11 @@ void BetView::advanceToNextStage() {
     data_ref().last_possible_raiser_idx_ = -1;
 }
 
-int BetView::getValueToCall() const {
+int BetView::getValueToCallChips() const {
     return data_ref().to_call_;
 }
 
-int BetView::getMinRaiseTo() const {
+int BetView::getMinRaiseToChips() const {
     if (onlyCallOrFold()) { return -1; }
     return data_ref().min_raise_to_;
 }
@@ -158,27 +158,27 @@ bool BetView::needBigBlind() const {
     return data_ref().need_big_blind_;
 }
 
-int BetView::getPreviousRoundsPlayerBet(int player_idx) const {
+int BetView::getPreviousRoundsPlayerBetChips(int player_idx) const {
     return data_ref().prev_rounds_player_bets_[player_idx];
 }
 
-int BetView::getPlayerBetCurrentStage(int player_idx) const {
+int BetView::getPlayerBetChipsCurrentStage(int player_idx) const {
     return data_ref().current_round_player_bets_[player_idx];
 }
 
-const vector<int>& BetView::getPlayerBetsCurrentStage() const {
+const vector<int>& BetView::getPlayerBetsChipsCurrentStage() const {
     return data_ref().current_round_player_bets_;
 }
 
-int BetView::getTotalPlayerBet(int player_idx) const {
+int BetView::getTotalPlayerBetChips(int player_idx) const {
     return data_ref().total_player_bets_[player_idx];
 }
 
-const vector<int>& BetView::getPlayerBetsTotal() const {
+const vector<int>& BetView::getPlayerBetsChipsTotal() const {
     return data_ref().total_player_bets_;
 }
 
-int BetView::getTotalPot() const {
+int BetView::getTotalPotChips() const {
     int total_pot = 0;
     for (int player_bet : data_ref().total_player_bets_) {
         total_pot += player_bet;
@@ -186,22 +186,22 @@ int BetView::getTotalPot() const {
     return total_pot;
 }
 
-vector<Pot> BetView::getTotalPots() const {
-    return buildPots(data_ref().total_player_bets_);
+vector<Pot<>> BetView::getPotsChips() const {
+    return buildPotsChips(data_ref().total_player_bets_);
 }
 
-vector<Pot> BetView::getPotsBeforeCurrentStage() const {
-    return buildPots(data_ref().prev_rounds_player_bets_);
+vector<Pot<>> BetView::getPotsChipsBeforeCurrentStage() const {
+    return buildPotsChips(data_ref().prev_rounds_player_bets_);
 }
 
-vector<Pot> BetView::getWinningsPots(
+vector<Pot<>> BetView::getWinningsPotsChips(
     const vector<int>& hand_ranks
 ) const {
-    vector<Pot> pots = getTotalPots();
-    vector<Pot> winnings_pots;
+    vector<Pot<>> pots = getPotsChips();
+    vector<Pot<>> winnings_pots;
 
     for (size_t i = 0; i < pots.size(); i++) {
-        Pot winnings_pot;
+        Pot<> winnings_pot;
         winnings_pot.amount = pots[i].amount;
         int best_rank = numeric_limits<int>::min();
         for (int player_idx : pots[i].players) {
@@ -224,12 +224,12 @@ vector<Pot> BetView::getWinningsPots(
 }
 
 vector<int> BetView::winningsPotsToWinnings(
-    int n_players, const vector<Pot>& winnings_pots
+    int n_players, const vector<Pot<>>& winnings_pots
 ) {
     vector<int> wins(n_players, 0);
 
     for (size_t i = 0; i < winnings_pots.size(); i++) {
-        const Pot& pot = winnings_pots[i];
+        const Pot<>& pot = winnings_pots[i];
         int winner_count = pot.players.size();
         int share = pot.amount / winner_count;
         int share_remainder = pot.amount % winner_count;
@@ -301,13 +301,13 @@ void BetView::updateEffectiveAllInBetSize() {
     data_ref().effective_allin_total_bet_size_ = max2;
 }
 
-int BetView::getEffectiveAllInTotalBetSize() const {
+int BetView::getEffectiveAllInTotalBetSizeChips() const {
     return data_ref().effective_allin_total_bet_size_;
 }
 
-int BetView::getCurrentPlayerEffectiveStack() const {
-    int total_bet_to_allin = getEffectiveAllInTotalBetSize();
-    int total_player_bet = getTotalPlayerBet(data_ref().current_player_idx_);
+int BetView::getCurrentPlayerEffectiveStackChips() const {
+    int total_bet_to_allin = getEffectiveAllInTotalBetSizeChips();
+    int total_player_bet = getTotalPlayerBetChips(data_ref().current_player_idx_);
     int bet_to_allin = total_bet_to_allin - total_player_bet;
     int player_stack = data_ref().players_data_.stack[data_ref().current_player_idx_];
     return min(player_stack, bet_to_allin);
@@ -326,7 +326,7 @@ bool BetView::allActivePlayersAreAllin() const {
     return true;
 }
 
-int BetView::getCutoffBet(const vector<int>& bets) const {
+int BetView::getCutoffBetChips(const vector<int>& bets) const {
     // to correctly curoff the amount that is returned uncalled, 
     // in case when only one player is left in the pot we set cutoff 
     // to the largest amount out of the players who folded
@@ -357,13 +357,13 @@ int BetView::getCutoffBet(const vector<int>& bets) const {
     }
 }
 
-vector<Pot> BetView::buildPots(vector<int> bets) const {
-    vector<Pot> pots;
+vector<Pot<>> BetView::buildPotsChips(vector<int> bets) const {
+    vector<Pot<>> pots;
 
-    int cutoff_bet = getCutoffBet(bets);
+    int cutoff_bet = getCutoffBetChips(bets);
 
     while (cutoff_bet > 0) {
-        Pot pot;
+        Pot<> pot;
         for (size_t i = 0; i < bets.size(); i++) {
             if (bets[i] > 0) {
                 int value = min(bets[i], cutoff_bet);
@@ -375,7 +375,7 @@ vector<Pot> BetView::buildPots(vector<int> bets) const {
             }
         }
         pots.push_back(pot);
-        cutoff_bet = getCutoffBet(bets);
+        cutoff_bet = getCutoffBetChips(bets);
     }
 
     return pots;

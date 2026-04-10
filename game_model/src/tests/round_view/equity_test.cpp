@@ -79,7 +79,7 @@ TEST_F(EquityTest, AKvsKKDifferentStacksPreflopAllInCall) {
     EXPECT_NEAR(equity[1], 50 + 65.89, 1e-2);
     EXPECT_NEAR(equity[0] + equity[1], 150, 1e-6);
 
-    vector<double> equity_change = view.getExpectedStackChange();
+    vector<double> equity_change = view.getExpectedStackChipsChange();
     ASSERT_EQ(equity_change.size(), 2);
     EXPECT_NEAR(equity_change[0], 34.10 - 50, 1e-2);
     EXPECT_NEAR(equity_change[1], 65.89 - 50, 1e-2);
@@ -107,7 +107,7 @@ TEST_F(EquityTest, AKvsKKDifferentStacksPreflopAllInAllIn) {
     EXPECT_NEAR(equity[1], 50 + 65.89, 1e-2);
     EXPECT_NEAR(equity[0] + equity[1], 150, 1e-6);
 
-    vector<double> equity_change = view.getExpectedStackChange();
+    vector<double> equity_change = view.getExpectedStackChipsChange();
     ASSERT_EQ(equity_change.size(), 2);
     EXPECT_NEAR(equity_change[0], 34.10 - 50, 1e-2);
     EXPECT_NEAR(equity_change[1], 65.89 - 50, 1e-2);

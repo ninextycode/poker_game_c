@@ -102,13 +102,13 @@ public:
     Hand getCurrentPlayerHand() const;
     int getCurrentPlayerCurrentStageBet() const;
 
-    vector<Pot> getPots() const;
+    vector<Pot<>> getPots() const;
     vector<PotEquity> getPotsEquity() const;
     vector<double> getEV() const;
-    vector<Pot> getPotsBeforeCurrentStage() const;
+    vector<Pot<>> getPotsBeforeCurrentStage() const;
     bool handFinished() const;
     void calculateWinnings();
-    vector<Pot> getWinningsPots() const;
+    vector<Pot<>> getWinningsPots() const;
     vector<int> getHandRanks() const;
     vector<int> getPlayerStacks() const;
     vector<int> getPlayerInitialStacks() const;
@@ -134,7 +134,7 @@ private:
 
     vector<PlayerState> players_;
 
-    vector<Pot> winning_pots_;
+    vector<Pot<>> winning_pots_;
     vector<int> hand_ranks_;
 
     ActionTurnTracker action_turn_tracker_;

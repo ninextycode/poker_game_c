@@ -1,4 +1,5 @@
 #include "solver/round_cards/round_cards.h"
+#include "solver/infoset_data/cards_cluster_map.h"
 #include "hand_data/card.h"
 #include "round_view/canonical_form_cards.h"
 
@@ -6,26 +7,6 @@
 #include <array>
 #include <stdexcept>
 #include <vector>
-
-namespace {
-
-const array<uint8_t, 5> k_unset_canonical5 = [] {
-    array<uint8_t, 5> a{};
-    a.fill(Card::NOT_SET);
-    return a;
-}();
-const array<uint8_t, 6> k_unset_canonical6 = [] {
-    array<uint8_t, 6> a{};
-    a.fill(Card::NOT_SET);
-    return a;
-}();
-const array<uint8_t, 7> k_unset_canonical7 = [] {
-    array<uint8_t, 7> a{};
-    a.fill(Card::NOT_SET);
-    return a;
-}();
-
-} // namespace
 
 RoundCards::RoundCards(int n_players, vector<int> dead_players)
  : 
@@ -82,6 +63,15 @@ bool RoundCards::isPlayerAlive(int player_idx) const {
     return is_alive_[player_idx];
 }
 
+void RoundCards::throwOnBadPlayer(int player_idx) const {
+    if (player_idx < 0 || player_idx >= n_players_) {
+        throw invalid_argument("RoundCards: player_idx out of range");
+    }
+    if (!is_alive_[player_idx]) {
+        throw invalid_argument("RoundCards: dead player has no hole cards");
+    }
+}
+
 void RoundCards::resetCanonicalStorage() {
     resetCards(canonical_hands_preflop_, n_alive_players_);
     resetCards(stage_indep_canonical_flop_, n_alive_players_);
@@ -90,16 +80,31 @@ void RoundCards::resetCanonicalStorage() {
     resetCards(stage_dep_canonical_flop_, n_alive_players_);
     resetCards(stage_dep_canonical_turn_, n_alive_players_);
     resetCards(stage_dep_canonical_river_, n_alive_players_);
+    canonical_hands_preflop_key_.assign(n_alive_players_, NOT_SET_KEY);
+    stage_indep_canonical_flop_key_.assign(n_alive_players_, NOT_SET_KEY);
+    stage_indep_canonical_turn_key_.assign(n_alive_players_, NOT_SET_KEY);
+    stage_indep_canonical_river_key_.assign(n_alive_players_, NOT_SET_KEY);
+    stage_dep_canonical_flop_key_.assign(n_alive_players_, NOT_SET_KEY);
+    stage_dep_canonical_turn_key_.assign(n_alive_players_, NOT_SET_KEY);
+    stage_dep_canonical_river_key_.assign(n_alive_players_, NOT_SET_KEY);
 }
 
 void RoundCards::resetCanonicalForPlayer(int player_idx) {
-    canonical_hands_preflop_[d_idx(player_idx)].fill(Card::NOT_SET);
-    stage_indep_canonical_flop_[d_idx(player_idx)].fill(Card::NOT_SET);
-    stage_indep_canonical_turn_[d_idx(player_idx)].fill(Card::NOT_SET);
-    stage_indep_canonical_river_[d_idx(player_idx)].fill(Card::NOT_SET);
-    stage_dep_canonical_flop_[d_idx(player_idx)].fill(Card::NOT_SET);
-    stage_dep_canonical_turn_[d_idx(player_idx)].fill(Card::NOT_SET);
-    stage_dep_canonical_river_[d_idx(player_idx)].fill(Card::NOT_SET);
+    const int di = d_idx(player_idx);
+    canonical_hands_preflop_[di].fill(Card::NOT_SET);
+    stage_indep_canonical_flop_[di].fill(Card::NOT_SET);
+    stage_indep_canonical_turn_[di].fill(Card::NOT_SET);
+    stage_indep_canonical_river_[di].fill(Card::NOT_SET);
+    stage_dep_canonical_flop_[di].fill(Card::NOT_SET);
+    stage_dep_canonical_turn_[di].fill(Card::NOT_SET);
+    stage_dep_canonical_river_[di].fill(Card::NOT_SET);
+    canonical_hands_preflop_key_[di] = NOT_SET_KEY;
+    stage_indep_canonical_flop_key_[di] = NOT_SET_KEY;
+    stage_indep_canonical_turn_key_[di] = NOT_SET_KEY;
+    stage_indep_canonical_river_key_[di] = NOT_SET_KEY;
+    stage_dep_canonical_flop_key_[di] = NOT_SET_KEY;
+    stage_dep_canonical_turn_key_[di] = NOT_SET_KEY;
+    stage_dep_canonical_river_key_[di] = NOT_SET_KEY;
 }
 
 void RoundCards::resetCanonicalForPlayerFromStage(Stage stage, int player_idx) {
@@ -107,20 +112,32 @@ void RoundCards::resetCanonicalForPlayerFromStage(Stage stage, int player_idx) {
         case Stage::PREFLOP:
             resetCanonicalForPlayer(player_idx);
             break;
-        case Stage::FLOP:
-            stage_indep_canonical_flop_[d_idx(player_idx)].fill(Card::NOT_SET);
-            stage_dep_canonical_flop_[d_idx(player_idx)].fill(Card::NOT_SET);
+        case Stage::FLOP: {
+            const int di = d_idx(player_idx);
+            stage_indep_canonical_flop_[di].fill(Card::NOT_SET);
+            stage_dep_canonical_flop_[di].fill(Card::NOT_SET);
+            stage_indep_canonical_flop_key_[di] = NOT_SET_KEY;
+            stage_dep_canonical_flop_key_[di] = NOT_SET_KEY;
             resetCanonicalForPlayerFromStage(Stage::TURN, player_idx);
             break;
-        case Stage::TURN:
-            stage_indep_canonical_turn_[d_idx(player_idx)].fill(Card::NOT_SET);
-            stage_dep_canonical_turn_[d_idx(player_idx)].fill(Card::NOT_SET);
+        }
+        case Stage::TURN: {
+            const int di = d_idx(player_idx);
+            stage_indep_canonical_turn_[di].fill(Card::NOT_SET);
+            stage_dep_canonical_turn_[di].fill(Card::NOT_SET);
+            stage_indep_canonical_turn_key_[di] = NOT_SET_KEY;
+            stage_dep_canonical_turn_key_[di] = NOT_SET_KEY;
             resetCanonicalForPlayerFromStage(Stage::RIVER, player_idx);
             break;
-        case Stage::RIVER:
-            stage_indep_canonical_river_[d_idx(player_idx)].fill(Card::NOT_SET);
-            stage_dep_canonical_river_[d_idx(player_idx)].fill(Card::NOT_SET);
+        }
+        case Stage::RIVER: {
+            const int di = d_idx(player_idx);
+            stage_indep_canonical_river_[di].fill(Card::NOT_SET);
+            stage_dep_canonical_river_[di].fill(Card::NOT_SET);
+            stage_indep_canonical_river_key_[di] = NOT_SET_KEY;
+            stage_dep_canonical_river_key_[di] = NOT_SET_KEY;
             break;
+        }
         default:
             throw invalid_argument("RoundCards::resetCanonicalForPlayerFromStage: invalid stage");
     }
@@ -199,12 +216,7 @@ void RoundCards::setHands(const vector<Hand>& hands) {
 }
 
 void RoundCards::setHand(int player_idx, const Hand& hand) {
-    if (player_idx < 0 || player_idx >= n_players_) {
-        throw invalid_argument("RoundCards::setHand: player_idx out of range");
-    }
-    if (isPlayerDead(player_idx)) {
-        throw invalid_argument("RoundCards::setHand: cannot set hand for dead player");
-    }
+    throwOnBadPlayer(player_idx);
 
     player_hands_[d_idx(player_idx)] = hand;
     assertNoDuplicateCards();
@@ -278,7 +290,9 @@ bool RoundCards::recomputeCanonicalPreflopForPlayer(int player_idx) {
     vector<uint8_t> c_hand = CanonicalFormCards::cardsToCanonicalForm(
         cards, CanonicalFormCards::CanonicalFormType::STAGE_INDEPENDENT
     );
-    copy(c_hand.begin(), c_hand.end(), canonical_hands_preflop_[d_idx(player_idx)].begin());
+    const int di = d_idx(player_idx);
+    copy(c_hand.begin(), c_hand.end(), canonical_hands_preflop_[di].begin());
+    canonical_hands_preflop_key_[di] = CardsClusterMap::cardsToKey(c_hand.data(), Stage::PREFLOP);
 
     return true;
 }
@@ -306,6 +320,9 @@ bool RoundCards::recomputeCanonicalPostflopForPlayer(Stage stage, int player_idx
     );
     copy(c_dep.begin(), c_dep.end(), dep);
 
+    getStateIndepKeyRef(stage, player_idx) = CardsClusterMap::cardsToKey(indep, stage);
+    getStateDepKeyRef(stage, player_idx) = CardsClusterMap::cardsToKey(dep, stage);
+
     return true;
 }
 
@@ -322,8 +339,8 @@ void RoundCards::assertNoDuplicateCards() const {
         dead_cards[c] = true;
     };
 
-    for (int player_idx : alive_players_) {
-        const Hand& h = player_hands_[d_idx(player_idx)];
+    for (int i = 0; i < n_alive_players_; ++i) {
+        const Hand& h = player_hands_[i];
         markDead(h[0]);
         markDead(h[1]);
     }
@@ -367,116 +384,154 @@ uint8_t* RoundCards::stageDependentCanonicalPointer(Stage stage, int player_idx)
 }
 
 vector<uint8_t> RoundCards::getCards(Stage stage, int player_idx) const {
-    if (player_idx < 0 || player_idx >= n_players_) {
-        throw invalid_argument("RoundCards::getCards: player_idx out of range");
-    }
+    throwOnBadPlayer(player_idx);
     vector<uint8_t> cards;
-    array<uint8_t, 2> player_hand;
-    if (!is_alive_[player_idx]) {
-        player_hand = {Card::NOT_SET, Card::NOT_SET};
-    } else {
-        player_hand = player_hands_[d_idx(player_idx)];
-    }
+    array<uint8_t, 2> player_hand = player_hands_[d_idx(player_idx)];
     vector<uint8_t> community_cards = getCommunityCards(stage);
     cards.insert(cards.end(), player_hand.begin(), player_hand.end());
     cards.insert(cards.end(), community_cards.begin(), community_cards.end());
     return cards;
 }
 
-const vector<Hand>& RoundCards::getPlayerHands() const {
-    return player_hands_;
-}
-
 const Hand& RoundCards::getCanonicalHandPreflop(int player_idx) const {
-    if (player_idx < 0 || player_idx >= n_players_) {
-        throw invalid_argument("RoundCards::getCanonicalHandPreflop: player_idx out of range");
-    }
-    if (!is_alive_[player_idx]) {
-        return EMPTY_HAND;
-    }
+    throwOnBadPlayer(player_idx);
     return canonical_hands_preflop_.at(d_idx(player_idx));
 }
 
 const array<uint8_t, 5>& RoundCards::getStageIndependentCanonicalFlop(int player_idx) const {
-    if (player_idx < 0 || player_idx >= n_players_) {
-        throw invalid_argument(
-            "RoundCards::getStageIndependentCanonicalFlop: player_idx out of range"
-        );
-    }
-    if (!is_alive_[player_idx]) {
-        return k_unset_canonical5;
-    }
+    throwOnBadPlayer(player_idx);
     return stage_indep_canonical_flop_.at(d_idx(player_idx));
 }
 
 const array<uint8_t, 6>& RoundCards::getStageIndependentCanonicalTurn(int player_idx) const {
-    if (player_idx < 0 || player_idx >= n_players_) {
-        throw invalid_argument(
-            "RoundCards::getStageIndependentCanonicalTurn: player_idx out of range"
-        );
-    }
-    if (!is_alive_[player_idx]) {
-        return k_unset_canonical6;
-    }
+    throwOnBadPlayer(player_idx);
     return stage_indep_canonical_turn_.at(d_idx(player_idx));
 }
 
 const array<uint8_t, 7>& RoundCards::getStageIndependentCanonicalRiver(int player_idx) const {
-    if (player_idx < 0 || player_idx >= n_players_) {
-        throw invalid_argument(
-            "RoundCards::getStageIndependentCanonicalRiver: player_idx out of range"
-        );
-    }
-    if (!is_alive_[player_idx]) {
-        return k_unset_canonical7;
-    }
+    throwOnBadPlayer(player_idx);
     return stage_indep_canonical_river_.at(d_idx(player_idx));
 }
 
 const array<uint8_t, 5>& RoundCards::getStageDependentCanonicalFlop(int player_idx) const {
-    if (player_idx < 0 || player_idx >= n_players_) {
-        throw invalid_argument(
-            "RoundCards::getStageDependentCanonicalFlop: player_idx out of range"
-        );
-    }
-    if (!is_alive_[player_idx]) {
-        return k_unset_canonical5;
-    }
+    throwOnBadPlayer(player_idx);
     return stage_dep_canonical_flop_.at(d_idx(player_idx));
 }
 
 const array<uint8_t, 6>& RoundCards::getStageDependentCanonicalTurn(int player_idx) const {
-    if (player_idx < 0 || player_idx >= n_players_) {
-        throw invalid_argument(
-            "RoundCards::getStageDependentCanonicalTurn: player_idx out of range"
-        );
-    }
-    if (!is_alive_[player_idx]) {
-        return k_unset_canonical6;
-    }
+    throwOnBadPlayer(player_idx);
     return stage_dep_canonical_turn_.at(d_idx(player_idx));
 }
 
 const array<uint8_t, 7>& RoundCards::getStageDependentCanonicalRiver(int player_idx) const {
-    if (player_idx < 0 || player_idx >= n_players_) {
-        throw invalid_argument(
-            "RoundCards::getStageDependentCanonicalRiver: player_idx out of range"
-        );
-    }
-    if (!is_alive_[player_idx]) {
-        return k_unset_canonical7;
-    }
+    throwOnBadPlayer(player_idx);
     return stage_dep_canonical_river_.at(d_idx(player_idx));
 }
 
+
+uint64_t RoundCards::getCanonicalHandPreflopKey(int player_idx) const {
+    return getStateIndepKey(Stage::PREFLOP, player_idx);
+}
+
+uint64_t RoundCards::getStageIndepCanonicalFlopKey(int player_idx) const {
+    return getStateIndepKey(Stage::FLOP, player_idx);
+}
+
+uint64_t RoundCards::getStageIndepCanonicalTurnKey(int player_idx) const {
+    return getStateIndepKey(Stage::TURN, player_idx);
+}
+
+uint64_t RoundCards::getStageIndepCanonicalRiverKey(int player_idx) const {
+    return getStateIndepKey(Stage::RIVER, player_idx);
+}
+
+uint64_t RoundCards::getStageDepCanonicalFlopKey(int player_idx) const {
+    return getStateDepKey(Stage::FLOP, player_idx);
+}
+
+uint64_t RoundCards::getStageDepCanonicalTurnKey(int player_idx) const {
+    return getStateDepKey(Stage::TURN, player_idx);
+}
+
+uint64_t RoundCards::getStageDepCanonicalRiverKey(int player_idx) const {
+    return getStateDepKey(Stage::RIVER, player_idx);
+}
+
+uint64_t RoundCards::getStateIndepKey(Stage stage, int player_idx) const {
+    throwOnBadPlayer(player_idx);
+    const int di = d_idx(player_idx);
+    switch (stage) {
+        case Stage::PREFLOP:
+            return canonical_hands_preflop_key_.at(di);
+        case Stage::FLOP:
+            return stage_indep_canonical_flop_key_.at(di);
+        case Stage::TURN:
+            return stage_indep_canonical_turn_key_.at(di);
+        case Stage::RIVER:
+        case Stage::SHOWDOWN:
+            return stage_indep_canonical_river_key_.at(di);
+        default:
+            throw invalid_argument("RoundCards::getStateIndepKey: invalid stage");
+    }
+}
+
+uint64_t RoundCards::getStateDepKey(Stage stage, int player_idx) const {
+    throwOnBadPlayer(player_idx);
+    const int di = d_idx(player_idx);
+    switch (stage) {
+        case Stage::PREFLOP:
+            return canonical_hands_preflop_key_.at(di);
+        case Stage::FLOP:
+            return stage_dep_canonical_flop_key_.at(di);
+        case Stage::TURN:
+            return stage_dep_canonical_turn_key_.at(di);
+        case Stage::RIVER:
+        case Stage::SHOWDOWN:
+            return stage_dep_canonical_river_key_.at(di);
+        default:
+            throw invalid_argument("RoundCards::getStateDepKey: invalid stage");
+    }
+}
+
+uint64_t& RoundCards::getStateIndepKeyRef(Stage stage, int player_idx) {
+    throwOnBadPlayer(player_idx);
+    const int di = d_idx(player_idx);
+    switch (stage) {
+        case Stage::PREFLOP:
+            return canonical_hands_preflop_key_.at(di);
+        case Stage::FLOP:
+            return stage_indep_canonical_flop_key_.at(di);
+        case Stage::TURN:
+            return stage_indep_canonical_turn_key_.at(di);
+        case Stage::RIVER:
+        case Stage::SHOWDOWN:
+            return stage_indep_canonical_river_key_.at(di);
+        default:
+            throw invalid_argument("RoundCards::getStateIndepKeyRef: invalid stage");
+    }
+}
+
+uint64_t& RoundCards::getStateDepKeyRef(Stage stage, int player_idx) {
+    throwOnBadPlayer(player_idx);
+    const int di = d_idx(player_idx);
+    switch (stage) {
+        case Stage::PREFLOP:
+            return canonical_hands_preflop_key_.at(di);
+        case Stage::FLOP:
+            return stage_dep_canonical_flop_key_.at(di);
+        case Stage::TURN:
+            return stage_dep_canonical_turn_key_.at(di);
+        case Stage::RIVER:
+        case Stage::SHOWDOWN:
+            return stage_dep_canonical_river_key_.at(di);
+        default:
+            throw invalid_argument("RoundCards::getStateDepKeyRef: invalid stage");
+    }
+}
+
 const Hand& RoundCards::getPlayerHand(int player_idx) const {
-    if (player_idx < 0 || player_idx >= n_players_) {
-        throw invalid_argument("RoundCards::getPlayerHand: player_idx out of range");
-    }
-    if (!is_alive_[player_idx]) {
-        return EMPTY_HAND;
-    }
-    return player_hands_.at(d_idx(player_idx));
+    throwOnBadPlayer(player_idx);
+    return player_hands_[d_idx(player_idx)];
 }
 
 vector<uint8_t> RoundCards::getCommunityCards(Stage stage) const {
@@ -496,4 +551,16 @@ vector<uint8_t> RoundCards::getCommunityCards(Stage stage) const {
 
 const array<uint8_t, 5>& RoundCards::getCommunityCards() const {
     return community_cards_;
+}
+
+array<uint8_t, 3> RoundCards::getFlop() const {
+    return {community_cards_[0], community_cards_[1], community_cards_[2]};
+}
+
+uint8_t RoundCards::getTurn() const {
+    return community_cards_[3];
+}
+
+uint8_t RoundCards::getRiver() const {
+    return community_cards_[4];
 }

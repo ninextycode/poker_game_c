@@ -26,7 +26,7 @@ TEST_F(SidePotCalculationTest, SidePotCreatedByShortAllInAndRaise) {
     BetResult call = view.collectBet(4);
     EXPECT_EQ(call.bet_type, CALL);
 
-    vector<Pot> pots = view.getPots();
+    vector<Pot<>> pots = view.getPotsChips();
     ASSERT_EQ(pots.size(), 2u);
     EXPECT_EQ(pots[0].amount, 9);
     EXPECT_EQ(pots[0].players, vector<int>({0, 1, 2}));
@@ -37,7 +37,7 @@ TEST_F(SidePotCalculationTest, SidePotCreatedByShortAllInAndRaise) {
     advanceToShowdownWithDefaultBoard(view);
     view.distributeWinnings();
 
-    vector<Pot> winning_pots = view.getWinningsPots();
+    vector<Pot<>> winning_pots = view.getWinningsPotsChips();
     ASSERT_EQ(winning_pots.size(), 2u);
     EXPECT_EQ(winning_pots[0].amount, 9);
     EXPECT_EQ(winning_pots[0].players, vector<int>({0}));
@@ -65,7 +65,7 @@ TEST_F(SidePotCalculationTest, FoldedPlayerDeadMoneyInPot) {
     BetResult call = view.collectBet(4);
     EXPECT_EQ(call.bet_type, CALL);
 
-    vector<Pot> pots = view.getPots();
+    vector<Pot<>> pots = view.getPotsChips();
     ASSERT_EQ(pots.size(), 1u);
     EXPECT_EQ(pots[0].amount, 13);
     EXPECT_EQ(pots[0].players, vector<int>({1, 2}));
@@ -74,7 +74,7 @@ TEST_F(SidePotCalculationTest, FoldedPlayerDeadMoneyInPot) {
     advanceToShowdownWithDefaultBoard(view);
     view.distributeWinnings();
 
-    vector<Pot> winning_pots = view.getWinningsPots();
+    vector<Pot<>> winning_pots = view.getWinningsPotsChips();
     ASSERT_EQ(winning_pots.size(), 1u);
     EXPECT_EQ(winning_pots[0].amount, 13);
     EXPECT_EQ(winning_pots[0].players, vector<int>({1}));
@@ -222,7 +222,7 @@ TEST_F(SidePotCalculationTest, SixMaxTurnSidePotWithFoldsAndShowdown) {
     view.advanceToShowdown();
     view.distributeWinnings();
 
-    vector<Pot> winning_pots = view.getWinningsPots();
+    vector<Pot<>> winning_pots = view.getWinningsPotsChips();
     ASSERT_EQ(winning_pots.size(), 2u);
     EXPECT_EQ(winning_pots[0].amount, 96);
     EXPECT_EQ(winning_pots[0].players, vector<int>({0}));
@@ -281,7 +281,7 @@ TEST_F(SidePotCalculationTest, MultiwayFlopAllinWithSidePotBattle) {
     ASSERT_TRUE(view.stageFinished());
 
     // Check pot structure
-    vector<Pot> pots = view.getPots();
+    vector<Pot<>> pots = view.getPotsChips();
     ASSERT_EQ(pots.size(), 2u);
     EXPECT_EQ(pots[0].amount, 150);  // Main: 50*3
     EXPECT_EQ(pots[1].amount, 112);  // Side: 56*2 (100-44=56 each)
@@ -317,7 +317,7 @@ TEST_F(SidePotCalculationTest, MultiwayFlopAllinWithSidePotBattle) {
     view.distributeWinnings();
 
     // Set of 2s wins main pot, AK wins side pot (since QQ folded)
-    vector<Pot> winning_pots = view.getWinningsPots();
+    vector<Pot<>> winning_pots = view.getWinningsPotsChips();
     ASSERT_EQ(winning_pots.size(), 3);
     EXPECT_EQ(winning_pots[0].amount, 150);
     EXPECT_EQ(winning_pots[0].players, vector<int>({0}));  // 22 wins main
@@ -355,7 +355,7 @@ TEST_F(SidePotCalculationTest, NinePlayerMultipleSidePots) {
     ASSERT_TRUE(view.stageFinished());
 
     // Should create 8 side pots + 1 "return uncalled" pot
-    vector<Pot> pots = view.getPots();
+    vector<Pot<>> pots = view.getPotsChips();
     EXPECT_EQ(pots.size(), 9);
 
     // Main pot: 10 * 9 = 90
@@ -390,15 +390,15 @@ TEST_F(SidePotCalculationTest, NinePlayerMultipleSidePots) {
     advanceToShowdownWithDefaultBoard(view);
     view.distributeWinnings();
 
-    EXPECT_EQ(view.getPlayerStack(0), 0);
-    EXPECT_EQ(view.getPlayerStack(1), 0);
-    EXPECT_EQ(view.getPlayerStack(2), 0);
-    EXPECT_EQ(view.getPlayerStack(3), 0);
-    EXPECT_EQ(view.getPlayerStack(4), 0);
-    EXPECT_EQ(view.getPlayerStack(5), 0);
-    EXPECT_EQ(view.getPlayerStack(6), 0);
-    EXPECT_EQ(view.getPlayerStack(7), 0);
-    EXPECT_EQ(view.getPlayerStack(8), 450);
+    EXPECT_EQ(view.getPlayerStackChips(0), 0);
+    EXPECT_EQ(view.getPlayerStackChips(1), 0);
+    EXPECT_EQ(view.getPlayerStackChips(2), 0);
+    EXPECT_EQ(view.getPlayerStackChips(3), 0);
+    EXPECT_EQ(view.getPlayerStackChips(4), 0);
+    EXPECT_EQ(view.getPlayerStackChips(5), 0);
+    EXPECT_EQ(view.getPlayerStackChips(6), 0);
+    EXPECT_EQ(view.getPlayerStackChips(7), 0);
+    EXPECT_EQ(view.getPlayerStackChips(8), 450);
     
     EXPECT_EQ(sumStacks(view.getPlayerStacks()), 450);
 }
@@ -427,7 +427,7 @@ TEST_F(SidePotCalculationTest, NinePlayerMultipleSidePots2) {
     ASSERT_TRUE(view.stageFinished());
 
     // Should create 8 side pots + 1 "return uncalled" pot
-    vector<Pot> pots = view.getPots();
+    vector<Pot<>> pots = view.getPotsChips();
     EXPECT_EQ(pots.size(), 9);
 
     // Main pot: 10 * 9 = 90
@@ -491,15 +491,15 @@ TEST_F(SidePotCalculationTest, NinePlayerMultipleSidePots2) {
     // player 7 gets 175 from it
     // player 8 gets 175 from it + has 10 returned
     
-    EXPECT_EQ(view.getPlayerStack(0), 30);
-    EXPECT_EQ(view.getPlayerStack(1), 0);
-    EXPECT_EQ(view.getPlayerStack(2), 0);
-    EXPECT_EQ(view.getPlayerStack(3), 0);
-    EXPECT_EQ(view.getPlayerStack(4), 0);
-    EXPECT_EQ(view.getPlayerStack(5), 0);
-    EXPECT_EQ(view.getPlayerStack(6), 0);
-    EXPECT_EQ(view.getPlayerStack(7), 30 + 175);
-    EXPECT_EQ(view.getPlayerStack(8), 30 + 175 + 10);
+    EXPECT_EQ(view.getPlayerStackChips(0), 30);
+    EXPECT_EQ(view.getPlayerStackChips(1), 0);
+    EXPECT_EQ(view.getPlayerStackChips(2), 0);
+    EXPECT_EQ(view.getPlayerStackChips(3), 0);
+    EXPECT_EQ(view.getPlayerStackChips(4), 0);
+    EXPECT_EQ(view.getPlayerStackChips(5), 0);
+    EXPECT_EQ(view.getPlayerStackChips(6), 0);
+    EXPECT_EQ(view.getPlayerStackChips(7), 30 + 175);
+    EXPECT_EQ(view.getPlayerStackChips(8), 30 + 175 + 10);
     
     EXPECT_EQ(sumStacks(view.getPlayerStacks()), 450);
 }
@@ -539,7 +539,7 @@ TEST_F(SidePotCalculationTest, SixPlayerVariedActionMultiStreet) {
     ASSERT_TRUE(view.stageFinished());
 
     // Verify pot structure
-    vector<Pot> pots = view.getPots();
+    vector<Pot<>> pots = view.getPotsChips();
     EXPECT_GE(pots.size(), 1u);
 
     // Main pot: 100 (player 0 all-in) * 4 remaining players + dead money from BB fold

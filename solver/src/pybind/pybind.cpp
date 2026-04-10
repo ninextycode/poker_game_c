@@ -8,7 +8,7 @@
 #include "solver/game_node/action_id_as_chips_rules.h"
 #include "solver/game_node/round_node.h"
 #include "solver/binary_utils/serialization_utils.h"
-#include "solver/infoset_data/cards_cluster.h"
+#include "solver/infoset_data/cards_cluster_map.h"
 #include "solver/infoset_data/cluster_cards_key.h"
 #include "solver/infoset_data/cluster_cards_key_factory.h"
 #include "solver/infoset_data/hash_action_key.h"
@@ -63,7 +63,7 @@ string roundActionsToString(const RoundActions& streets) {
 string clusterCardsKeyToString(const ClusterCardsKey& k) {
     ostringstream oss;
     oss << "ClusterCardsKey(hash=" << k.getHash() << ", clusters=[";
-    const vector<int>& clusters = k.getClustersOnObservedStages();
+    const vector<uint32_t>& clusters = k.getClustersOnObservedStages();
     for (size_t i = 0; i < clusters.size(); ++i) {
         if (i > 0) {
             oss << ',';
@@ -205,14 +205,6 @@ PYBIND11_MODULE(solver_py, m) {
 
     py::class_<RoundInfoSet>(m, "RoundInfoSet")
         .def(
-            "get_hand",
-            [](const RoundInfoSet& r) {
-                const Hand& h = r.getHand();
-                return vector<uint8_t>{h[0], h[1]};
-            }
-        )
-        .def("get_community_cards", &RoundInfoSet::getCommunityCards)
-        .def(
             "get_canonical_form_cards",
             [](const RoundInfoSet& r) { return r.getCanonicalFormCards(); }
         )
@@ -274,6 +266,25 @@ PYBIND11_MODULE(solver_py, m) {
             "outcome (matches hollow tree / CFR traversal optimization)."
         )
         .def(
+            "skip_deal_hand",
+            &RoundNode::skipDealHand,
+            py::arg("limit_chances") = false,
+            "Advance hole-deal assignment without a deck-backed deal action (see RoundNode::skipDealHand)."
+        )
+        .def(
+            "apply_stage_bets",
+            &RoundNode::applyStageBets,
+            py::arg("bets"),
+            py::arg("limit_chances") = false,
+            "Apply one chip increment per seat in order for the current betting round "
+            "(same as hollow_mccfr_track_postflop preflop line)."
+        )
+        .def(
+            "get_big_blind_value",
+            [](const RoundNode& n) { return n.getRoundView().getBigBlindValue(); },
+            "Big blind in chips (e.g. 1000 when SB=500)."
+        )
+        .def(
             "get_terminal_utilities",
             &RoundNode::getTerminalUtilities,
             py::return_value_policy::reference_internal
@@ -288,10 +299,19 @@ PYBIND11_MODULE(solver_py, m) {
         .def("get_action_bet_size", &RoundNode::getActionBetSize, py::arg("action"))
         .def("get_action_bet_size_in_bb", &RoundNode::getActionBetSizeInBB, py::arg("action"))
         .def("to_string", &RoundNode::toString)
-        .def("get_current_player_infoset", &RoundNode::getCurrentPlayerInfoSet);
+        .def("get_current_player_infoset", &RoundNode::getCurrentPlayerInfoSet)
+        .def(
+            "get_community_cards",
+            [](const RoundNode& n) {
+                const vector<uint8_t>& b = n.getRoundView().getCommunityCards();
+                return vector<uint8_t>(b.begin(), b.end());
+            },
+            "Board cards from RoundView (variable length; NOT_SET for undealt slots). "
+            "RoundInfoSet stores only canonical cards + action history."
+        );
 
     py::class_<ClusterCardsKey>(m, "ClusterCardsKey")
-        .def(py::init<vector<int>>(), py::arg("clusters_on_observed_stages"))
+        .def(py::init<vector<uint32_t>>(), py::arg("clusters_on_observed_stages"))
         .def(
             "get_hash",
             [](const ClusterCardsKey& k) { return static_cast<size_t>(k.getHash()); }
@@ -309,8 +329,8 @@ PYBIND11_MODULE(solver_py, m) {
         .def(
             "get_clusters_on_observed_stages",
             [](const ClusterCardsKey& k) {
-                const vector<int>& v = k.getClustersOnObservedStages();
-                return vector<int>(v.begin(), v.end());
+                const vector<uint32_t>& v = k.getClustersOnObservedStages();
+                return vector<uint32_t>(v.begin(), v.end());
             },
             "Cluster id per observed street (preflop through current), same order as training."
         )
@@ -566,8 +586,8 @@ PYBIND11_MODULE(solver_py, m) {
         .def(
             "set_hands",
             [](RoundCards& rc, const vector<vector<uint8_t>>& hands_py) {
-                if (static_cast<int>(hands_py.size()) != rc.getNumberOfPlayers()) {
-                    throw invalid_argument("set_hands: hands length must match n_players");
+                if (static_cast<int>(hands_py.size()) != static_cast<int>(rc.getAlivePlayers().size())) {
+                    throw invalid_argument("set_hands: hands length must match number of alive players");
                 }
                 vector<Hand> hands;
                 hands.reserve(hands_py.size());
@@ -671,10 +691,11 @@ PYBIND11_MODULE(solver_py, m) {
         .def(
             "get_player_hands",
             [](const RoundCards& rc) {
-                const vector<Hand>& hands = rc.getPlayerHands();
                 vector<vector<uint8_t>> out;
-                out.reserve(hands.size());
-                for (const Hand& h : hands) {
+                const vector<int>& alive = rc.getAlivePlayers();
+                out.reserve(alive.size());
+                for (int p : alive) {
+                    const Hand& h = rc.getPlayerHand(p);
                     out.push_back(vector<uint8_t>{h[0], h[1]});
                 }
                 return out;

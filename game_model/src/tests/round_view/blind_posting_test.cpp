@@ -24,13 +24,13 @@ TEST_F(BlindPostingTest, WrongSmallBlindAmountRejectedThenCorrect) {
     // State unchanged - still need small blind
     EXPECT_TRUE(view.needSmallBlind());
     EXPECT_EQ(view.getCurrentPlayerIdx(), 1);
-    EXPECT_EQ(view.getPlayerStack(1), 100);
+    EXPECT_EQ(view.getPlayerStackChips(1), 100);
 
     // Post correct small blind amount
     BetResult correct_sb = view.collectBet(1);
     EXPECT_EQ(correct_sb.bet_type, SMALL_BLIND);
     EXPECT_FALSE(view.needSmallBlind());
-    EXPECT_EQ(view.getPlayerStack(1), 99);
+    EXPECT_EQ(view.getPlayerStackChips(1), 99);
 
     BetResult bb = view.collectBet(2);
     EXPECT_EQ(bb.bet_type, BIG_BLIND);
@@ -46,7 +46,7 @@ TEST_F(BlindPostingTest, WrongSmallBlindAmountRejectedThenCorrect) {
     advanceToShowdownWithDefaultBoard(view);
     view.distributeWinnings();
 
-    vector<Pot> winning_pots = view.getWinningsPots();
+    vector<Pot<>> winning_pots = view.getWinningsPotsChips();
     ASSERT_EQ(winning_pots.size(), 1u);
     EXPECT_EQ(winning_pots[0].amount, 4);
     EXPECT_EQ(winning_pots[0].players, vector<int>({1}));
@@ -70,13 +70,13 @@ TEST_F(BlindPostingTest, WrongBigBlindAmountRejectedThenCorrect) {
     // State unchanged - still need big blind
     EXPECT_TRUE(view.needBigBlind());
     EXPECT_EQ(view.getCurrentPlayerIdx(), 0);
-    EXPECT_EQ(view.getPlayerStack(0), 100);
+    EXPECT_EQ(view.getPlayerStackChips(0), 100);
 
     // Post correct big blind amount
     BetResult correct_bb = view.collectBet(2);
     EXPECT_EQ(correct_bb.bet_type, BIG_BLIND);
     EXPECT_FALSE(view.needBigBlind());
-    EXPECT_EQ(view.getPlayerStack(0), 98);
+    EXPECT_EQ(view.getPlayerStackChips(0), 98);
 
     BetResult sb_call = view.collectBet(1);
     EXPECT_EQ(sb_call.bet_type, CALL);
@@ -89,7 +89,7 @@ TEST_F(BlindPostingTest, WrongBigBlindAmountRejectedThenCorrect) {
     advanceToShowdownWithDefaultBoard(view);
     view.distributeWinnings();
 
-    vector<Pot> winning_pots = view.getWinningsPots();
+    vector<Pot<>> winning_pots = view.getWinningsPotsChips();
     ASSERT_EQ(winning_pots.size(), 1u);
     EXPECT_EQ(winning_pots[0].amount, 4);
     EXPECT_EQ(winning_pots[0].players, vector<int>({0}));
@@ -113,8 +113,8 @@ TEST_F(BlindPostingTest, PostBlindsConvenienceMatchesExpectedState) {
     EXPECT_TRUE(view.blindsPosted());
 
     // 3-handed convention used by your other tests: SB=0, BB=1, first action=2
-    EXPECT_EQ(view.getPlayerStack(0), 9);
-    EXPECT_EQ(view.getPlayerStack(1), 8);
+    EXPECT_EQ(view.getPlayerStackChips(0), 9);
+    EXPECT_EQ(view.getPlayerStackChips(1), 8);
     EXPECT_EQ(view.getCurrentPlayerIdx(), 2);
     EXPECT_EQ(view.getValueToCall(), 2);
     EXPECT_EQ(view.getMinRaiseTo(), 4);
@@ -128,7 +128,7 @@ TEST_F(BlindPostingTest, ForcedAllInSmallBlindCreatesSidePot) {
     BetResult sb = view.postSmallBlind();  // Player 0 posts 1
     EXPECT_NE(sb.bet_type, SMALL_BLIND) << "Player 0 should be forced all-in";
     EXPECT_EQ(sb.bet_type, SMALL_BLIND_ALLIN) << "Player 0 should be forced all-in";
-    EXPECT_EQ(view.getPlayerStack(0), 0);
+    EXPECT_EQ(view.getPlayerStackChips(0), 0);
 
     // Player 1 has exactly 2 chips - posting BB forces all-in
     view.postBigBlind();
@@ -145,7 +145,7 @@ TEST_F(BlindPostingTest, ForcedAllInSmallBlindCreatesSidePot) {
 
     ASSERT_TRUE(view.stageFinished());
     
-    vector<Pot> pots = view.getPots();
+    vector<Pot<>> pots = view.getPotsChips();
     ASSERT_EQ(pots.size(), 2);
     EXPECT_EQ(pots[0].amount, 3);
     EXPECT_EQ(pots[0].players, vector<int>({0, 1, 2}));
@@ -171,7 +171,7 @@ TEST_F(BlindPostingTest, ForcedAllInBigBlindCreatesSidePot) {
     BetResult bb = view.postBigBlind();
     EXPECT_NE(bb.bet_type, BIG_BLIND) << "Player 1 should be forced all-in";
     EXPECT_EQ(bb.bet_type, BIG_BLIND_ALLIN) << "Player 1 should be forced all-in";
-    EXPECT_EQ(view.getPlayerStack(1), 0);
+    EXPECT_EQ(view.getPlayerStackChips(1), 0);
 
     // Player 2 raises to 4
     EXPECT_EQ(view.getCurrentPlayerIdx(), 2);
@@ -185,7 +185,7 @@ TEST_F(BlindPostingTest, ForcedAllInBigBlindCreatesSidePot) {
 
     ASSERT_TRUE(view.stageFinished());
 
-    vector<Pot> pots = view.getPots();
+    vector<Pot<>> pots = view.getPotsChips();
     ASSERT_EQ(pots.size(), 2);
     EXPECT_EQ(pots[0].amount, 6);
     EXPECT_EQ(pots[0].players, vector<int>({0, 1, 2}));
@@ -211,7 +211,7 @@ TEST_F(BlindPostingTest, ForcedAllInBigBlindNoSidePot) {
     BetResult bb = view.postBigBlind();
     EXPECT_NE(bb.bet_type, BIG_BLIND) << "Player 1 should be forced all-in";
     EXPECT_EQ(bb.bet_type, BIG_BLIND_ALLIN) << "Player 1 should be forced all-in";
-    EXPECT_EQ(view.getPlayerStack(1), 0);
+    EXPECT_EQ(view.getPlayerStackChips(1), 0);
 
     // Player 2 raises to 4
     EXPECT_EQ(view.getCurrentPlayerIdx(), 2);
@@ -225,7 +225,7 @@ TEST_F(BlindPostingTest, ForcedAllInBigBlindNoSidePot) {
 
     ASSERT_TRUE(view.stageFinished());
 
-    vector<Pot> pots = view.getPots();
+    vector<Pot<>> pots = view.getPotsChips();
     ASSERT_EQ(pots.size(), 1);
     EXPECT_EQ(pots[0].amount, 6);
     EXPECT_EQ(pots[0].players, vector<int>({0, 1, 2}));
@@ -247,13 +247,13 @@ TEST_F(BlindPostingTest, ForcedAllInSmallBlindBigBlindCreatesSidePot) {
     BetResult sb = view.postSmallBlind();  // Player 0 posts 1
     EXPECT_NE(sb.bet_type, SMALL_BLIND) << "Player 0 should be forced all-in";
     EXPECT_EQ(sb.bet_type, SMALL_BLIND_ALLIN) << "Player 0 should be forced all-in";
-    EXPECT_EQ(view.getPlayerStack(0), 0);
+    EXPECT_EQ(view.getPlayerStackChips(0), 0);
 
     // Player 1 has exactly 2 chips - posting BB forces all-in
     BetResult bb = view.postBigBlind();
     EXPECT_NE(bb.bet_type, BIG_BLIND) << "Player 1 should be forced all-in";
     EXPECT_EQ(bb.bet_type, BIG_BLIND_ALLIN) << "Player 1 should be forced all-in";
-    EXPECT_EQ(view.getPlayerStack(1), 0);
+    EXPECT_EQ(view.getPlayerStackChips(1), 0);
 
     // Player 2 calls
     EXPECT_EQ(view.getCurrentPlayerIdx(), 2);
@@ -262,7 +262,7 @@ TEST_F(BlindPostingTest, ForcedAllInSmallBlindBigBlindCreatesSidePot) {
 
     ASSERT_TRUE(view.stageFinished());
 
-    vector<Pot> pots = view.getPots();
+    vector<Pot<>> pots = view.getPotsChips();
     ASSERT_EQ(pots.size(), 2);
     EXPECT_EQ(pots[0].amount, 3);
     EXPECT_EQ(pots[0].players, vector<int>({0, 1, 2}));
@@ -284,17 +284,17 @@ TEST_F(BlindPostingTest, ForcedAllInSmallBlindBigBlindHeadsUp) {
     BetResult sb = view.postSmallBlind();  // Player 1 posts 1
     EXPECT_NE(sb.bet_type, SMALL_BLIND) << "Player 1 should be forced all-in";
     EXPECT_EQ(sb.bet_type, SMALL_BLIND_ALLIN) << "Player 1 should be forced all-in";
-    EXPECT_EQ(view.getPlayerStack(1), 0);
+    EXPECT_EQ(view.getPlayerStackChips(1), 0);
 
     // Player 0 has exactly 2 chips - posting BB forces all-in
     BetResult bb = view.postBigBlind();
     EXPECT_NE(bb.bet_type, BIG_BLIND) << "Player 1 should be forced all-in";
     EXPECT_EQ(bb.bet_type, BIG_BLIND_ALLIN) << "Player 1 should be forced all-in";
-    EXPECT_EQ(view.getPlayerStack(0), 0);
+    EXPECT_EQ(view.getPlayerStackChips(0), 0);
 
     ASSERT_TRUE(view.stageFinished());
 
-    vector<Pot> pots = view.getPots();
+    vector<Pot<>> pots = view.getPotsChips();
     ASSERT_EQ(pots.size(), 2);
     EXPECT_EQ(pots[0].amount, 2);
     EXPECT_EQ(pots[0].players, vector<int>({0, 1}));

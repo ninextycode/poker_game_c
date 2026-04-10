@@ -1,8 +1,11 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
+#include <istream>
+#include <ostream>
 #include <vector>
 #include "round_view/action_history.h"
 
@@ -29,6 +32,12 @@ public:
     static uint64_t readU64(ifstream& in);
     static void writeBlob(ofstream& out, const vector<byte>& buf);
     static vector<byte> readBlob(ifstream& in);
+
+    /** Little-endian u64, byte-per-byte (portable; matches flop map tools). */
+    static uint64_t readU64Le(istream& in);
+    static void writeU64Le(ostream& out, uint64_t v);
+    static float readF32Le(istream& in);
+    static void writeF32Le(ostream& out, float v);
 };
 
 #include "solver/binary_utils/binary_utils.hpp"

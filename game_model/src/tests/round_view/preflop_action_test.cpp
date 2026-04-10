@@ -23,11 +23,11 @@ TEST_F(PreflopActionTest, BasicTest) {
 
     BetResult sb = view.postSmallBlind();
     EXPECT_EQ(sb.bet_type, SMALL_BLIND);
-    EXPECT_EQ(view.getPlayerStack(1), 9);
+    EXPECT_EQ(view.getPlayerStackChips(1), 9);
 
     BetResult bb = view.postBigBlind();
     EXPECT_EQ(bb.bet_type, BIG_BLIND);
-    EXPECT_EQ(view.getPlayerStack(0), 8);
+    EXPECT_EQ(view.getPlayerStackChips(0), 8);
 
     int current_player = view.getCurrentPlayerIdx();
     BetResult fold = view.collectBet(-1);
@@ -36,15 +36,15 @@ TEST_F(PreflopActionTest, BasicTest) {
     EXPECT_EQ(view.roundFinished(), true);
 
     view.distributeWinnings();
-    vector<Pot> winning_pots = view.getWinningsPots();
+    vector<Pot<>> winning_pots = view.getWinningsPotsChips();
     ASSERT_EQ(winning_pots.size(), 2);
     EXPECT_EQ(winning_pots[0].amount, 2);
     EXPECT_EQ(winning_pots[0].players, vector<int>({0}));
     EXPECT_EQ(winning_pots[1].amount, 1);  // un-called portion of the blind returned to BB
     EXPECT_EQ(winning_pots[1].players, vector<int>({0}));
 
-    EXPECT_EQ(view.getPlayerStack(0), 11);
-    EXPECT_EQ(view.getPlayerStack(1), 9);
+    EXPECT_EQ(view.getPlayerStackChips(0), 11);
+    EXPECT_EQ(view.getPlayerStackChips(1), 9);
 }
 
 // Heads-up: SB completes, BB must still act (check/raise) before the flop is dealt.
@@ -107,7 +107,7 @@ TEST_F(PreflopActionTest, SqueezePlayWinsPreflop) {
     view.distributeWinnings();
 
     // SB wins dead money (2 from BB + 6 from UTG + 6 from BTN = 14)
-    vector<Pot> winning_pots = view.getWinningsPots();
+    vector<Pot<>> winning_pots = view.getWinningsPotsChips();
     ASSERT_EQ(winning_pots.size(), 2);
     EXPECT_EQ(winning_pots[0].amount, 20);  // 1+2+6+6+6-1 = 20
     // (SB30+BB2+UTG6+BTN6) - (30-6 refund) = 20
@@ -145,7 +145,7 @@ TEST_F(PreflopActionTest, WalkInBigBlind) {
 
     view.distributeWinnings();
 
-    vector<Pot> winning_pots = view.getWinningsPots();
+    vector<Pot<>> winning_pots = view.getWinningsPotsChips();
     ASSERT_EQ(winning_pots.size(), 2);
     EXPECT_EQ(winning_pots[0].amount, 2);  // SB (1) + BB (2) - uncalled 1 from BB
     EXPECT_EQ(winning_pots[0].players, vector<int>({1}));
@@ -218,7 +218,7 @@ TEST_F(PreflopActionTest, FourBetPotCheckedDownShowdown) {
     view.distributeWinnings();
 
     // JJ wins with overpair
-    vector<Pot> winning_pots = view.getWinningsPots();
+    vector<Pot<>> winning_pots = view.getWinningsPotsChips();
     ASSERT_EQ(winning_pots.size(), 1u);
     EXPECT_EQ(winning_pots[0].amount, 100);  // 50+50
     EXPECT_EQ(winning_pots[0].players, vector<int>({0}));

@@ -35,3 +35,11 @@ struct CFRData {
     InfoSetRegretMap<IS> regret_data_;
     InfoSetMetaMap<IS> infoset_meta_;
 };
+
+
+template <typename IS>
+struct CFRDataFast {
+    vector<IS> infoset_keys_;
+    vector<RegretData> regret_data_by_key_;
+    vector<InfoSetMeta> infoset_meta_by_key_;
+};

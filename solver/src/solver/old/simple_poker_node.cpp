@@ -219,7 +219,7 @@ void SimplePokerNode::computeUtilities() {
     } else {
         // return (EV - bets) for non-showdown utilities
         vector<double> ev = round_.view().getExpectedStack();
-        vector<int> bets = round_.view().getPlayerBetsTotal();
+        vector<int> bets = round_.view().getPlayerBetsChipsTotal();
         for (size_t i = 0; i < ev.size(); i++) {
             utility_values_[i] = ev[i] - bets[i];
         }
@@ -375,7 +375,7 @@ void SimplePokerNode::collectBet(
     } else if (action_id == CALL_ACTION_ID) {
         bet_size = value_to_call;
     } else if (action_id == ALLIN_ACTION_ID) {
-        bet_size = update_round.view().getCurrentPlayerStack();
+        bet_size = update_round.view().getCurrentPlayerStackChips();
     } else {  // non-specific value is treated as the number of big blinds
         bet_size = action_id * update_round.view().getBigBlindValue();
     }
@@ -477,7 +477,7 @@ void SimplePokerNode::computeRiverActions() {
 
 void SimplePokerNode::computeBetActions() {
     legal_actions_ = shortComputeBetActions(
-        round_.view().getCurrentPlayerStack(),
+        round_.view().getCurrentPlayerStackChips(),
         round_.view().getCurrentPlayerCurrentStageBet(),
         round_.view().getBigBlindValue(),
         round_.view().getValueToCall(),

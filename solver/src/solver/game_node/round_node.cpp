@@ -36,7 +36,10 @@ array<bool, 52> RoundNode::availableCardsFromRound(const RoundView& round_view) 
 }
 
 
-GameNode::Type RoundNode::getType(const RoundView& round_view) {
+GameNode::Type RoundNode::getType(
+    const RoundView& round_view,
+    int hands_deal_counter
+) {
     if (round_view.roundFinished()) {
         return Type::Terminal;
     }
@@ -44,12 +47,14 @@ GameNode::Type RoundNode::getType(const RoundView& round_view) {
         return Type::Terminal;  // after allin use expected stack change as utilities
     }
 
-
     if (round_view.stageFinished()) {
         return Type::Chance;
     }
 
-    if (!round_view.allHandsDealt()) {
+    const int n = round_view.getNumberOfPlayers();
+    const bool hole_dealing_done =
+        round_view.allHandsDealt() || hands_deal_counter >= n;
+    if (!hole_dealing_done) {
         return Type::Chance;
     }
 
@@ -57,13 +62,19 @@ GameNode::Type RoundNode::getType(const RoundView& round_view) {
 }
 
 RoundNode::ActionType RoundNode::getActionType(
-    const RoundView& round_view, GameNode::Type node_type) {
+    const RoundView& round_view,
+    GameNode::Type node_type,
+    int hands_deal_counter
+) {
     if (node_type == Type::Decision) {
         return ActionType::MAKE_BET;
     }
 
     if (node_type == Type::Chance) {
-        if (!round_view.allHandsDealt()) {
+        const int n = round_view.getNumberOfPlayers();
+        const bool hole_dealing_done =
+            round_view.allHandsDealt() || hands_deal_counter >= n;
+        if (!hole_dealing_done) {
             return ActionType::DEAL_HAND;
         }
 
@@ -103,14 +114,16 @@ RoundNode::RoundNode(
     ),
     available_cards_(ALL_TRUE),
     action_type_(ActionType::DEAL_HAND),
+    hands_deal_counter_(-1),
     node_type_(Type::Chance),  // first action is to distribute hands
-    terminal_utilities_(
+    terminal_utilities_chips_(
         vector<double>(round_.view().getNumberOfPlayers(), 0.0)
     ),
     chance_probabilities_(),
     legal_actions_({})
 {
     postBlinds();
+    hands_deal_counter_ = 0;
     computeDealHandActions();
     computeChanceProbabilities();
 }
@@ -127,20 +140,22 @@ RoundNode::RoundNode(
     shared_ptr<ActionIdAsChipsMapper> bet_size_rules,
     Round&& round,
     array<bool, 52>&& available_cards,
+    int hands_deal_counter,
     bool single_chance_action
 ):
     bet_size_rules_(bet_size_rules),
     round_(std::move(round)),
     available_cards_(std::move(available_cards)),
     action_type_(ActionType::END),
+    hands_deal_counter_(hands_deal_counter),
     node_type_(Type::Terminal),
-    terminal_utilities_({}),
+    terminal_utilities_chips_({}),
     chance_probabilities_({}),
     legal_actions_({})
 {
 
-    node_type_ = getType(round_.view());
-    action_type_ = getActionType(round_.view(), node_type_);
+    node_type_ = getType(round_.view(), hands_deal_counter_);
+    action_type_ = getActionType(round_.view(), node_type_, hands_deal_counter_);
 
     if (node_type_ == Type::Chance && single_chance_action) {
         computeSingleLegalAction();
@@ -163,8 +178,9 @@ RoundNode::RoundNode(
     round_(other.round_),
     available_cards_(other.available_cards_),
     action_type_(other.action_type_),
+    hands_deal_counter_(other.hands_deal_counter_),
     node_type_(other.node_type_),
-    terminal_utilities_(other.terminal_utilities_),
+    terminal_utilities_chips_(other.terminal_utilities_chips_),
     chance_probabilities_(other.chance_probabilities_),
     legal_actions_(other.legal_actions_) {
 }
@@ -177,8 +193,17 @@ RoundNode::ActionType RoundNode::getActionType() const {
     return action_type_;
 }
 
-const vector<double>& RoundNode::getTerminalUtilities() const {
-    return terminal_utilities_;
+vector<double> RoundNode::getTerminalUtilitiesBB() const {
+    vector<double> terminal_utilities_bb;
+    terminal_utilities_bb.reserve(terminal_utilities_chips_.size());
+    for (double utility : terminal_utilities_chips_) {
+        terminal_utilities_bb.push_back(round_.view().chipsToBB(utility));
+    }
+    return terminal_utilities_bb;
+}
+
+const vector<double>& RoundNode::getTerminalUtilitiesChips() const {
+    return terminal_utilities_chips_;
 }
 
 const vector<double>& RoundNode::getChanceProbabilities() const {
@@ -200,10 +225,17 @@ shared_ptr<const RoundNode> RoundNode::applyActionTyped(int action) const {
         action
     );
 
+    int child_hole_counter = hands_deal_counter_;
+    if (action_type_ == ActionType::DEAL_HAND) {
+        child_hole_counter++;
+    }
+
     return make_shared<RoundNode>(
         bet_size_rules_,
         std::move(updated_round),
-        std::move(updated_available_cards)
+        std::move(updated_available_cards),
+        child_hole_counter,
+        false
     );
 }
 
@@ -217,10 +249,16 @@ shared_ptr<const RoundNode> RoundNode::applyActionLimitChances(int action) const
         action
     );
 
+    int child_hole_counter = hands_deal_counter_;
+    if (action_type_ == ActionType::DEAL_HAND) {
+        child_hole_counter++;
+    }
+
     return make_shared<RoundNode>(
         bet_size_rules_,
         std::move(updated_round),
         std::move(updated_available_cards),
+        child_hole_counter,
         true
     );
 }
@@ -252,6 +290,26 @@ shared_ptr<const RoundNode> RoundNode::applyStageBets(
         bet_size_rules_,
         std::move(r),
         std::move(cards),
+        hands_deal_counter_,
+        limit_chances
+    );
+}
+
+shared_ptr<const RoundNode> RoundNode::skipDealHand(bool limit_chances) const {
+    if (action_type_ != ActionType::DEAL_HAND) {
+        throw logic_error("RoundNode::skipDealHand requires a hole-deal chance node");
+    }
+    const int n = round_.view().getNumberOfPlayers();
+    if (hands_deal_counter_ < 0 || hands_deal_counter_ >= n) {
+        throw logic_error("RoundNode::skipDealHand: no pending hole assignment");
+    }
+    Round r = round_;
+    array<bool, 52> cards = available_cards_;
+    return make_shared<RoundNode>(
+        bet_size_rules_,
+        std::move(r),
+        std::move(cards),
+        hands_deal_counter_ + 1,
         limit_chances
     );
 }
@@ -380,13 +438,13 @@ string RoundNode::toString() const {
         s += " (" + stack_ss.str() + ")";
 
         // Add current street bet in BB rounded to 0.1
-        double street_bet_bb = round(round_.view().getPlayerBetCurrentStage(i) * 10.0 / BIG_BLIND_SIZE) / 10.0;
+        double street_bet_bb = round_.view().getPlayerBetBBCurrentStage(i);
         std::ostringstream bet_ss;
         bet_ss << std::fixed << std::setprecision(1) << street_bet_bb;
         s += " (" + bet_ss.str() + ")";
 
         if (action_type_ == ActionType::END) {
-            double utility_bb = round(terminal_utilities_[i] * 10.0 / BIG_BLIND_SIZE) / 10.0;
+            double utility_bb = getTerminalUtilitiesBB()[i];
             std::ostringstream util_ss;
             util_ss << std::fixed << std::setprecision(1) << abs(utility_bb);
             s += " " + string(utility_bb >= 0 ? "+" : "-") + util_ss.str();
@@ -412,7 +470,7 @@ string RoundNode::toString() const {
         board_str += Card::cardIndexToString(static_cast<int>(card));
     }
 
-    double pot_bb = round(round_.view().getTotalPot() * 10.0 / BIG_BLIND_SIZE) / 10.0;
+    double pot_bb = round_.view().getTotalPotBB();
     std::ostringstream pot_ss;
     pot_ss << std::fixed << std::setprecision(1) << pot_bb;
     string pot_str = "Pot: " + pot_ss.str();
@@ -544,23 +602,23 @@ void RoundNode::computeChanceProbabilities() {
         chance_probabilities_.clear();
         return;
     }
-    double uniform_prob = 1.0 / legal_actions_.size();
+    const double uniform_prob = 1.0 / static_cast<double>(legal_actions_.size());
     chance_probabilities_.assign(legal_actions_.size(), uniform_prob);
 }
 
 void RoundNode::computeUtilities() {
-    terminal_utilities_ = round_.view().getExpectedStackChange();
+    terminal_utilities_chips_ = round_.view().getExpectedStackChipsChange();
 }
 
 int RoundNode::getNextPlayerWithoutCards() const {
-    int player_idx = 0;
-    while (
-        player_idx < round_.view().getNumberOfPlayers()
-        && round_.view().getPlayerHand(player_idx)[0] != Card::NOT_SET
-    ) {
-        player_idx++;
+    const int n_players = round_.view().getNumberOfPlayers();
+    if (hands_deal_counter_ < 0) {
+        return 0;
+    } else if (hands_deal_counter_ >= n_players) {
+        return n_players;
+    } else {
+        return hands_deal_counter_;
     }
-    return player_idx;
 }
 
 void RoundNode::dealHand(

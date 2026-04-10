@@ -3,8 +3,31 @@
 #include <stdexcept>
 #include <utility>
 
+double RoundView::chipsToBB(int chips) const {
+    return chipsToBB(static_cast<double>(chips));
+}
 
+double RoundView::chipsToBB(double chips) const {
+    return chips / static_cast<double>(getBigBlindValue());
+}
 
+vector<Pot<double>> RoundView::potsChipsToBB(const vector<Pot<int>>& pots) const {
+    vector<Pot<double>> out;
+    out.reserve(pots.size());
+    for (const Pot<int>& p : pots) {
+        out.emplace_back(p.players, chipsToBB(p.amount));
+    }
+    return out;
+}
+
+vector<double> RoundView::chipsVectorToBB(const vector<int>& chips) const {
+    vector<double> out;
+    out.reserve(chips.size());
+    for (int chip : chips) {
+        out.push_back(chipsToBB(chip));
+    }
+    return out;
+}
 
 RoundView::RoundView(RoundData& round_data)
     : AbstractRoundDataView(round_data),
@@ -80,8 +103,8 @@ void RoundView::initRoundData(
     bet_view_.updateEffectiveAllInBetSize();
 }
 
-int RoundView::getCurrentPlayerStack() const {
-    return getPlayerStack(getCurrentPlayerIdx());
+int RoundView::getCurrentPlayerStackChips() const {
+    return getPlayerStackChips(getCurrentPlayerIdx());
 }
 
 int RoundView::getBigBlindValue() const {
@@ -101,7 +124,7 @@ Stage RoundView::getCurrentStage() const {
 }
 
 int RoundView::getValueToCall() const {
-    return bet_view_.getValueToCall();
+    return bet_view_.getValueToCallChips();
 }
 
 int RoundView::getCurrentPlayerValueToCall() const {
@@ -109,7 +132,7 @@ int RoundView::getCurrentPlayerValueToCall() const {
 }
 
 int RoundView::getMinRaiseTo() const {
-    return bet_view_.getMinRaiseTo();
+    return bet_view_.getMinRaiseToChips();
 }
 
 int RoundView::getCurrentPlayerMinRaisePutIn() const {
@@ -216,7 +239,7 @@ BetResult RoundView::collectBet(int amount) {
 
     } else if (bet_type == WRONG_VALUE) {
         result.bet_value = -1;
-        result.player_stage_bet = getPlayerBetCurrentStage(player_idx);
+        result.player_stage_bet = getPlayerBetChipsCurrentStage(player_idx);
         result.new_stack = data_ref().players_data_.stack[player_idx];
         return result;
 
@@ -232,7 +255,7 @@ BetResult RoundView::collectBet(int amount) {
         turn_order_view_.fold();
 
         result.bet_value = 0;
-        result.player_stage_bet = getPlayerBetCurrentStage(player_idx);
+        result.player_stage_bet = getPlayerBetChipsCurrentStage(player_idx);
         result.new_stack = data_ref().players_data_.stack[player_idx];
         return result;
 
@@ -240,7 +263,7 @@ BetResult RoundView::collectBet(int amount) {
         bet_view_.collectBet(player_idx, amount, bet_type);
 
         result.bet_value = amount;
-        result.player_stage_bet = getPlayerBetCurrentStage(player_idx);
+        result.player_stage_bet = getPlayerBetChipsCurrentStage(player_idx);
         result.new_stack = data_ref().players_data_.stack[player_idx];
 
         switch (bet_type) {
@@ -322,29 +345,37 @@ const Hand& RoundView::getPlayerHand(int player_idx) const {
     return data_ref().players_data_.hand[player_idx];
 }
 
-int RoundView::getPlayerStack(int player_idx) const {
+int RoundView::getPlayerStackChips(int player_idx) const {
     return data_ref().players_data_.stack[player_idx];
 }
 
-int RoundView::getPlayerInitialStack(int player_idx) const {
+int RoundView::getPlayerInitialStackChips(int player_idx) const {
     return data_ref().players_data_.initial_stack[player_idx];
 }
 
-int RoundView::getPlayerBetCurrentStage(int player_idx) const {
-    return bet_view_.getPlayerBetCurrentStage(player_idx);
+int RoundView::getPlayerBetChipsCurrentStage(int player_idx) const {
+    return bet_view_.getPlayerBetChipsCurrentStage(player_idx);
 }
 
-const vector<int>& RoundView::getPlayerBetsCurrentStage() const {
-    return bet_view_.getPlayerBetsCurrentStage();
+double RoundView::getPlayerBetBBCurrentStage(int player_idx) const {
+    return chipsToBB(getPlayerBetChipsCurrentStage(player_idx));
 }
 
-const vector<int>& RoundView::getPlayerBetsTotal() const {
-    return bet_view_.getPlayerBetsTotal();
+const vector<int>& RoundView::getPlayerBetsChipsCurrentStage() const {
+    return bet_view_.getPlayerBetsChipsCurrentStage();
 }
 
-// const AllPlayersRoundActions& RoundView::getAllPlayersRoundActions() const {
-//     return data_ref().all_players_round_actions_;
-// }
+const vector<int>& RoundView::getPlayerBetsChipsTotal() const {
+    return bet_view_.getPlayerBetsChipsTotal();
+}
+
+vector<double> RoundView::getPlayerBetsBBCurrentStage() const {
+    return chipsVectorToBB(getPlayerBetsChipsCurrentStage());
+}
+
+vector<double> RoundView::getPlayerBetsBBTotal() const {
+    return chipsVectorToBB(getPlayerBetsChipsTotal());
+}
 
 const RoundActions& RoundView::getRoundActions() const {
     return data_ref().round_actions_;
@@ -355,30 +386,42 @@ const Hand& RoundView::getCurrentPlayerHand() const {
 }
 
 int RoundView::getCurrentPlayerCurrentStageBet() const {
-    return getPlayerBetCurrentStage(getCurrentPlayerIdx());
+    return getPlayerBetChipsCurrentStage(getCurrentPlayerIdx());
 }
 
 int RoundView::getNumberOfPlayersNotFolded() const {
     return data_ref().n_players_not_folded_;
 }
 
-int RoundView::getTotalPot() const {
-    return bet_view_.getTotalPot();
+int RoundView::getTotalPotChips() const {
+    return bet_view_.getTotalPotChips();
 }
 
-vector<Pot> RoundView::getPots() const {
-    return bet_view_.getTotalPots();
+double RoundView::getTotalPotBB() const {
+    return chipsToBB(getTotalPotChips());
 }
 
-vector<Pot> RoundView::getPotsBeforeCurrentStage() const {
-    return bet_view_.getPotsBeforeCurrentStage();
+vector<Pot<int>> RoundView::getPotsChips() const {
+    return bet_view_.getPotsChips();
+}
+
+vector<Pot<double>> RoundView::getPotsBB() const {
+    return potsChipsToBB(getPotsChips());
+}
+
+vector<Pot<int>> RoundView::getPotsChipsBeforeCurrentStage() const {
+    return bet_view_.getPotsChipsBeforeCurrentStage();
+}
+
+vector<Pot<double>> RoundView::getPotsBBBeforeCurrentStage() const {
+    return potsChipsToBB(getPotsChipsBeforeCurrentStage());
 }
 
 vector<PotEquity> RoundView::getPotsEquity() const {
-    vector<Pot> pots = getPots();
+    vector<Pot<int>> pots = getPotsChips();
     vector<PotEquity> pot_equities;
 
-    for (Pot& pot : pots) {
+    for (Pot<int>& pot : pots) {
         vector<double> equity = cards_view_.getEquity(pot.players);
         pot_equities.push_back(
             PotEquity{std::move(pot), std::move(equity)}
@@ -389,10 +432,18 @@ vector<PotEquity> RoundView::getPotsEquity() const {
 }
 
 
-vector<double> RoundView::getExpectedStackChange() const {
+vector<double> RoundView::getExpectedStackChipsChange() const {
     vector<double> ev_change = getExpectedStack();
     for (int i = 0; i < data_ref().n_players_; i++) {
-        ev_change[i] = ev_change[i] - getPlayerInitialStack(i);
+        ev_change[i] = ev_change[i] - getPlayerInitialStackChips(i);
+    }
+    return ev_change;
+}
+
+vector<double> RoundView::getExpectedStackBBChange() const {
+    vector<double> ev_change = getExpectedStackChipsChange();
+    for (int i = 0; i < data_ref().n_players_; i++) {
+        ev_change[i] = chipsToBB(ev_change[i]);
     }
     return ev_change;
 }
@@ -402,7 +453,7 @@ vector<double> RoundView::getExpectedStack() const {
 
     if (areWinningsDistributed()) {
         for (int i = 0; i < data_ref().n_players_; i++) {
-            ev[i] = getPlayerStack(i);
+            ev[i] = getPlayerStackChips(i);
         }
         return ev;
     }
@@ -415,7 +466,7 @@ vector<double> RoundView::getExpectedStack() const {
         }
     }
     for (int i = 0; i < data_ref().n_players_; i++) {
-        ev[i] = getPlayerStack(i) + ev[i];
+        ev[i] = getPlayerStackChips(i) + ev[i];
     }
     return ev;
 }
@@ -450,7 +501,7 @@ void RoundView::distributeWinnings() {
         throw logic_error("Round has not finished, cannot calculate winnings");
     }
 
-    data_ref().winning_pots_ = bet_view_.getWinningsPots(data_ref().hand_ranks_);
+    data_ref().winning_pots_ = bet_view_.getWinningsPotsChips(data_ref().hand_ranks_);
 
     vector<int> winnings = BetView::winningsPotsToWinnings(
         data_ref().n_players_, data_ref().winning_pots_
@@ -464,8 +515,12 @@ bool RoundView::areWinningsDistributed() const {
     return data_ref().winning_pots_.size() > 0;
 }
 
-vector<Pot> RoundView::getWinningsPots() const {
+vector<Pot<int>> RoundView::getWinningsPotsChips() const {
     return data_ref().winning_pots_;
+}
+
+vector<Pot<double>> RoundView::getWinningsPotsBB() const {
+    return potsChipsToBB(getWinningsPotsChips());
 }
 
 vector<int> RoundView::getHandRanks() const {
@@ -488,14 +543,24 @@ vector<bool> RoundView::havePlayersFolded() const {
     return data_ref().players_data_.folded;
 }
 
+vector<int> RoundView::getPlayersNotFolded() const {
+    vector<int> not_folded;
+    for (int i = 0; i < data_ref().n_players_; i++) {
+        if (!data_ref().players_data_.folded[i]) {
+            not_folded.push_back(i);
+        }
+    }
+    return not_folded;
+}
+
 bool RoundView::allActivePlayersAreAllin() const {
     return bet_view_.allActivePlayersAreAllin();
 }
 
 int RoundView::getEffectiveAllInTotalBetSize() const {
-    return bet_view_.getEffectiveAllInTotalBetSize();
+    return bet_view_.getEffectiveAllInTotalBetSizeChips();
 }
 
 int RoundView::getCurrentPlayerEffectiveStack() const {
-    return bet_view_.getCurrentPlayerEffectiveStack();
+    return bet_view_.getCurrentPlayerEffectiveStackChips();
 }

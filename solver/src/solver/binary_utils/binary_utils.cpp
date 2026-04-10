@@ -1,8 +1,51 @@
 #include "solver/binary_utils/binary_utils.h"
 #include "hand_data/stage.h"
 
+#include <cstring>
 #include <limits>
 #include <stdexcept>
+
+uint64_t BinaryUtils::readU64Le(istream& in) {
+    uint64_t v = 0;
+    for (int i = 0; i < 8; ++i) {
+        char c{};
+        if (!in.get(c)) {
+            throw runtime_error("BinaryUtils::readU64Le: short read");
+        }
+        v |= static_cast<uint64_t>(static_cast<unsigned char>(c)) << (8 * i);
+    }
+    return v;
+}
+
+void BinaryUtils::writeU64Le(ostream& out, uint64_t v) {
+    for (int i = 0; i < 8; ++i) {
+        out.put(static_cast<char>((v >> (8 * i)) & 0xff));
+    }
+}
+
+float BinaryUtils::readF32Le(istream& in) {
+    uint32_t u = 0;
+    for (int i = 0; i < 4; ++i) {
+        char c{};
+        if (!in.get(c)) {
+            throw runtime_error("BinaryUtils::readF32Le: short read");
+        }
+        u |= static_cast<uint32_t>(static_cast<unsigned char>(c)) << (8 * i);
+    }
+    float f{};
+    static_assert(sizeof(f) == sizeof(u));
+    memcpy(&f, &u, sizeof(f));
+    return f;
+}
+
+void BinaryUtils::writeF32Le(ostream& out, float v) {
+    uint32_t u = 0;
+    static_assert(sizeof(float) == sizeof(uint32_t));
+    memcpy(&u, &v, sizeof(v));
+    for (int i = 0; i < 4; ++i) {
+        out.put(static_cast<char>((u >> (8 * i)) & 0xff));
+    }
+}
 
 void BinaryUtils::writeU64(ofstream& out, uint64_t v) {
     out.write(reinterpret_cast<const char*>(&v), sizeof(v));

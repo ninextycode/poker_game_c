@@ -9,7 +9,7 @@
 #include <filesystem>
 #include <gtest/gtest.h>
 #include <memory>
-#include <queue>
+#include <stdexcept>
 #include <string>
 
 using namespace std;
@@ -56,52 +56,28 @@ shared_ptr<HollowActionNode> buildTree(int n_players, double starting_stack_bb) 
     return builder.build(root, cards_key_store, player_equity_store);
 }
 
-/** BFS compare; returns false on first structural mismatch. */
-bool compareTrees(
-    const shared_ptr<HollowRoundNode>& original,
-    const shared_ptr<HollowRoundNode>& restored,
+void countHollowTreeNodes(
+    const shared_ptr<HollowRoundNode>& root,
     uint64_t& action_count,
     uint64_t& terminal_count
 ) {
-    queue<pair<shared_ptr<HollowRoundNode>, shared_ptr<HollowRoundNode>>> q;
-    q.push({original, restored});
-
-    while (!q.empty()) {
-        auto [orig, rest] = q.front();
-        q.pop();
-
-        if (orig->isTerminal() != rest->isTerminal()) {
-            return false;
-        }
-
-        if (orig->isTerminal()) {
-            ++terminal_count;
-            auto* orig_term = static_cast<HollowTerminalNode*>(orig.get());
-            auto* rest_term = static_cast<HollowTerminalNode*>(rest.get());
-            if (!(*orig_term == *rest_term)) {
-                return false;
-            }
-        } else {
-            ++action_count;
-            auto* orig_act = static_cast<HollowActionNode*>(orig.get());
-            auto* rest_act = static_cast<HollowActionNode*>(rest.get());
-
-            if (!(orig_act->getActionKey() == rest_act->getActionKey())) {
-                return false;
-            }
-            if (orig_act->getChildrenActions() != rest_act->getChildrenActions()) {
-                return false;
-            }
-            if (orig_act->getChildren().size() != rest_act->getChildren().size()) {
-                return false;
-            }
-
-            for (size_t i = 0; i < orig_act->getChildren().size(); i++) {
-                q.push({orig_act->getChildren()[i], rest_act->getChildren()[i]});
-            }
-        }
+    if (!root) {
+        return;
     }
-    return true;
+    switch (root->getTypeTag()) {
+    case HollowActionNode::TYPE_TAG:
+        ++action_count;
+        for (const auto& child : static_pointer_cast<HollowActionNode>(root)->getChildren()) {
+            countHollowTreeNodes(child, action_count, terminal_count);
+        }
+        return;
+    case HollowTerminalNodeFold::TYPE_TAG:
+    case HollowTerminalNodePotEquity::TYPE_TAG:
+        ++terminal_count;
+        return;
+    default:
+        throw logic_error("countHollowTreeNodes: unknown getTypeTag");
+    }
 }
 
 bool compareGameHeader(
@@ -154,8 +130,8 @@ TEST(HollowTreeSerialization, FullTreeRoundTrip) {
 
     uint64_t action_count = 0;
     uint64_t terminal_count = 0;
-    EXPECT_TRUE(compareTrees(root, data.root, action_count, terminal_count))
-        << "BFS tree compare";
+    ASSERT_TRUE(HollowRoundNode::hollowNodeEqual(*root, *data.root));
+    countHollowTreeNodes(root, action_count, terminal_count);
     EXPECT_GT(action_count, 0u);
     EXPECT_GT(terminal_count, 0u);
 

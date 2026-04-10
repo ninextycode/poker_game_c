@@ -15,24 +15,24 @@ ClusterCardsKey ClusterCardsKeyFactory::createCardsKey(
     }
 
     const CardsClusterMap& m = *cards_cluster_mapper_;
-    vector<int> clusters;
+    vector<uint32_t> clusters;
     clusters.reserve(4);
 
     if (stage >= Stage::PREFLOP) {
-        auto preflop = round_cards.getCanonicalHandPreflop(player_idx);
-        clusters.push_back(m.getPreflopCluster(preflop));
+        uint64_t preflop_key = round_cards.getCanonicalHandPreflopKey(player_idx);
+        clusters.push_back(m.getPreflopClusterByKey(preflop_key));
     }
     if (stage >= Stage::FLOP) {
-        auto flop = round_cards.getStageIndependentCanonicalFlop(player_idx);
-        clusters.push_back(m.getFlopCluster(flop));
+        uint64_t flop_key = round_cards.getStageIndepCanonicalFlopKey(player_idx);
+        clusters.push_back(m.getFlopClusterByKey(flop_key));
     }
     if (stage >= Stage::TURN) {
-        auto turn = round_cards.getStageIndependentCanonicalTurn(player_idx);
-        clusters.push_back(m.getTurnCluster(turn));
+        uint64_t turn_key = round_cards.getStageIndepCanonicalTurnKey(player_idx);
+        clusters.push_back(m.getTurnClusterByKey(turn_key));
     }
     if (stage >= Stage::RIVER) {
-        auto river = round_cards.getStageIndependentCanonicalRiver(player_idx);
-        clusters.push_back(m.getRiverCluster(river));
+        uint64_t river_key = round_cards.getStageIndepCanonicalRiverKey(player_idx);
+        clusters.push_back(m.getRiverClusterByKey(river_key));
     }
 
     return ClusterCardsKey(std::move(clusters));

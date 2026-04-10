@@ -109,8 +109,8 @@ void HollowMCCFR::PlayerMCCFR::finalizeNode(double value) {
 
 void HollowMCCFR::PlayerMCCFR::processTerminalNode() {
     auto& node_data = nodes_to_visit_.back();
-    auto terminal_node = static_pointer_cast<HollowTerminalNode>(node_data.node);
-    double player_utility = terminal_node->getRoundEV()[player_idx_];
+    auto terminal = static_pointer_cast<HollowTerminalNode>(node_data.node);
+    double player_utility = terminal->getRoundEV()[player_idx_];
 
     finalizeNode(player_utility);
 }

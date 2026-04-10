@@ -36,6 +36,7 @@ public:
         shared_ptr<ActionIdAsChipsMapper> bet_size_rules,
         Round&& round,
         array<bool, 52>&& available_cards,
+        int hands_deal_counter,
         bool single_chance_action = false
     );
 
@@ -44,13 +45,20 @@ public:
     Type getType() const override;
     ActionType getActionType() const;
 
-    const vector<double>& getTerminalUtilities() const override;
+    const vector<double>& getTerminalUtilities() const override { return getTerminalUtilitiesChips(); }
+
+    const vector<double>& getTerminalUtilitiesChips() const;
+    vector<double> getTerminalUtilitiesBB() const;
+
     const vector<double>& getChanceProbabilities() const override;
     const vector<int>& getLegalActions() const override;
 
     shared_ptr<const RoundNode> applyActionTyped(int action) const override;
 
     shared_ptr<const RoundNode> applyActionLimitChances(int action) const;
+
+
+    shared_ptr<const RoundNode> skipDealHand(bool limit_chances = false) const;
 
     /**
      * Applies a sequence of chip increments via RoundView::collectBet (same as betting actions).
@@ -76,6 +84,8 @@ public:
     optional<RoundInfoSetView> getCurrentPlayerInfoSetView() const;
 
     const RoundView& getRoundView() const;
+
+    int getHandsDealCounter() const { return hands_deal_counter_; }
 private:
     static constexpr std::array<bool, 52> ALL_TRUE = []() {
         std::array<bool, 52> arr{};
@@ -84,13 +94,15 @@ private:
     }();
 
     shared_ptr<ActionIdAsChipsMapper> bet_size_rules_;
-    
+
     Round round_;
     array<bool, 52> available_cards_;
     ActionType action_type_;
+    /** -1 before blinds; 0 after blinds until first hole is assigned; then advances until it reaches n_players. */
+    int hands_deal_counter_;
 
     Type node_type_;
-    vector<double> terminal_utilities_;
+    vector<double> terminal_utilities_chips_;
     vector<double> chance_probabilities_;
     vector<int> legal_actions_;
 
@@ -100,8 +112,12 @@ private:
     void computeSingleLegalAction();
     void computeUtilities();
 
-    static Type getType(const RoundView& round_view);
-    static ActionType getActionType(const RoundView& round_view, Type node_type);
+    static Type getType(const RoundView& round_view, int hands_deal_counter);
+    static ActionType getActionType(
+        const RoundView& round_view,
+        Type node_type,
+        int hands_deal_counter
+    );
 
     static array<bool, 52> availableCardsFromRound(const RoundView& round_view);
 

@@ -1,21 +1,12 @@
 #pragma once
 
 #include "solver/game_node/round_node.h"
-#include "solver/infoset_data/cluster_cards_key_factory.h"
 #include "solver/shared_data/player_equity_store.h"
 #include <cstdint>
 #include <functional>
-#include <chrono>
 #include <memory>
 #include "solver/hollow_node/hollow_round_node.h"
-
-
-struct TreeBuildProgress {
-    uint64_t round_nodes_visited = 0;
-    uint64_t terminal_nodes_built = 0;
-    uint64_t decision_nodes_built = 0;
-    chrono::steady_clock::time_point start_time;
-};
+#include "solver/hollow_node/progress.h"
 
 
 class HollowTreeBuilder {
@@ -46,6 +37,12 @@ public:
         shared_ptr<ClusterCardsKeyStore> cards_key_store,
         shared_ptr<PlayerEquityStore> player_equity_store
     );
+
+    static shared_ptr<HollowRoundNode> makeHollowTerminalNode(
+        const RoundView& rv,
+        shared_ptr<PlayerEquityStore> player_equity_store
+    );
+
 private:
     shared_ptr<ClusterCardsKeyStore> cards_key_store_;
     shared_ptr<PlayerEquityStore> player_equity_store_;

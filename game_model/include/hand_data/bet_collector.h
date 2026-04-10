@@ -30,7 +30,7 @@ class BetCollector {
     
 public:
     static vector<int> winningsPotsToWinnings(
-        int n_players, const vector<Pot>& winnings_pots
+        int n_players, const vector<Pot<>>& winnings_pots
     );
 
     BetCollector(HandData* hand_data);
@@ -40,10 +40,10 @@ public:
 
     void advanceToNextStage();
 
-    vector<Pot> getTotalPots() const;
-    vector<Pot> getPotsBeforeCurrentStage() const;
+    vector<Pot<>> getTotalPots() const;
+    vector<Pot<>> getPotsBeforeCurrentStage() const;
 
-    vector<Pot> getWinningsPots(vector<int> hand_ranks) const;
+    vector<Pot<>> getWinningsPots(vector<int> hand_ranks) const;
 
     int getPreviousRoundsPlayerBet(int player_idx) const;
     int getCurrentStageBet(int player_idx) const;
@@ -52,7 +52,7 @@ public:
 
 private:
     int getCutoffBet(const vector<int>& bets) const;
-    vector<Pot> buildPots(vector<int> bets) const;
+    vector<Pot<>> buildPots(vector<int> bets) const;
 
     HandData* hand_data_;
     vector<int> current_round_player_bets_;

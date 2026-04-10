@@ -29,19 +29,19 @@ TEST_F(InvalidActionTest, PartialCallRejectedThenCorrectCall) {
 
     // Game state should be unchanged - still player 0's turn
     EXPECT_EQ(view.getCurrentPlayerIdx(), 0);
-    EXPECT_EQ(view.getPlayerStack(0), 98);  // Only lost 2 for BB
+    EXPECT_EQ(view.getPlayerStackChips(0), 98);  // Only lost 2 for BB
 
     // BB now calls correctly with 4 chips
     BetResult correct_call = view.collectBet(4);
     EXPECT_EQ(correct_call.bet_type, CALL);
-    EXPECT_EQ(view.getPlayerStack(0), 94);  // 100 - 2 (BB) - 4 (call)
+    EXPECT_EQ(view.getPlayerStackChips(0), 94);  // 100 - 2 (BB) - 4 (call)
     ASSERT_TRUE(view.stageFinished());
 
     dealDeterministicHands(view, 0);
     advanceToShowdownWithDefaultBoard(view);
     view.distributeWinnings();
 
-    std::vector<Pot> winning_pots = view.getWinningsPots();
+    std::vector<Pot<>> winning_pots = view.getWinningsPotsChips();
     ASSERT_EQ(winning_pots.size(), 1u);
     EXPECT_EQ(winning_pots[0].amount, 12);
     EXPECT_EQ(winning_pots[0].players, std::vector<int>({0}));
@@ -71,12 +71,12 @@ TEST_F(InvalidActionTest, InvalidRaiseSizeRejectedThenCorrectRaise) {
 
     // Game state unchanged - still player 0's turn
     EXPECT_EQ(view.getCurrentPlayerIdx(), 0);
-    EXPECT_EQ(view.getPlayerStack(0), 99);
+    EXPECT_EQ(view.getPlayerStackChips(0), 99);
 
     // SB now raises correctly to 10
     BetResult correct_raise = view.collectBet(9);  // 1 + 9 = 10 total
     EXPECT_EQ(correct_raise.bet_type, RAISE);
-    EXPECT_EQ(view.getPlayerStack(0), 90);
+    EXPECT_EQ(view.getPlayerStackChips(0), 90);
     EXPECT_EQ(view.getValueToCall(), 10);
     EXPECT_EQ(view.getMinRaiseTo(), 14);  // 10 + 4 (raise size from last legal raise)
 
@@ -90,7 +90,7 @@ TEST_F(InvalidActionTest, InvalidRaiseSizeRejectedThenCorrectRaise) {
     advanceToShowdownWithDefaultBoard(view);
     view.distributeWinnings();
 
-    std::vector<Pot> winning_pots = view.getWinningsPots();
+    std::vector<Pot<>> winning_pots = view.getWinningsPotsChips();
     ASSERT_EQ(winning_pots.size(), 1u);
     EXPECT_EQ(winning_pots[0].amount, 30);
     EXPECT_EQ(winning_pots[0].players, std::vector<int>({0}));
@@ -126,18 +126,18 @@ TEST_F(InvalidActionTest, BetExceedsStackRejectedThenCorrectAllin) {
 
     // BB (player 0, 13 chips remaining) tries to bet 20 (more than stack)
     EXPECT_EQ(view.getCurrentPlayerIdx(), 0);
-    EXPECT_EQ(view.getPlayerStack(0), 13);
+    EXPECT_EQ(view.getPlayerStackChips(0), 13);
     BetResult wrong_bet = view.collectBet(20);
     EXPECT_EQ(wrong_bet.bet_type, WRONG_VALUE);
 
     // Game state unchanged
     EXPECT_EQ(view.getCurrentPlayerIdx(), 0);
-    EXPECT_EQ(view.getPlayerStack(0), 13);
+    EXPECT_EQ(view.getPlayerStackChips(0), 13);
 
     // BB now bets their full stack (all-in for 13)
     BetResult allin_bet = view.collectBet(13);
     EXPECT_EQ(allin_bet.bet_type, ALLIN_BET);
-    EXPECT_EQ(view.getPlayerStack(0), 0);
+    EXPECT_EQ(view.getPlayerStackChips(0), 0);
 
     BetResult sb_call = view.collectBet(13);
     EXPECT_EQ(sb_call.bet_type, CALL);
@@ -149,7 +149,7 @@ TEST_F(InvalidActionTest, BetExceedsStackRejectedThenCorrectAllin) {
     view.advanceToShowdown();
     view.distributeWinnings();
 
-    std::vector<Pot> winning_pots = view.getWinningsPots();
+    std::vector<Pot<>> winning_pots = view.getWinningsPotsChips();
     ASSERT_EQ(winning_pots.size(), 1u);
     EXPECT_EQ(winning_pots[0].amount, 30);
     EXPECT_EQ(winning_pots[0].players, std::vector<int>({0}));
@@ -183,10 +183,10 @@ TEST_F(InvalidActionTest, MultipleWrongBetsThenCorrectCall) {
 
     // Still player 0's turn, now makes correct call
     EXPECT_EQ(view.getCurrentPlayerIdx(), 0);
-    EXPECT_EQ(view.getPlayerStack(0), 99);  // Only 1 deducted for SB
+    EXPECT_EQ(view.getPlayerStackChips(0), 99);  // Only 1 deducted for SB
     BetResult correct_call = view.collectBet(7);  // 1 + 7 = 8 total (matches to_call)
     EXPECT_EQ(correct_call.bet_type, CALL);
-    EXPECT_EQ(view.getPlayerStack(0), 92);
+    EXPECT_EQ(view.getPlayerStackChips(0), 92);
 
     BetResult bb_call = view.collectBet(6);
     EXPECT_EQ(bb_call.bet_type, CALL);
@@ -196,7 +196,7 @@ TEST_F(InvalidActionTest, MultipleWrongBetsThenCorrectCall) {
     advanceToShowdownWithDefaultBoard(view);
     view.distributeWinnings();
 
-    std::vector<Pot> winning_pots = view.getWinningsPots();
+    std::vector<Pot<>> winning_pots = view.getWinningsPotsChips();
     ASSERT_EQ(winning_pots.size(), 1u);
     EXPECT_EQ(winning_pots[0].amount, 24);
     EXPECT_EQ(winning_pots[0].players, std::vector<int>({0}));
@@ -216,7 +216,7 @@ TEST_F(InvalidActionTest, NegativeBetAmountOtherThanFoldIsRejected) {
     EXPECT_EQ(bad.bet_type, WRONG_VALUE);
     EXPECT_TRUE(view.needSmallBlind());
     EXPECT_EQ(view.getCurrentPlayerIdx(), 1);
-    EXPECT_EQ(view.getPlayerStack(1), 100);
+    EXPECT_EQ(view.getPlayerStackChips(1), 100);
 }
 
 // Overcall (paying more than to_call but not enough for a legal raise) should be rejected.
@@ -242,7 +242,7 @@ TEST_F(InvalidActionTest, OvercallRejectedThenCorrectCall) {
 
     // State unchanged
     EXPECT_EQ(view.getCurrentPlayerIdx(), 0);
-    EXPECT_EQ(view.getPlayerStack(0), 99);
+    EXPECT_EQ(view.getPlayerStackChips(0), 99);
     EXPECT_EQ(view.getCurrentPlayerValueToCall(), 9);
 
     // SB calls correctly
@@ -288,11 +288,11 @@ TEST_F(InvalidActionTest, RaiseAttemptWhenOnlyCallOrFoldIsRejected) {
     EXPECT_TRUE(view.onlyCallOrFold());
     EXPECT_EQ(view.getCurrentPlayerValueToCall(), 50);
 
-    int stack_before = view.getPlayerStack(2);
+    int stack_before = view.getPlayerStackChips(2);
     BetResult bad_raise = view.collectBet(100);
     EXPECT_EQ(bad_raise.bet_type, WRONG_VALUE);
     EXPECT_EQ(view.getCurrentPlayerIdx(), 2);
-    EXPECT_EQ(view.getPlayerStack(2), stack_before);
+    EXPECT_EQ(view.getPlayerStackChips(2), stack_before);
 
     EXPECT_EQ(view.collectBet(50).bet_type, CALL);
     ASSERT_TRUE(view.stageFinished());
@@ -320,7 +320,7 @@ TEST_F(InvalidActionTest, CalculateWinningsTwiceThrows) {
 
     view.distributeWinnings();
     vector<int> stacks_after_first = view.getPlayerStacks();
-    vector<Pot> pots_after_first = view.getWinningsPots();
+    vector<Pot<>> pots_after_first = view.getWinningsPotsChips();
     ASSERT_EQ(pots_after_first.size(), 2);
     EXPECT_EQ(pots_after_first[0].amount, 2);
     EXPECT_EQ(pots_after_first[0].players, vector<int>({0}));
@@ -392,12 +392,12 @@ TEST_F(InvalidActionTest, ExactStackMatchesCallAmount) {
     view.collectBet(50);
 
     // Player 0 has exactly 49 remaining (50 - 1 SB)
-    EXPECT_EQ(view.getPlayerStack(0), 49);
+    EXPECT_EQ(view.getPlayerStackChips(0), 49);
 
     // Calling for 49 should exactly match and be all-in
     BetResult call = view.collectBet(49);
     EXPECT_TRUE(call.bet_type == ALLIN_CALL || call.bet_type == CALL);
-    EXPECT_EQ(view.getPlayerStack(0), 0);
+    EXPECT_EQ(view.getPlayerStackChips(0), 0);
 }
 
 TEST_F(InvalidActionTest, MinimumPossibleRaiseAccepted) {
@@ -447,7 +447,7 @@ TEST_F(InvalidActionTest, MaximumRaiseToEntireStack) {
     EXPECT_EQ(view.getCurrentPlayerIdx(), 2);
     BetResult max_raise = view.collectBet(100);
     EXPECT_EQ(max_raise.bet_type, ALLIN_RAISE);
-    EXPECT_EQ(view.getPlayerStack(2), 0);
+    EXPECT_EQ(view.getPlayerStackChips(2), 0);
 }
 
 TEST_F(InvalidActionTest, OneChipShortOfCall) {

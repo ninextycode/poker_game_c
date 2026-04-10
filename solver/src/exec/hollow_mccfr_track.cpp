@@ -2,7 +2,7 @@
 #include "solver/mccfr/hollow_mccfr.h"
 #include "solver/binary_utils/serialization_utils.h"
 #include "solver/hollow_node/hollow_tree_builder.h"
-#include "solver/infoset_data/cards_cluster.h"
+#include "solver/infoset_data/cards_cluster_map.h"
 #include "solver/infoset_data/cluster_cards_key_factory.h"
 #include "solver/game_node/round_node.h"
 #include "solver/round_cards/card_sampler.h"
@@ -219,7 +219,9 @@ int main(int argc, char** argv) {
     cout << "Cards cluster map loaded in " << fixed << setprecision(3) << cluster_map_sec
          << " s\n";
 
-    shared_ptr<PlayerEquityStore> player_equity_store = make_shared<PlayerEquityStore>();
+    shared_ptr<PlayerEquityStore> player_equity_store = make_shared<PlayerEquityStore>(
+        optional<filesystem::path>{filesystem::path("data/flop_equity")},
+        nullopt);
     shared_ptr<ClusterCardsKeyStore> cards_key_store = make_shared<ClusterCardsKeyStore>(
         make_shared<ClusterCardsKeyFactory>(cluster_mapper)
     );

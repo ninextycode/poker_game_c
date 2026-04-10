@@ -13,6 +13,9 @@ using namespace std;
 
 class RoundView : public AbstractRoundDataView {
 public:
+    double chipsToBB(int chips) const;
+    double chipsToBB(double chips) const;
+
     explicit RoundView(RoundData& round_data);
     void bind(RoundData& round_data);
 
@@ -22,7 +25,7 @@ public:
         int big_blind
     );
 
-    int getCurrentPlayerStack() const;
+    int getCurrentPlayerStackChips() const;
     int getBigBlindValue() const;
     int getSmallBlindValue() const;
     int getNumberOfPlayers() const;
@@ -65,11 +68,15 @@ public:
     uint8_t getRiver() const;
 
     const Hand& getPlayerHand(int player_idx) const;
-    int getPlayerStack(int player_idx) const;
-    int getPlayerInitialStack(int player_idx) const;
-    int getPlayerBetCurrentStage(int player_idx) const; // total bet in the current stage
-    const vector<int>& getPlayerBetsCurrentStage() const;
-    const vector<int>& getPlayerBetsTotal() const;
+    int getPlayerStackChips(int player_idx) const;
+    int getPlayerInitialStackChips(int player_idx) const;
+    int getPlayerBetChipsCurrentStage(int player_idx) const; // total bet in the current stage
+    double getPlayerBetBBCurrentStage(int player_idx) const;
+    const vector<int>& getPlayerBetsChipsCurrentStage() const;
+    const vector<int>& getPlayerBetsChipsTotal() const;
+    vector<double> getPlayerBetsBBCurrentStage() const;
+    vector<double> getPlayerBetsBBTotal() const;
+
     // const AllPlayersRoundActions& getAllPlayersRoundActions() const;
     const RoundActions& getRoundActions() const;
 
@@ -77,29 +84,41 @@ public:
     int getCurrentPlayerCurrentStageBet() const;
     int getNumberOfPlayersNotFolded() const;
     
-    int getTotalPot() const;
-    vector<Pot> getPots() const;
-    vector<Pot> getPotsBeforeCurrentStage() const;
+    int getTotalPotChips() const;
+    double getTotalPotBB() const;
+
+    vector<Pot<int>> getPotsChips() const;
+    vector<Pot<double>> getPotsBB() const;
+    vector<Pot<int>> getPotsChipsBeforeCurrentStage() const;
+    vector<Pot<double>> getPotsBBBeforeCurrentStage() const;
+
     vector<PotEquity> getPotsEquity() const;
     vector<double> getExpectedStack() const;
-    vector<double> getExpectedStackChange() const;
+    vector<double> getExpectedStackBBChange() const;
+    vector<double> getExpectedStackChipsChange() const;
 
     bool roundFinished() const;
     bool areWinningsDistributed() const;
     void distributeWinnings();
-    vector<Pot> getWinningsPots() const;
+    vector<Pot<int>> getWinningsPotsChips() const;
+    vector<Pot<double>> getWinningsPotsBB() const;
+
     vector<int> getHandRanks() const;
     const vector<int>& getPlayerStacks() const;
     const vector<int>& getPlayerInitialStacks() const;
 
     bool hasPlayerFolded(int player_idx) const;
     vector<bool> havePlayersFolded() const;
+    vector<int> getPlayersNotFolded() const;
     bool allActivePlayersAreAllin() const;
     int getEffectiveAllInTotalBetSize() const;
     int getCurrentPlayerEffectiveStack() const;
 
 private:
     void advanceToNextStage();
+
+    vector<Pot<double>> potsChipsToBB(const vector<Pot<int>>& pots) const;
+    vector<double> chipsVectorToBB(const vector<int>& chips) const;
 
     CardsView cards_view_;
     BetView bet_view_;

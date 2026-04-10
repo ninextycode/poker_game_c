@@ -74,7 +74,7 @@ TEST_F(PostflopActionTest, LimpedPotCheckedDownToShowdown) {
     view.advanceToShowdown();
     view.distributeWinnings();
 
-    vector<Pot> winning_pots = view.getWinningsPots();
+    vector<Pot<>> winning_pots = view.getWinningsPotsChips();
     ASSERT_EQ(winning_pots.size(), 1u);
     EXPECT_EQ(winning_pots[0].amount, 8);  // 2 chips from each of 4 players
     EXPECT_EQ(winning_pots[0].players, vector<int>({0}));  // Player 0 wins
@@ -132,7 +132,7 @@ TEST_F(PostflopActionTest, FlopCheckRaiseTakesPot) {
     view.distributeWinnings();
 
     // BB wins the pot (12 preflop + 8 c-bet + 8 call portion = 28 chips)
-    vector<Pot> winning_pots = view.getWinningsPots();
+    vector<Pot<>> winning_pots = view.getWinningsPotsChips();
     ASSERT_EQ(winning_pots.size(), 2);
     EXPECT_EQ(winning_pots[0].amount, 28);  // 6+6 preflop + 8+8 flop
     EXPECT_EQ(winning_pots[0].players, vector<int>({0}));
@@ -206,7 +206,7 @@ TEST_F(PostflopActionTest, DoubleBarrelBluffSucceeds) {
     view.distributeWinnings();
 
     // UTG takes down the pot
-    vector<Pot> winning_pots = view.getWinningsPots();
+    vector<Pot<>> winning_pots = view.getWinningsPotsChips();
     ASSERT_EQ(winning_pots.size(), 2);
     EXPECT_EQ(winning_pots[0].amount, 33);  // 1 + 6 + 6 + 10 + 10 = 33
     EXPECT_EQ(winning_pots[0].players, vector<int>({2}));
@@ -279,7 +279,7 @@ TEST_F(PostflopActionTest, RiverValueBetCalledAndWins) {
     view.distributeWinnings();
 
     // SB wins with set of queens
-    vector<Pot> winning_pots = view.getWinningsPots();
+    vector<Pot<>> winning_pots = view.getWinningsPotsChips();
     ASSERT_EQ(winning_pots.size(), 1u);
     EXPECT_EQ(winning_pots[0].amount, 34);  // 2+2 + 15+15 = 34
     EXPECT_EQ(winning_pots[0].players, vector<int>({1}));
@@ -357,7 +357,7 @@ TEST_F(PostflopActionTest, ThreeBarrelBluffFoldsOnRiver) {
     view.distributeWinnings();
 
     // SB wins
-    vector<Pot> winning_pots = view.getWinningsPots();
+    vector<Pot<>> winning_pots = view.getWinningsPotsChips();
     ASSERT_EQ(winning_pots.size(), 2);
     // Pot: 12+12 + 16+16 + 38+38 = 132 (river bet returned)
     EXPECT_EQ(winning_pots[0].amount, 132);
@@ -404,7 +404,7 @@ TEST_F(PostflopActionTest, FoldWhenCheckAvailableEndsRound) {
     view.distributeWinnings();
 
     // Pot is 4 (2 from each).
-    auto winning_pots = view.getWinningsPots();
+    auto winning_pots = view.getWinningsPotsChips();
     ASSERT_EQ(winning_pots.size(), 1u);
     EXPECT_EQ(winning_pots[0].amount, 4);
     EXPECT_EQ(winning_pots[0].players, vector<int>({1}));
@@ -478,7 +478,7 @@ TEST_F(PostflopActionTest, LastPlayerStandingAfterFlopFolds) {
 
     view.distributeWinnings();
 
-    vector<Pot> winning_pots = view.getWinningsPots();
+    vector<Pot<>> winning_pots = view.getWinningsPotsChips();
     ASSERT_EQ(winning_pots.size(), 2);
     EXPECT_EQ(winning_pots[0].players, vector<int>({1}));
     EXPECT_EQ(winning_pots[0].amount, 18);  // 6*3 = 18

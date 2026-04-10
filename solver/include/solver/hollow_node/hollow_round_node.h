@@ -6,7 +6,6 @@
 #include <cstdint>
 #include <unordered_map>
 #include "hand_data/pot.h"
-#include "solver/infoset_data/cluster_cards_key_factory.h"
 #include "solver/shared_data/cards_key_store.h"
 #include "solver/infoset_data/hash_action_key.h"
 #include "solver/infoset_data/infoset_key.h"
@@ -25,9 +24,16 @@ public:
 
     virtual bool isTerminal() const = 0;
 
+    virtual vector<byte> serialize() const = 0;
+
+    virtual uint8_t getTypeTag() const = 0;
+
     uint64_t getMemoryAddressId() const {
         return reinterpret_cast<uint64_t>(this);
     }
+
+    /** Full subtree equality (type tag, then type-specific data and children). */
+    static bool hollowNodeEqual(const HollowRoundNode& a, const HollowRoundNode& b);
 
     static DeserializeData deserialize(
         const vector<byte>& buf,
@@ -88,7 +94,12 @@ public:
     int getCurrentPlayer() const;
     bool isTerminal() const override { return false; }
 
-    vector<byte> serialize() const;
+    uint8_t getTypeTag() const override { return TYPE_TAG; }
+
+    /** Subtree equality including `cards_key_store_` shared_ptr identity (`operator==` on shared_ptr). */
+    bool operator==(const HollowActionNode& other) const;
+
+    vector<byte> serialize() const override;
 
     static DeserializeData deserialize(
         const vector<byte>& bytes,
@@ -109,31 +120,64 @@ private:
 
 class HollowTerminalNode : public HollowRoundNode {
 public:
+    ~HollowTerminalNode() override = default;
+    bool isTerminal() const override final { return true; }
+    virtual vector<double> getRoundEV() const = 0;
+};
+
+
+class HollowTerminalNodePotEquity : public HollowTerminalNode {
+public:
     static constexpr uint8_t TYPE_TAG = 1;
 
-    static constexpr int BIG_BLIND_SIZE = RoundNode::BIG_BLIND_SIZE;
-
-    HollowTerminalNode(
+    HollowTerminalNodePotEquity(
         Stage stage,
-        const vector<Pot>& contested_pots,
-        const vector<int>& player_bets,
+        const vector<Pot<double>>& contested_pots_bb,
+        const vector<double>& player_bets_bb,
         shared_ptr<PlayerEquityStore> player_equity_store
     );
 
-    vector<double> getRoundEV() const;
-    vector<byte> serialize() const;
+    vector<double> getRoundEV() const override;
+
+    uint8_t getTypeTag() const override { return TYPE_TAG; }
+
+    vector<byte> serialize() const override;
     static DeserializeData deserialize(
         const vector<byte>& bytes,
         shared_ptr<PlayerEquityStore> player_equity_store
     );
 
-    bool isTerminal() const override { return true; }
-
-    bool operator==(const HollowTerminalNode& other) const;
+    /** Includes `player_equity_store_` shared_ptr identity (`operator==` on shared_ptr). */
+    bool operator==(const HollowTerminalNodePotEquity& other) const;
 private:
     Stage stage_;
-    vector<Pot> contested_pots_;
+    vector<Pot<double>> contested_pots_bb_;
     vector<double> player_bets_negative_;
 
     shared_ptr<PlayerEquityStore> player_equity_store_;
+};
+
+
+class HollowTerminalNodeFold : public HollowTerminalNode {
+public:
+    static constexpr uint8_t TYPE_TAG = 2;
+
+    HollowTerminalNodeFold(
+        const vector<Pot<double>>& contested_pots_bb,
+        int winner_idx,
+        const vector<double>& player_bets_bb
+    );
+
+    vector<double> getRoundEV() const override;
+
+    uint8_t getTypeTag() const override { return TYPE_TAG; }
+
+    vector<byte> serialize() const override;
+    static DeserializeData deserialize(const vector<byte>& bytes);
+
+    bool operator==(const HollowTerminalNodeFold& other) const;
+
+    HollowTerminalNodeFold(vector<double> payoff_bb);
+private:
+    vector<double> equity_;
 };

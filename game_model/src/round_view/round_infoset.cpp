@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <functional>
 #include <nlohmann/json.hpp>
+#include <stdexcept>
 
 void hash_combine(size_t& seed, size_t value) {
     seed ^= value + 0x9e3779b97f4a7c15ULL + (seed << 6) + (seed >> 2);
@@ -34,7 +35,6 @@ void hash_combine_vector_int(size_t& seed, const vector<int>& values) {
     }
 }
 
-
 array<byte, 4> IRoundInfoSet::intToBytes(int value) {
     return {
         static_cast<byte>(value & 0xFF),
@@ -51,10 +51,9 @@ int IRoundInfoSet::bytesToInt(const array<byte, 4>& bytes) {
          | (int(bytes[3]) << 24));
 }
 
-
 size_t InfoSetIdRep::operator()(const IRoundInfoSet& round_info_set) const noexcept {
     size_t hash = 0;
-    const vector<uint8_t>& cards = round_info_set.getCanonicalFormCards();
+    const vector<uint8_t> cards = round_info_set.getCanonicalFormCards();
     hash_combine_vector_uint8(hash, cards);
 
     const RoundActions& action_history = round_info_set.getActionHistory();
@@ -64,7 +63,6 @@ size_t InfoSetIdRep::operator()(const IRoundInfoSet& round_info_set) const noexc
 
     return hash;
 }
-
 
 string IRoundInfoSet::toJsonString() const {
     return toJson().dump();
@@ -83,23 +81,16 @@ json IRoundInfoSet::toJson() const {
     return j;
 }
 
-vector<uint8_t> IRoundInfoSet::getCanonicalFormCards() const {
-    const Hand& hand = getHand();
-    const vector<uint8_t>& community_cards = getCommunityCards();
-    vector<uint8_t> all_cards{hand[0], hand[1]};
-    all_cards.insert(
-        all_cards.end(),
-        community_cards.begin(), community_cards.end()
-    );
-    return CanonicalFormCards::cardsToCanonicalForm(all_cards);
-}
-
-
 vector<byte> IRoundInfoSet::toBytes() const {
-    const vector<uint8_t>& all_cards = getCanonicalFormCards();
+    const vector<uint8_t> all_cards = getCanonicalFormCards();
     const RoundActions& action_history = getActionHistory();
 
+    if (all_cards.size() > 255) {
+        throw std::length_error("IRoundInfoSet::toBytes: canonical card count exceeds 255");
+    }
+
     vector<byte> bytes;
+    bytes.push_back(byte(all_cards.size()));
     for (uint8_t card : all_cards) {
         bytes.push_back(byte(card));
     }
@@ -116,46 +107,36 @@ vector<byte> IRoundInfoSet::toBytes() const {
     return bytes;
 }
 
-
-
 RoundInfoSet::RoundInfoSet(
     const Hand& hand,
     const vector<uint8_t>& community_cards,
     const RoundActions& action_history
 ) :
-    hand_(hand),
-    community_cards_(community_cards),
-    canonical_form_cards_(),
     action_history_(action_history)
 {
-    // sort hand
-    sort(hand_.begin(), hand_.end());
+    Hand sorted_hand = hand;
+    sort(sorted_hand.begin(), sorted_hand.end());
 
-    // sort first 3 community cards - flop
-    if (community_cards.size() >= 3) {
-        sort(community_cards_.begin(), community_cards_.begin() + 3);
+    vector<uint8_t> comm = community_cards;
+    if (comm.size() >= 3) {
+        sort(comm.begin(), comm.begin() + 3);
     }
 
-    // compute canonical form cards
-    vector<uint8_t> all_cards{hand[0], hand[1]};
-    all_cards.insert(
-        all_cards.end(),
-        community_cards.begin(), community_cards.end()
-    );
+    vector<uint8_t> all_cards{sorted_hand[0], sorted_hand[1]};
+    all_cards.insert(all_cards.end(), comm.begin(), comm.end());
     canonical_form_cards_ = CanonicalFormCards::cardsToCanonicalForm(all_cards);
 }
 
-
-const Hand& RoundInfoSet::getHand() const {
-    return hand_;
-}
-
-const vector<uint8_t>& RoundInfoSet::getCommunityCards() const {
-    return community_cards_;
+RoundInfoSet::RoundInfoSet(
+    vector<uint8_t> canonical_form_cards,
+    RoundActions action_history
+) :
+    canonical_form_cards_(std::move(canonical_form_cards)),
+    action_history_(std::move(action_history)) {
 }
 
 vector<uint8_t> RoundInfoSet::getCanonicalFormCards() const {
-    return getCanonicalFormCardsRef();
+    return canonical_form_cards_;
 }
 
 const vector<uint8_t>& RoundInfoSet::getCanonicalFormCardsRef() const {
@@ -170,32 +151,48 @@ RoundInfoSetView::RoundInfoSetView(const RoundView& round_view)
     : round_view_(&round_view) {
 }
 
-const Hand& RoundInfoSetView::getHand() const {
-    return round_view_->getCurrentPlayerHand();
-}
-
-const vector<uint8_t>& RoundInfoSetView::getCommunityCards() const {
-    return round_view_->getCommunityCards();
+vector<uint8_t> RoundInfoSetView::getCanonicalFormCards() const {
+    const Hand& hand = round_view_->getCurrentPlayerHand();
+    const vector<uint8_t>& community_cards = round_view_->getCommunityCards();
+    vector<uint8_t> all_cards{hand[0], hand[1]};
+    all_cards.insert(
+        all_cards.end(),
+        community_cards.begin(),
+        community_cards.end()
+    );
+    return CanonicalFormCards::cardsToCanonicalForm(all_cards);
 }
 
 const RoundActions& RoundInfoSetView::getActionHistory() const {
     return round_view_->getRoundActions();
 }
 
-
 RoundInfoSet RoundInfoSet::fromBytes(const vector<byte>& bytes) {
     size_t byte_idx = 0;
-    Hand hand({uint8_t(bytes[byte_idx++]), uint8_t(bytes[byte_idx++])});
-    vector<uint8_t> community_cards;
-    for (int i = 0; i < 5; i++) {
-        community_cards.push_back(uint8_t(bytes[byte_idx++]));
+    if (bytes.empty()) {
+        throw invalid_argument("RoundInfoSet::fromBytes: empty buffer");
+    }
+    const size_t n_canonical = size_t(uint8_t(bytes[byte_idx++]));
+    if (byte_idx + n_canonical > bytes.size()) {
+        throw invalid_argument("RoundInfoSet::fromBytes: truncated canonical cards");
+    }
+    vector<uint8_t> canonical;
+    canonical.reserve(n_canonical);
+    for (size_t i = 0; i < n_canonical; i++) {
+        canonical.push_back(uint8_t(bytes[byte_idx++]));
     }
 
     RoundActions action_history;
     for (int street = PREFLOP; street <= RIVER; street++) {
+        if (byte_idx >= bytes.size()) {
+            throw invalid_argument("RoundInfoSet::fromBytes: truncated action history");
+        }
         uint8_t n_actions = uint8_t(bytes[byte_idx++]);
         OneStreetActions street_actions;
         for (int k = 0; k < n_actions; k++) {
+            if (byte_idx + 4 > bytes.size()) {
+                throw invalid_argument("RoundInfoSet::fromBytes: truncated action");
+            }
             array<byte, 4> action_bytes{
                 bytes[byte_idx++], bytes[byte_idx++], bytes[byte_idx++], bytes[byte_idx++]
             };
@@ -204,5 +201,9 @@ RoundInfoSet RoundInfoSet::fromBytes(const vector<byte>& bytes) {
         action_history[street] = street_actions;
     }
 
-    return RoundInfoSet(hand, community_cards, action_history);
+    if (byte_idx != bytes.size()) {
+        throw invalid_argument("RoundInfoSet::fromBytes: trailing bytes");
+    }
+
+    return RoundInfoSet(std::move(canonical), std::move(action_history));
 }

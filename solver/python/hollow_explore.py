@@ -194,6 +194,11 @@ class StrategyExplorer:
         self._node = self._node.apply_action_limit_chances(action_id)
         return self
 
+    def apply_stage_bets(self, bets: list[int], limit_chances: bool = False) -> StrategyExplorer:
+        """Apply a full betting round in one shot (matches ``RoundNode::applyStageBets``)."""
+        self._node = self._node.apply_stage_bets(bets, limit_chances)
+        return self
+
     def apply_actions(self, action_ids: Iterator[int]) -> StrategyExplorer:
         for a in action_ids:
             self.apply_action(a)
@@ -363,8 +368,7 @@ def sync_round_cards_from_infoset(explorer: StrategyExplorer) -> None:
     explorer.collapse_chance()
     if explorer.node.get_type() != sp.GameNodeType.Decision:
         raise RuntimeError("sync_round_cards_from_infoset requires a Decision node")
-    info = explorer.node.get_current_player_infoset()
-    cc = [int(x) for x in info.get_community_cards()]
+    cc = [int(x) for x in explorer.node.get_community_cards()]
     ns = int(sp.CARD_NOT_SET)
     comm5 = [ns, ns, ns, ns, ns]
     for i in range(min(len(cc), 5)):
@@ -540,4 +544,71 @@ def print_legal_walk(
         emit(f"[{step}] Unknown node type {t}")
         break
     return out
+
+
+def encode_flop_chance_action(c0: int, c1: int, c2: int) -> int:
+    """
+    Encode three distinct flop cards as the ``DEAL_FLOP`` chance action id
+    (same formula as ``encodeFlopChanceAction`` in ``hollow_mccfr_track_postflop.cpp``).
+    """
+    x = sorted((c0, c1, c2))
+    return int(x[0]) * 52 * 52 + int(x[1]) * 52 + int(x[2])
+
+
+def navigate_postflop_track_executable_line(
+    explorer: StrategyExplorer,
+    flop_three: list[int],
+) -> None:
+    """
+    Walk the same **RoundNode** spine as ``hollow_mccfr_track_postflop.cpp`` after deals:
+
+    - First legal ``DEAL_HAND`` per seat.
+    - Preflop: ``apply_stage_bets([3*bb, -1, -1, -1, -1, 2*bb], limit_chances=True)``.
+    - Flop: **only** legal ``DEAL_FLOP`` child (compressed tree; usually **not** your CLI board).
+
+    ``flop_three`` is still required: use the **same three card indices** you freeze in the
+    executable / ``CardSampler::freezeFlop``. The tree's infoset board can differ; always pass
+    ``board=flop_three`` to ``strategy_mix_grid.collect_strategy_mix_grid`` so cluster keys
+    match regret checkpoints (which use the frozen board in ``RoundCards``, not the
+    ``RoundNode`` chance branch).
+
+    Leaves ``explorer`` on the first **Decision** after the flop (after ``collapse_chance()``).
+    """
+    if len(flop_three) != 3:
+        raise ValueError("flop_three must have length 3 (card indices 0..51)")
+    explorer.reset_to_root()
+    n_players = explorer.node.get_num_players()
+    for _ in range(n_players):
+        if explorer.node.get_type() != sp.GameNodeType.Chance:
+            raise RuntimeError(
+                f"expected Chance (deal hand), got {explorer.node.get_type()}"
+            )
+        if explorer.node.get_action_type() != sp.RoundNodeActionType.DEAL_HAND:
+            raise RuntimeError(
+                f"expected DEAL_HAND, got {explorer.node.get_action_type()}"
+            )
+        la = explorer.node.get_legal_actions()
+        explorer.apply_action(la[0])
+
+    bb = explorer.node.get_big_blind_value()
+    open_3bb = 3 * bb
+    call_2bb = 2 * bb
+    preflop_bets = [open_3bb, -1, -1, -1, -1, call_2bb]
+    explorer.apply_stage_bets(preflop_bets, True)
+
+    if explorer.node.get_type() != sp.GameNodeType.Chance:
+        raise RuntimeError(
+            f"after preflop, expected Chance (deal flop), got {explorer.node.get_type()}"
+        )
+    if explorer.node.get_action_type() != sp.RoundNodeActionType.DEAL_FLOP:
+        raise RuntimeError(
+            f"expected DEAL_FLOP, got {explorer.node.get_action_type()}"
+        )
+    la_flop = explorer.node.get_legal_actions()
+    if len(la_flop) != 1:
+        raise RuntimeError(
+            f"expected exactly one DEAL_FLOP action (limit_chances tree), got {len(la_flop)}"
+        )
+    explorer.apply_action(la_flop[0])
+    explorer.collapse_chance()
 

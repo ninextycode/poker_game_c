@@ -119,9 +119,7 @@ ActionIdAsChipsMapper::BetSizeRules SerializationUtils::readRulesFromStream(ifst
 }
 
 void SerializationUtils::writeNodeToStream(ofstream& out, const HollowRoundNode& node) {
-    vector<byte> buf = node.isTerminal()
-        ? static_cast<const HollowTerminalNode&>(node).serialize()
-        : static_cast<const HollowActionNode&>(node).serialize();
+    vector<byte> buf = node.serialize();
 
     uint32_t buf_size = buf.size();
     out.write(reinterpret_cast<const char*>(&buf_size), sizeof(buf_size));

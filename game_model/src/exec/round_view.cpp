@@ -14,11 +14,11 @@ int main(int argc, char** argv) {
 
     BetResult sb = view.postSmallBlind();
     assert(sb.bet_type == SMALL_BLIND);
-    assert(view.getPlayerStack(1) == 9);
+    assert(view.getPlayerStackChips(1) == 9);
 
     BetResult bb = view.postBigBlind();
     assert(bb.bet_type == BIG_BLIND);
-    assert(view.getPlayerStack(0) == 8);
+    assert(view.getPlayerStackChips(0) == 8);
 
     int current_player = view.getCurrentPlayerIdx();
     BetResult fold = view.collectBet(-1);
@@ -27,8 +27,8 @@ int main(int argc, char** argv) {
     assert(view.roundFinished());
 
     view.distributeWinnings();
-    assert(view.getPlayerStack(0) == 11);
-    assert(view.getPlayerStack(1) == 9);
+    assert(view.getPlayerStackChips(0) == 11);
+    assert(view.getPlayerStackChips(1) == 9);
 
     return 0;
 }

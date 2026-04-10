@@ -217,10 +217,10 @@ int GameData::getPlayerStack(const string& player_name) {
 
 int GameData::getPlayerCurrentStageBet(const string& player_name) {
     int player_idx = player_idx_map.at(player_name);
-    return round_data->view().getPlayerBetCurrentStage(player_idx);
+    return round_data->view().getPlayerBetChipsCurrentStage(player_idx);
 }
 
-SPot GameData::convertPot(const Pot& pot) {
+SPot GameData::convertPot(const Pot<>& pot) {
     SPot spot;
     for (int player_idx : pot.players) {
         spot.players.push_back(active_player_names[player_idx]);
@@ -230,7 +230,7 @@ SPot GameData::convertPot(const Pot& pot) {
 }
 
 vector<SPot> GameData::getTotalPots() {
-    vector<Pot> hand_pots = round_data->view().getPots();
+    vector<Pot<>> hand_pots = round_data->view().getPotsChips();
     vector<SPot> game_pots;
     
     for (const auto& pot : hand_pots) {
@@ -240,7 +240,7 @@ vector<SPot> GameData::getTotalPots() {
 }
 
 vector<SPot> GameData::getPotsBeforeCurrentStage() {
-    vector<Pot> hand_pots = round_data->view().getPotsBeforeCurrentStage();
+    vector<Pot<>> hand_pots = round_data->view().getPotsChipsBeforeCurrentStage();
     vector<SPot> game_pots;
     
     for (const auto& pot : hand_pots) {
@@ -268,7 +268,7 @@ const vector<uint8_t>& GameData::getCommunityCards() {
 vector<SPot> GameData::finalizeCurrentRoundStacks() {
     round_data->view().distributeWinnings();
 
-    vector<Pot> hand_pots = round_data->view().getWinningsPots();
+    vector<Pot<>> hand_pots = round_data->view().getWinningsPotsChips();
     vector<SPot> game_pots;
     
     for (const auto& pot : hand_pots) {

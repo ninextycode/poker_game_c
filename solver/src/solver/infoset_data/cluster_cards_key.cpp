@@ -1,5 +1,5 @@
 #include "solver/infoset_data/cluster_cards_key.h"
-#include "solver/infoset_data/cards_cluster.h"
+#include "solver/infoset_data/cards_cluster_map.h"
 #include "solver/infoset_data/hash_utils.h"
 #include "solver/binary_utils/binary_utils.h"
 #include "round_view/canonical_form_cards.h"
@@ -19,7 +19,7 @@ ClusterCardsKey ClusterCardsKey::fromStateDependentCanonical(
         );
     }
 
-    vector<int> clusters;
+    vector<uint32_t> clusters;
     clusters.reserve(4);
 
     // Preflop: first two cards are hole cards in stage-independent canonical form; sort for mapper.
@@ -62,7 +62,7 @@ ClusterCardsKey ClusterCardsKey::fromStateDependentCanonical(
     return ClusterCardsKey(std::move(clusters));
 }
 
-ClusterCardsKey::ClusterCardsKey(vector<int> clusters_on_observed_stages)
+ClusterCardsKey::ClusterCardsKey(vector<uint32_t> clusters_on_observed_stages)
     : clusters_on_observed_stages_(std::move(clusters_on_observed_stages))
 {}
 
@@ -74,7 +74,7 @@ vector<byte> ClusterCardsKey::serialize() const {
 
 ClusterCardsKey ClusterCardsKey::deserialize(const vector<byte>& bytes) {
     size_t idx = 0;
-    vector<int> clusters = BinaryUtils::readVec<int>(bytes, idx);
+    vector<uint32_t> clusters = BinaryUtils::readVec<uint32_t>(bytes, idx);
     if (idx != bytes.size()) {
         throw invalid_argument("ClusterCardsKey::deserialize: trailing bytes");
     }
@@ -84,7 +84,7 @@ ClusterCardsKey ClusterCardsKey::deserialize(const vector<byte>& bytes) {
 
 size_t ClusterCardsKey::getHash() const {
     size_t hash = 0;
-    hash = HashUtils::hashCombineWithVector<int>(hash, clusters_on_observed_stages_);
+    hash = HashUtils::hashCombineWithVector<uint32_t>(hash, clusters_on_observed_stages_);
     return hash;
 }
 

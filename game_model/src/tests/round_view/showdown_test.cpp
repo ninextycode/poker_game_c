@@ -42,7 +42,7 @@ TEST_F(ShowdownTest, ShowdownSidePotsSplitByHandStrength) {
 
     view.distributeWinnings();
 
-    vector<Pot> winning_pots = view.getWinningsPots();
+    vector<Pot<>> winning_pots = view.getWinningsPotsChips();
     ASSERT_EQ(winning_pots.size(), 3u);
     EXPECT_EQ(winning_pots[0].amount, 12);
     EXPECT_EQ(winning_pots[0].players, vector<int>({2}));
@@ -106,7 +106,7 @@ TEST_F(ShowdownTest, SplitPotShowdownChop) {
     view.distributeWinnings();
 
     // Both players split the pot
-    vector<Pot> winning_pots = view.getWinningsPots();
+    vector<Pot<>> winning_pots = view.getWinningsPotsChips();
     ASSERT_EQ(winning_pots.size(), 1u);
     EXPECT_EQ(winning_pots[0].amount, 32);  // 6+6+10+10 = 32
 
@@ -172,7 +172,7 @@ TEST_F(ShowdownTest, OddChipSplitPotBetweenTwoWinners) {
     view.advanceToShowdown();
     view.distributeWinnings();
 
-    auto winning_pots = view.getWinningsPots();
+    auto winning_pots = view.getWinningsPotsChips();
     ASSERT_EQ(winning_pots.size(), 1u);
     EXPECT_EQ(winning_pots[0].amount, 7);
     EXPECT_EQ(winning_pots[0].players.size(), 2u);
@@ -234,7 +234,7 @@ TEST_F(ShowdownTest, TwoWaySplitNotDivisibleByThree) {
     view.distributeWinnings();
 
     // Two players split 21 chips = 11 + 10
-    vector<Pot> winning_pots = view.getWinningsPots();
+    vector<Pot<>> winning_pots = view.getWinningsPotsChips();
     ASSERT_EQ(winning_pots.size(), 1);
     EXPECT_EQ(winning_pots[0].amount, 21);
     EXPECT_EQ(winning_pots[0].players, vector<int>({1, 2}));
@@ -297,7 +297,7 @@ TEST_F(ShowdownTest, FourWaySplitOddAmount) {
 
     // Three players split 103 chips
     // 103 / 3 = 34.33... so splits as 35, 34, 34 or similar
-    vector<Pot> winning_pots = view.getWinningsPots();
+    vector<Pot<>> winning_pots = view.getWinningsPotsChips();
     ASSERT_EQ(winning_pots.size(), 1u);
     EXPECT_EQ(winning_pots[0].amount, 109);
     EXPECT_EQ(winning_pots[0].players.size(), 3u);
@@ -369,9 +369,9 @@ TEST_F(ShowdownTest, ThreeWayTieForMainPotClearWinnerSide) {
     view.distributeWinnings();
 
     // Player 0 (aces) should win the whole pot
-    vector<Pot> winning_pots = view.getWinningsPots();
+    vector<Pot<>> winning_pots = view.getWinningsPotsChips();
     ASSERT_GE(winning_pots.size(), 1u);
     EXPECT_EQ(winning_pots[0].players, vector<int>({0}));
 
-    EXPECT_EQ(view.getPlayerStack(0), 200);
+    EXPECT_EQ(view.getPlayerStackChips(0), 200);
 }

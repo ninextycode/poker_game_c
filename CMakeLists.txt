@@ -10,12 +10,17 @@ endif()
 
 # Warnings for all configs; optimizations only for Release (Debug stays unoptimized)
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall -Wpedantic -Wreturn-local-addr -Werror=return-local-addr")
+# gtl::flat_hash_map uses std::hardware_destructive_interference_size in alignas
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wno-interference-size")
 
-set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -O0")
 
-set(CMAKE_CXX_FLAGS_RELEASE
-    "${CMAKE_CXX_FLAGS_RELEASE} -O3 -Ofast -march=native -flto -ffast-math -funroll-all-loops -fmodulo-sched -fstrict-aliasing -DNDEBUG"
-)
+# Always use optimization flags for all builds, including Debug.
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O3 -Ofast -march=native -flto -ffast-math -funroll-all-loops -fmodulo-sched -fstrict-aliasing -DNDEBUG")
+
+
+# set(CMAKE_CXX_FLAGS_RELEASE
+#     "${CMAKE_CXX_FLAGS_RELEASE} -O3 -Ofast -march=native -flto -ffast-math -funroll-all-loops -fmodulo-sched -fstrict-aliasing -DNDEBUG"
+# )
 
 # Set output directories
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
@@ -24,9 +29,11 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
 set(PYTHON_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/python_lib)
 
 add_subdirectory(extern/googletest)
+add_subdirectory(extern/gtl)
 add_subdirectory(extern/ompeval/src)
 add_subdirectory(extern/pybind11)
 add_subdirectory(extern/game_algorithms)
 add_subdirectory(extern/CLI11)
+add_subdirectory(extern/pthash)
 add_subdirectory(game_model)
 add_subdirectory(solver)

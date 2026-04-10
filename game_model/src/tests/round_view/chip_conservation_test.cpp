@@ -28,7 +28,7 @@ TEST_F(ChipConservationTest, ComplexMultiwayHandPreservesChips) {
 
     ASSERT_TRUE(view.stageFinished());
     EXPECT_EQ(
-        sumStacks(view.getPlayerStacks()) + sumStacks(view.getPlayerBetsTotal()),
+        sumStacks(view.getPlayerStacks()) + sumStacks(view.getPlayerBetsChipsTotal()),
         1000
     );
     EXPECT_EQ(
@@ -50,7 +50,7 @@ TEST_F(ChipConservationTest, ComplexMultiwayHandPreservesChips) {
     view.collectBet(20);
 
     EXPECT_EQ(
-        sumStacks(view.getPlayerStacks()) + sumStacks(view.getPlayerBetsTotal()),
+        sumStacks(view.getPlayerStacks()) + sumStacks(view.getPlayerBetsChipsTotal()),
         1000
     );
     EXPECT_EQ(
@@ -99,7 +99,7 @@ TEST_F(ChipConservationTest, AllInScenarioPreservesChips) {
     view.collectBet(48);
 
     EXPECT_EQ(
-        sumStacks(view.getPlayerStacks()) + sumStacks(view.getPlayerBetsTotal()),
+        sumStacks(view.getPlayerStacks()) + sumStacks(view.getPlayerBetsChipsTotal()),
         500
     );
     EXPECT_EQ(

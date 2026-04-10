@@ -43,7 +43,7 @@ TEST_F(AllInMechanicsTest, ShortAllInRaiseBbCallsNoReopen) {
     advanceToShowdownWithDefaultBoard(view);
 
     view.distributeWinnings();
-    std::vector<Pot> winning_pots = view.getWinningsPots();
+    std::vector<Pot<>> winning_pots = view.getWinningsPotsChips();
     ASSERT_EQ(winning_pots.size(), 1u);
     EXPECT_EQ(winning_pots[0].amount, 450);
     EXPECT_EQ(winning_pots[0].players, std::vector<int>({0}));
@@ -90,7 +90,7 @@ TEST_F(AllInMechanicsTest, ShortAllInRaiseBbRaisesReopensBetting) {
     advanceToShowdownWithDefaultBoard(view);
     view.distributeWinnings();
 
-    std::vector<Pot> winning_pots = view.getWinningsPots();
+    std::vector<Pot<>> winning_pots = view.getWinningsPotsChips();
     ASSERT_EQ(winning_pots.size(), 2u);
     EXPECT_EQ(winning_pots[0].amount, 600);
     EXPECT_EQ(winning_pots[0].players, std::vector<int>({0}));
@@ -154,7 +154,7 @@ TEST_F(AllInMechanicsTest, TwoShortAllinsBettingNoReopen) {
     advanceToShowdownWithDefaultBoard(view);
     view.distributeWinnings();
 
-    std::vector<Pot> winning_pots = view.getWinningsPots();
+    std::vector<Pot<>> winning_pots = view.getWinningsPotsChips();
     ASSERT_EQ(winning_pots.size(), 2u);
     EXPECT_EQ(winning_pots[0].amount, 750);
     EXPECT_EQ(winning_pots[0].players, std::vector<int>({0}));
@@ -211,7 +211,7 @@ TEST_F(AllInMechanicsTest, TwoShortAllinsCRaisesReopensBetting) {
     advanceToShowdownWithDefaultBoard(view);
     view.distributeWinnings();
 
-    std::vector<Pot> winning_pots = view.getWinningsPots();
+    std::vector<Pot<>> winning_pots = view.getWinningsPotsChips();
     ASSERT_EQ(winning_pots.size(), 3u);
     EXPECT_EQ(winning_pots[0].amount, 750);
     EXPECT_EQ(winning_pots[0].players, std::vector<int>({0}));
@@ -254,7 +254,7 @@ TEST_F(AllInMechanicsTest, ThreeWayPreflopAllinShowdown) {
     ASSERT_TRUE(view.stageFinished());
 
     // Check pot structure
-    std::vector<Pot> pots = view.getPots();
+    std::vector<Pot<>> pots = view.getPotsChips();
     ASSERT_EQ(pots.size(), 2u);
     EXPECT_EQ(pots[0].amount, 150);  // Main pot (3 x 50)
     EXPECT_EQ(pots[0].players, std::vector<int>({0, 1, 2}));
@@ -274,7 +274,7 @@ TEST_F(AllInMechanicsTest, ThreeWayPreflopAllinShowdown) {
     view.distributeWinnings();
 
     // QQ has flush (Qs high), beats AKs (Ac high flush), JJ has no spade
-    std::vector<Pot> winning_pots = view.getWinningsPots();
+    std::vector<Pot<>> winning_pots = view.getWinningsPotsChips();
     ASSERT_EQ(winning_pots.size(), 2u);
     EXPECT_EQ(winning_pots[0].amount, 150);
     EXPECT_EQ(winning_pots[0].players, std::vector<int>({2}));  // QQ wins main
@@ -315,7 +315,7 @@ TEST_F(AllInMechanicsTest, AllInRaiseExactlyFullRaiseReopensBetting) {
     ASSERT_TRUE(view.stageFinished());
 
     // Pots should be: main 3*198=594, side 2*(296-198)=196
-    std::vector<Pot> pots = view.getPots();
+    std::vector<Pot<>> pots = view.getPotsChips();
     ASSERT_EQ(pots.size(), 2u);
     EXPECT_EQ(pots[0].amount, 594);
     EXPECT_EQ(pots[0].players, std::vector<int>({0, 1, 2}));
@@ -349,7 +349,7 @@ TEST_F(AllInMechanicsTest, AllInCallWhenInsufficientRefundsUncalledPortion) {
 
     // BB can only put 28 more (all-in call to total 30), cannot reach 40.
     EXPECT_EQ(view.getCurrentPlayerIdx(), 1);
-    EXPECT_EQ(view.getPlayerStack(1), 28);
+    EXPECT_EQ(view.getPlayerStackChips(1), 28);
     BetResult short_call = view.collectBet(28);
     EXPECT_EQ(short_call.bet_type, ALLIN_CALL);
     ASSERT_TRUE(view.stageFinished());
@@ -423,7 +423,7 @@ TEST_F(AllInMechanicsTest, UncalledHugeRaisePortionRefundedOnFold) {
     // Preflop pot = 12. Flop: SB bet 10 + BB call portion 10 + BB refund 190 
     // => Total 12 + 10 + 10 + 190 = 32 + 190 = 222.
     // BB should NOT be forced to leave the uncalled raise amount in the pot.
-    auto winning_pots = view.getWinningsPots();
+    auto winning_pots = view.getWinningsPotsChips();
     ASSERT_EQ(winning_pots.size(), 2u);  // main pot and uncalled amount pot
     EXPECT_EQ(winning_pots[0].amount, 32);
     EXPECT_EQ(winning_pots[0].players, std::vector<int>({0}));
@@ -486,9 +486,9 @@ TEST_F(AllInMechanicsTest, TinyAllInRaiseDoesNotReopenForInitialRaiser) {
     EXPECT_TRUE(view.onlyCallOrFold());
     EXPECT_EQ(view.getMinRaiseTo(), -1);
 
-    int stack_before = view.getPlayerStack(2);
+    int stack_before = view.getPlayerStackChips(2);
     EXPECT_EQ(view.collectBet(20).bet_type, WRONG_VALUE);
-    EXPECT_EQ(view.getPlayerStack(2), stack_before);
+    EXPECT_EQ(view.getPlayerStackChips(2), stack_before);
 
     EXPECT_EQ(view.collectBet(3).bet_type, CALL);
     ASSERT_TRUE(view.stageFinished());
@@ -515,7 +515,7 @@ TEST_F(AllInMechanicsTest, MinRaiseAfterShortAllInLessThanOriginal) {
     EXPECT_EQ(view.getCurrentPlayerIdx(), 0);
     BetResult allin = view.collectBet(5);  // All remaining chips
     EXPECT_EQ(allin.bet_type, ALLIN_CALL);
-    EXPECT_EQ(view.getPlayerStack(0), 0);
+    EXPECT_EQ(view.getPlayerStackChips(0), 0);
     
     // BB faces the raise from BTN and the short all-in-call from SB
     // The short all-in-call of +4 (from 2 to 6) doesn't meet the min raise requirement of +8
@@ -629,7 +629,7 @@ TEST_F(AllInMechanicsTest, RiverBetEveryoneFolds) {
     view.distributeWinnings();
 
     // Pot should be 14 (7+7 preflop)
-    std::vector<Pot> winning_pots = view.getWinningsPots();
+    std::vector<Pot<>> winning_pots = view.getWinningsPotsChips();
     ASSERT_EQ(winning_pots.size(), 2);
     EXPECT_EQ(winning_pots[0].amount, 14);  // Preflop pot
     EXPECT_EQ(winning_pots[0].players, std::vector<int>({1}));
@@ -675,7 +675,7 @@ TEST_F(AllInMechanicsTest, RiverBetPreemptiveFold) {
     view.distributeWinnings();
 
     // Pot should be 14 (7+7 preflop) and SB/UTG gets the uncalled raise portion back
-    std::vector<Pot> winning_pots = view.getWinningsPots();
+    std::vector<Pot<>> winning_pots = view.getWinningsPotsChips();
     ASSERT_EQ(winning_pots.size(), 1);
     EXPECT_EQ(winning_pots[0].amount, 14);  // Preflop pot
     EXPECT_EQ(winning_pots[0].players, std::vector<int>({1}));
@@ -702,7 +702,7 @@ TEST_F(AllInMechanicsTest, PreflopRaiseEveryoneFoldsUncalledReturned) {
 
     // Player 2 should win 3 chips (SB + BB)
     // The 48 extra chips should be returned
-    std::vector<Pot> winning_pots = view.getWinningsPots();
+    std::vector<Pot<>> winning_pots = view.getWinningsPotsChips();
     ASSERT_EQ(winning_pots.size(), 2);
     EXPECT_EQ(winning_pots[0].amount, 5); // 1 + 2 + 2 from raise matching BB
     EXPECT_EQ(winning_pots[0].players, std::vector<int>({2}));
@@ -730,7 +730,7 @@ TEST_F(AllInMechanicsTest, AllInBetPartiallyCalledRestReturned) {
     view.distributeWinnings();
 
     // Pot should be 50 + 50 + 2 (BB dead money) = 102
-    std::vector<Pot> winning_pots = view.getWinningsPots();
+    std::vector<Pot<>> winning_pots = view.getWinningsPotsChips();
     ASSERT_EQ(winning_pots.size(), 1u);
     EXPECT_EQ(winning_pots[0].amount, 102);
 }
@@ -794,7 +794,7 @@ TEST_F(AllInMechanicsTest, AllInsOnFlopTurnAndRiver) {
     // Main: 60*4 = 240 -> Player 0 (AA)
     // Side 1: 20*3 = 60 -> Player 0 (AA)
     // Side 2: 20*2 = 40 -> Player 0 (AA)
-    std::vector<Pot> winning_pots = view.getWinningsPots();
+    std::vector<Pot<>> winning_pots = view.getWinningsPotsChips();
     ASSERT_EQ(winning_pots.size(), 3u);
 
     EXPECT_EQ(winning_pots[0].amount, 240);
@@ -807,7 +807,7 @@ TEST_F(AllInMechanicsTest, AllInsOnFlopTurnAndRiver) {
     EXPECT_EQ(winning_pots[2].players, std::vector<int>({0}));
 
     // Player 0 wins all: 240 + 60 + 40 = 340
-    EXPECT_EQ(view.getPlayerStack(0), 340);
+    EXPECT_EQ(view.getPlayerStackChips(0), 340);
     EXPECT_EQ(sumStacks(view.getPlayerStacks()), 440);
 }
 
@@ -854,7 +854,7 @@ TEST_F(AllInMechanicsTest, DifferentWinnersForDifferentPots) {
 
     // Main pot: 50*3 = 150 -> Player 0 (straight flush)
     // Side pot: 50*2 = 100 -> Player 2 (aces, best of remaining)
-    std::vector<Pot> winning_pots = view.getWinningsPots();
+    std::vector<Pot<>> winning_pots = view.getWinningsPotsChips();
     ASSERT_EQ(winning_pots.size(), 2u);
 
     EXPECT_EQ(winning_pots[0].amount, 150);
@@ -863,9 +863,9 @@ TEST_F(AllInMechanicsTest, DifferentWinnersForDifferentPots) {
     EXPECT_EQ(winning_pots[1].amount, 100);
     EXPECT_EQ(winning_pots[1].players, std::vector<int>({2}));
 
-    EXPECT_EQ(view.getPlayerStack(0), 150);
-    EXPECT_EQ(view.getPlayerStack(1), 0);
-    EXPECT_EQ(view.getPlayerStack(2), 200);  // 200 - 100 + 100 = 200
+    EXPECT_EQ(view.getPlayerStackChips(0), 150);
+    EXPECT_EQ(view.getPlayerStackChips(1), 0);
+    EXPECT_EQ(view.getPlayerStackChips(2), 200);  // 200 - 100 + 100 = 200
 }
 
 TEST_F(AllInMechanicsTest, TwoIdenticalStacksAllInThirdWins) {
@@ -889,7 +889,7 @@ TEST_F(AllInMechanicsTest, TwoIdenticalStacksAllInThirdWins) {
     // Pots should be:
     // Main: 50*3 = 150 (all three players)
     // NO side pot (player 2 gets uncalled 0 chips back)
-    std::vector<Pot> pots = view.getPots();
+    std::vector<Pot<>> pots = view.getPotsChips();
     ASSERT_EQ(pots.size(), 1);
     EXPECT_EQ(pots[0].amount, 150);
     EXPECT_EQ(pots[0].players.size(), 3);
@@ -897,15 +897,15 @@ TEST_F(AllInMechanicsTest, TwoIdenticalStacksAllInThirdWins) {
     advanceToShowdownWithDefaultBoard(view);
     view.distributeWinnings();
 
-    std::vector<Pot> winning_pots = view.getWinningsPots();
+    std::vector<Pot<>> winning_pots = view.getWinningsPotsChips();
     ASSERT_EQ(winning_pots.size(), 1);
     EXPECT_EQ(winning_pots[0].amount, 150);
     EXPECT_EQ(winning_pots[0].players, std::vector<int>({2}));
 
     // Player 2 (AA) wins all
-    EXPECT_EQ(view.getPlayerStack(2), 50 + 150);
-    EXPECT_EQ(view.getPlayerStack(0), 0);
-    EXPECT_EQ(view.getPlayerStack(1), 0);
+    EXPECT_EQ(view.getPlayerStackChips(2), 50 + 150);
+    EXPECT_EQ(view.getPlayerStackChips(0), 0);
+    EXPECT_EQ(view.getPlayerStackChips(1), 0);
 }
 
 
@@ -930,7 +930,7 @@ TEST_F(AllInMechanicsTest, TwoIdenticalStacksThridLargestAllInThirdWins) {
     // Pots should be:
     // Main: 50*3 = 150 (all three players)
     // NO side pot (player 2 gets uncalled 0 chips back)
-    std::vector<Pot> pots = view.getPots();
+    std::vector<Pot<>> pots = view.getPotsChips();
     ASSERT_EQ(pots.size(), 2);
     EXPECT_EQ(pots[0].amount, 150);
     EXPECT_EQ(pots[0].players, vector<int>({0, 1, 2}));
@@ -941,7 +941,7 @@ TEST_F(AllInMechanicsTest, TwoIdenticalStacksThridLargestAllInThirdWins) {
     advanceToShowdownWithDefaultBoard(view);
     view.distributeWinnings();
 
-    std::vector<Pot> winning_pots = view.getWinningsPots();
+    std::vector<Pot<>> winning_pots = view.getWinningsPotsChips();
     ASSERT_EQ(winning_pots.size(), 2);
     EXPECT_EQ(winning_pots[0].amount, 150);
     EXPECT_EQ(winning_pots[0].players, vector<int>({2}));
@@ -949,9 +949,9 @@ TEST_F(AllInMechanicsTest, TwoIdenticalStacksThridLargestAllInThirdWins) {
     EXPECT_EQ(winning_pots[1].players, vector<int>({2}));
 
     // Player 2 (AA) wins all
-    EXPECT_EQ(view.getPlayerStack(2), 50 + 150);
-    EXPECT_EQ(view.getPlayerStack(0), 0);
-    EXPECT_EQ(view.getPlayerStack(1), 0);
+    EXPECT_EQ(view.getPlayerStackChips(2), 50 + 150);
+    EXPECT_EQ(view.getPlayerStackChips(0), 0);
+    EXPECT_EQ(view.getPlayerStackChips(1), 0);
 }
 
 
@@ -970,7 +970,7 @@ TEST_F(AllInMechanicsTest, ThreeIdenticalStacksAllIn) {
     ASSERT_TRUE(view.stageFinished());
 
     // Single pot of 225
-    std::vector<Pot> pots = view.getPots();
+    std::vector<Pot<>> pots = view.getPotsChips();
     ASSERT_EQ(pots.size(), 1u);
     EXPECT_EQ(pots[0].amount, 225);
     EXPECT_EQ(pots[0].players.size(), 3u);
@@ -979,7 +979,7 @@ TEST_F(AllInMechanicsTest, ThreeIdenticalStacksAllIn) {
     advanceToShowdownWithDefaultBoard(view);
     view.distributeWinnings();
 
-    EXPECT_EQ(view.getPlayerStack(0), 225);
+    EXPECT_EQ(view.getPlayerStackChips(0), 225);
     EXPECT_EQ(sumStacks(view.getPlayerStacks()), 225);
 }
 

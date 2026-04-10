@@ -324,19 +324,19 @@ json Neo4jTraversalWriter<T>::createNodeProperties(size_t node_id) const {
     
     // Current stage bets in BB
     vector<double> current_stage_bets_bb;
-    for (int bet : view.getPlayerBetsCurrentStage()) {
+    for (int bet : view.getPlayerBetsChipsCurrentStage()) {
         current_stage_bets_bb.push_back(bet / bb);
     }
     props["current_stage_bets_bb"] = current_stage_bets_bb;
     
     // Total round bets in BB
     vector<double> total_round_bets_bb;
-    for (int bet : view.getPlayerBetsTotal()) {
+    for (int bet : view.getPlayerBetsChipsTotal()) {
         total_round_bets_bb.push_back(bet / bb);
     }
     props["total_round_bets_bb"] = total_round_bets_bb;
     
-    props["pot_bb"] = view.getTotalPot() / bb;
+    props["pot_bb"] = view.getTotalPotBB();
     props["folded"] = view.havePlayersFolded();
     
     GameNode::Type type = poker_node->getType();

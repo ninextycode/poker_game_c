@@ -34,6 +34,7 @@ public:
 
         int getStageMaxNRaises(Stage stage) const;
 
+        // percentage of pot to merge close bets
         double epsilon_merge_threshold = 0.0;
 
         bool operator==(const BetSizeRules&) const = default;

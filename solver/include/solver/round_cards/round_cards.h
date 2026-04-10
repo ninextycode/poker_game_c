@@ -24,6 +24,7 @@ class RoundCards {
         );
 
         void reset();
+        /** One hand per alive player, in `getAlivePlayers()` order (compact; not indexed by table position). */
         void setHands(const vector<Hand>& hands);
         /** Live players only; cards are normalized to ascending order. */
         void setHand(int player_idx, const Hand& hand);
@@ -49,12 +50,9 @@ class RoundCards {
         const Hand& getPlayerHand(int player_idx) const;
         vector<uint8_t> getCommunityCards(Stage stage) const;
         const array<uint8_t, 5>& getCommunityCards() const;
-
-        /**
-         * Compact storage: one hand per alive player, in increasing player index order (same as
-         * getAlivePlayers()). Not indexed by absolute player index over the full table.
-         */
-        const vector<Hand>& getPlayerHands() const;
+        array<uint8_t, 3> getFlop() const;
+        uint8_t getTurn() const;
+        uint8_t getRiver() const;
 
         const vector<int>& getDeadPlayers() const { return dead_players_; }
         const vector<int>& getAlivePlayers() const { return alive_players_; }
@@ -72,7 +70,21 @@ class RoundCards {
         const array<uint8_t, 5>& getStageDependentCanonicalFlop(int player_idx) const;
         const array<uint8_t, 6>& getStageDependentCanonicalTurn(int player_idx) const;
         const array<uint8_t, 7>& getStageDependentCanonicalRiver(int player_idx) const;
+
+        static constexpr uint64_t NOT_SET_KEY = UINT64_MAX;
+
+        uint64_t getCanonicalHandPreflopKey(int player_idx) const;
+        uint64_t getStageIndepCanonicalFlopKey(int player_idx) const;
+        uint64_t getStageIndepCanonicalTurnKey(int player_idx) const;
+        uint64_t getStageIndepCanonicalRiverKey(int player_idx) const;
+
+        uint64_t getStageDepCanonicalFlopKey(int player_idx) const;
+        uint64_t getStageDepCanonicalTurnKey(int player_idx) const;
+        uint64_t getStageDepCanonicalRiverKey(int player_idx) const;
     
+        uint64_t getStateIndepKey(Stage stage, int player_idx) const;
+        uint64_t getStateDepKey(Stage stage, int player_idx) const;
+
         int getNumberOfPlayers() const { return n_players_; }
 
         bool isPlayerDead(int player_idx) const;
@@ -101,6 +113,13 @@ class RoundCards {
         vector<array<uint8_t, 5>> stage_dep_canonical_flop_;
         vector<array<uint8_t, 6>> stage_dep_canonical_turn_;
         vector<array<uint8_t, 7>> stage_dep_canonical_river_;
+        vector<uint64_t> canonical_hands_preflop_key_;
+        vector<uint64_t> stage_indep_canonical_flop_key_;
+        vector<uint64_t> stage_indep_canonical_turn_key_;
+        vector<uint64_t> stage_indep_canonical_river_key_;
+        vector<uint64_t> stage_dep_canonical_flop_key_;
+        vector<uint64_t> stage_dep_canonical_turn_key_;
+        vector<uint64_t> stage_dep_canonical_river_key_;
 
         uint8_t* stageIndependentCanonicalPointer(Stage stage, int player_idx);
         uint8_t* stageDependentCanonicalPointer(Stage stage, int player_idx);
@@ -118,6 +137,12 @@ class RoundCards {
 
         void assertNoDuplicateCards() const;
 
+        /** Valid table index and alive; else throws `invalid_argument`. */
+        void throwOnBadPlayer(int player_idx) const;
+
         int d_idx(int player_idx) const { return player_idx_to_data_idx_.at(player_idx); }
+
+        uint64_t& getStateIndepKeyRef(Stage stage, int player_idx);
+        uint64_t& getStateDepKeyRef(Stage stage, int player_idx);
 };
     

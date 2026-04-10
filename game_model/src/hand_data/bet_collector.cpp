@@ -46,12 +46,12 @@ void BetCollector::advanceToNextStage() {
 }
 
 
-vector<Pot> BetCollector::getTotalPots() const {
+vector<Pot<>> BetCollector::getTotalPots() const {
     return buildPots(total_player_bets_);
 }
 
 
-vector<Pot> BetCollector::getPotsBeforeCurrentStage() const {
+vector<Pot<>> BetCollector::getPotsBeforeCurrentStage() const {
     return buildPots(prev_rounds_player_bets_);
 }
 
@@ -71,13 +71,13 @@ int BetCollector::getCutoffBet(const vector<int>& bets) const {
 }
 
 
-vector<Pot> BetCollector::buildPots(vector<int> bets) const {
-    vector<Pot> pots;
+vector<Pot<>> BetCollector::buildPots(vector<int> bets) const {
+    vector<Pot<>> pots;
 
     int cutoff_bet = getCutoffBet(bets);
 
     while (cutoff_bet > 0) {
-        Pot pot;
+        Pot<> pot;
         for (size_t i = 0; i < bets.size(); i++) {
             if (bets[i] > 0) {
                 int value = min(bets[i], cutoff_bet);
@@ -96,13 +96,13 @@ vector<Pot> BetCollector::buildPots(vector<int> bets) const {
 }
 
 
-vector<Pot> BetCollector::getWinningsPots(vector<int> hand_ranks) const {
-    vector<Pot> pots = getTotalPots();
-    vector<Pot> winnings_pots;
+vector<Pot<>> BetCollector::getWinningsPots(vector<int> hand_ranks) const {
+    vector<Pot<>> pots = getTotalPots();
+    vector<Pot<>> winnings_pots;
 
     for (size_t i = 0; i < pots.size(); i++) {
         // Find best hand rank among players in this pot
-        Pot winnings_pot;
+        Pot<> winnings_pot;
         winnings_pot.amount = pots[i].amount;
         int best_rank = numeric_limits<int>::min();
         for (int player_idx : pots[i].players) {
@@ -124,11 +124,11 @@ vector<Pot> BetCollector::getWinningsPots(vector<int> hand_ranks) const {
 }
 
 
-vector<int> BetCollector::winningsPotsToWinnings(int n_players, const vector<Pot>& winnings_pots) {
+vector<int> BetCollector::winningsPotsToWinnings(int n_players, const vector<Pot<>>& winnings_pots) {
     vector<int> wins(n_players, 0);
 
     for (size_t i = 0; i < winnings_pots.size(); i++) {
-        const Pot& pot = winnings_pots[i];
+        const Pot<>& pot = winnings_pots[i];
         int winner_count = pot.players.size();
         int share = pot.amount / winner_count;
         int share_remainder = pot.amount % winner_count;

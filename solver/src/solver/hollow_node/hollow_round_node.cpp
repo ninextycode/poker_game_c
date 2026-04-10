@@ -1,8 +1,7 @@
 #include "solver/hollow_node/hollow_round_node.h"
 #include "solver/binary_utils/binary_utils.h"
 #include <algorithm>
-#include <fstream>
-#include <queue>
+#include <stdexcept>
 #include <unordered_map>
 
 DeserializeData HollowRoundNode::deserialize(
@@ -13,8 +12,10 @@ DeserializeData HollowRoundNode::deserialize(
     uint8_t type_tag = static_cast<uint8_t>(buf[0]);
     if (type_tag == HollowActionNode::TYPE_TAG) {
         return HollowActionNode::deserialize(buf, cards_key_store);
-    } else if (type_tag == HollowTerminalNode::TYPE_TAG) {
-        return HollowTerminalNode::deserialize(buf, player_equity_store);
+    } else if (type_tag == HollowTerminalNodePotEquity::TYPE_TAG) {
+        return HollowTerminalNodePotEquity::deserialize(buf, player_equity_store);
+    } else if (type_tag == HollowTerminalNodeFold::TYPE_TAG) {
+        return HollowTerminalNodeFold::deserialize(buf);
     } else {
         throw logic_error("Invalid type tag for HollowRoundNode: " + to_string(type_tag));
     }
@@ -99,19 +100,37 @@ int HollowActionNode::getCurrentPlayer() const {
     return current_player_idx_;
 }
 
-HollowTerminalNode::HollowTerminalNode(
+bool HollowActionNode::operator==(const HollowActionNode& other) const {
+    if (cards_key_store_ != other.cards_key_store_
+        || current_stage_ != other.current_stage_
+        || current_player_idx_ != other.current_player_idx_
+        || !(action_key_ == other.action_key_)
+        || children_actions_ != other.children_actions_
+        || children_.size() != other.children_.size()) {
+        return false;
+    }
+    for (size_t i = 0; i < children_.size(); ++i) {
+        if (!HollowRoundNode::hollowNodeEqual(*children_[i], *other.children_[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+HollowTerminalNodePotEquity::HollowTerminalNodePotEquity(
     Stage stage,
-    const vector<Pot>& contested_pots,
-    const vector<int>& player_bets,
+    const vector<Pot<double>>& contested_pots_bb,
+    const vector<double>& player_bets_bb,
     shared_ptr<PlayerEquityStore> player_equity_store
 ) : 
     stage_(stage),
-    contested_pots_(contested_pots),
+    contested_pots_bb_(contested_pots_bb),
     player_bets_negative_(),
     player_equity_store_(player_equity_store)
 {
-    for (size_t player_idx = 0; player_idx < player_bets.size(); player_idx++) {
-        player_bets_negative_.push_back(-player_bets[player_idx]);
+    player_bets_negative_.reserve(player_bets_bb.size());
+    for (double bb : player_bets_bb) {
+        player_bets_negative_.push_back(-bb);
     }
 }
 
@@ -186,31 +205,32 @@ void DeserializeData::mergeChildren(
     }
 }
 
-vector<byte> HollowTerminalNode::serialize() const {
+vector<byte> HollowTerminalNodePotEquity::serialize() const {
     vector<byte> buf;
 
     BinaryUtils::append<uint8_t>(buf, TYPE_TAG);
     BinaryUtils::append<uint64_t>(buf, getMemoryAddressId());
     BinaryUtils::append<uint8_t>(buf, static_cast<uint8_t>(stage_));
 
-    BinaryUtils::append<int>(buf, static_cast<int>(contested_pots_.size()));
-    for (const auto& pot : contested_pots_) {
+    BinaryUtils::append<int>(buf, static_cast<int>(contested_pots_bb_.size()));
+    for (const auto& pot : contested_pots_bb_) {
         BinaryUtils::append<int>(buf, static_cast<int>(pot.players.size()));
         for (int player_idx : pot.players) {
             BinaryUtils::append<int>(buf, player_idx);
         }
-        BinaryUtils::append<int>(buf, pot.amount);
+        BinaryUtils::append<double>(buf, pot.amount);
     }
 
     BinaryUtils::append<int>(buf, static_cast<int>(player_bets_negative_.size()));
     for (double neg_bet : player_bets_negative_) {
-        BinaryUtils::append<int>(buf, static_cast<int>(-neg_bet));
+        double bet = -neg_bet;
+        BinaryUtils::append<double>(buf, bet);
     }
 
     return buf;
 }
 
-DeserializeData HollowTerminalNode::deserialize(
+DeserializeData HollowTerminalNodePotEquity::deserialize(
     const vector<byte>& bytes,
     shared_ptr<PlayerEquityStore> player_equity_store
 ) {
@@ -218,38 +238,39 @@ DeserializeData HollowTerminalNode::deserialize(
 
     uint8_t tag = BinaryUtils::read<uint8_t>(bytes, idx);
     if (tag != TYPE_TAG) {
-        throw logic_error("Invalid type tag for HollowTerminalNode: " + to_string(tag));
+        throw logic_error("Invalid type tag for HollowTerminalNodePotEquity: " + to_string(tag));
     }
 
     uint64_t original_id = BinaryUtils::read<uint64_t>(bytes, idx);
     auto stage = static_cast<Stage>(BinaryUtils::read<uint8_t>(bytes, idx));
 
     int num_pots = BinaryUtils::read<int>(bytes, idx);
-    vector<Pot> contested_pots;
+    vector<Pot<double>> contested_pots_bb;
     for (int i = 0; i < num_pots; i++) {
         int num_players = BinaryUtils::read<int>(bytes, idx);
         vector<int> players;
         for (int j = 0; j < num_players; j++) {
             players.push_back(BinaryUtils::read<int>(bytes, idx));
         }
-        int amount = BinaryUtils::read<int>(bytes, idx);
-        contested_pots.emplace_back(players, amount);
+        double amount_bb = BinaryUtils::read<double>(bytes, idx);
+        contested_pots_bb.emplace_back(players, amount_bb);
     }
 
     int num_bets = BinaryUtils::read<int>(bytes, idx);
-    vector<int> player_bets;
+    vector<double> player_bets_bb;
     for (int i = 0; i < num_bets; i++) {
-        player_bets.push_back(BinaryUtils::read<int>(bytes, idx));
+        player_bets_bb.push_back(BinaryUtils::read<double>(bytes, idx));
     }
 
-    auto node = make_shared<HollowTerminalNode>(stage, contested_pots, player_bets, player_equity_store);
+    auto node = make_shared<HollowTerminalNodePotEquity>(
+        stage, contested_pots_bb, player_bets_bb, player_equity_store);
     return DeserializeData{original_id, node, {}, {}};
 }
 
-vector<double> HollowTerminalNode::getRoundEV() const {
+vector<double> HollowTerminalNodePotEquity::getRoundEV() const {
     vector<double> total_equity = player_bets_negative_;
 
-    for (const Pot& pot : contested_pots_) {
+    for (const Pot<double>& pot : contested_pots_bb_) {
         const vector<int>& players = pot.players;
 
         if (players.size() < 2) {
@@ -262,17 +283,95 @@ vector<double> HollowTerminalNode::getRoundEV() const {
         }
     }
     
-    for (size_t i = 0; i < total_equity.size(); i++) {
-        total_equity[i] /= BIG_BLIND_SIZE;
-    }
+
     return total_equity;
 }
 
-bool HollowTerminalNode::operator==(const HollowTerminalNode& other) const {
+bool HollowTerminalNodePotEquity::operator==(const HollowTerminalNodePotEquity& other) const {
     return (
         stage_ == other.stage_ && 
-        contested_pots_ == other.contested_pots_ && 
+        contested_pots_bb_ == other.contested_pots_bb_ && 
         player_bets_negative_ == other.player_bets_negative_ &&
         player_equity_store_ == other.player_equity_store_
     );
+}
+
+HollowTerminalNodeFold::HollowTerminalNodeFold(
+    const vector<Pot<double>>& contested_pots_bb,
+    int winner_idx,
+    const vector<double>& player_bets_bb
+) :
+    equity_(player_bets_bb.size())
+{
+    for (size_t i = 0; i < player_bets_bb.size(); ++i) {
+        equity_[i] = -player_bets_bb[i];
+    }
+    
+    for (const Pot<double>& pot : contested_pots_bb) {
+        bool winner_in_pot = ranges::contains(pot.players, winner_idx);
+        if (winner_in_pot) { 
+            equity_[winner_idx] += pot.amount;
+        } else if (pot.players.size() == 1) { // return back the uncalled bet
+            equity_[pot.players[0]] += pot.amount;
+        } else {
+            throw logic_error("Winner not in pot, pot of size > 1");
+        }
+    }
+}
+
+HollowTerminalNodeFold::HollowTerminalNodeFold(vector<double> equity) :
+    equity_(std::move(equity)) {}
+
+vector<double> HollowTerminalNodeFold::getRoundEV() const {
+    return equity_;
+}
+
+vector<byte> HollowTerminalNodeFold::serialize() const {
+    vector<byte> buf;
+    BinaryUtils::append<uint8_t>(buf, TYPE_TAG);
+    BinaryUtils::append<uint64_t>(buf, getMemoryAddressId());
+    BinaryUtils::append<int>(buf, static_cast<int>(equity_.size()));
+    for (double x : equity_) {
+        BinaryUtils::append<double>(buf, x);
+    }
+    return buf;
+}
+
+DeserializeData HollowTerminalNodeFold::deserialize(const vector<byte>& bytes) {
+    size_t idx = 0;
+    uint8_t tag = BinaryUtils::read<uint8_t>(bytes, idx);
+    if (tag != TYPE_TAG) {
+        throw logic_error("Invalid type tag for HollowTerminalNodeFold: " + to_string(tag));
+    }
+    uint64_t original_id = BinaryUtils::read<uint64_t>(bytes, idx);
+    int n = BinaryUtils::read<int>(bytes, idx);
+    vector<double> equity(static_cast<size_t>(n));
+    for (int i = 0; i < n; ++i) {
+        equity[static_cast<size_t>(i)] = BinaryUtils::read<double>(bytes, idx);
+    }
+    auto node = make_shared<HollowTerminalNodeFold>(std::move(equity));
+
+    return DeserializeData{original_id, node, {}, {}};
+}
+
+bool HollowTerminalNodeFold::operator==(const HollowTerminalNodeFold& other) const {
+    return equity_ == other.equity_;
+}
+
+bool HollowRoundNode::hollowNodeEqual(const HollowRoundNode& a, const HollowRoundNode& b) {
+    if (a.getTypeTag() != b.getTypeTag()) {
+        return false;
+    }
+    switch (a.getTypeTag()) {
+    case HollowActionNode::TYPE_TAG:
+        return static_cast<const HollowActionNode&>(a) == static_cast<const HollowActionNode&>(b);
+    case HollowTerminalNodeFold::TYPE_TAG:
+        return static_cast<const HollowTerminalNodeFold&>(a)
+            == static_cast<const HollowTerminalNodeFold&>(b);
+    case HollowTerminalNodePotEquity::TYPE_TAG:
+        return static_cast<const HollowTerminalNodePotEquity&>(a)
+            == static_cast<const HollowTerminalNodePotEquity&>(b);
+    default:
+        return false;
+    }
 }

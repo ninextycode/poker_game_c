@@ -53,7 +53,7 @@ struct RoundData {
     AllPlayersData players_data_;
     int effective_allin_total_bet_size_;
 
-    vector<Pot> winning_pots_;
+    vector<Pot<>> winning_pots_;
     vector<int> hand_ranks_;
 
     int small_blind_idx_;

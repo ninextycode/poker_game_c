@@ -109,11 +109,11 @@ PYBIND11_MODULE(game_model_py, m) {
         // .def("__setitem__", [](Hand &h, size_t i, int v) { h[i] = v; } );
     
     // Expose Pot class
-    py::class_<Pot>(m, "Pot")
+    py::class_<Pot<>>(m, "Pot")
         .def(py::init<>())
         .def(py::init<const vector<int>&, int>())
-        .def_readwrite("players", &Pot::players)
-        .def_readwrite("amount", &Pot::amount);
+        .def_readwrite("players", &Pot<>::players)
+        .def_readwrite("amount", &Pot<>::amount);
         
     // Define SPot for use in Python
     py::class_<SPot>(m, "SPot")

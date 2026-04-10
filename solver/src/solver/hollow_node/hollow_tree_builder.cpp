@@ -1,5 +1,6 @@
 #include "solver/hollow_node/hollow_tree_builder.h"
 #include "solver/hollow_node/hollow_round_node.h"
+#include "round_view/round_view.h"
 
 #include <stdexcept>
 #include <vector>
@@ -7,6 +8,27 @@
 #include <chrono>
 
 using namespace std;
+
+
+shared_ptr<HollowRoundNode> HollowTreeBuilder::makeHollowTerminalNode(
+    const RoundView& rv,
+    shared_ptr<PlayerEquityStore> player_equity_store
+) {
+    const vector<int> active = rv.getPlayersNotFolded();
+
+    if (active.size() == 1) {
+        return make_shared<HollowTerminalNodeFold>(
+            rv.getPotsBB(), active[0], rv.getPlayerBetsBBTotal()
+        );
+    } else {
+        return make_shared<HollowTerminalNodePotEquity>(
+            rv.getCurrentStage(),
+            rv.getPotsBB(),
+            rv.getPlayerBetsBBTotal(),
+            std::move(player_equity_store)
+        );
+    }
+}
 
 void HollowTreeBuilder::reportProgressIfNeeded() {
     if (!progress_callback_) {
@@ -133,12 +155,7 @@ shared_ptr<HollowActionNode> HollowTreeBuilder::build(
                 ++progress_.terminal_nodes_built;
 
                 stack_top.hollow_children_built.push_back(
-                    make_shared<HollowTerminalNode>(
-                        rv.getCurrentStage(),
-                        rv.getPots(),
-                        rv.getPlayerBetsTotal(),
-                        player_equity_store_
-                    )
+                    makeHollowTerminalNode(rv, player_equity_store_)
                 );
             } else if (child->getType() == GameNode::Type::Decision) {
                 pending_decision_nodes.push_back(PendingDecisionNode{
@@ -228,10 +245,8 @@ shared_ptr<HollowActionNode> HollowTreeBuilderMP::build(
             shared_ptr<HollowRoundNode> hollow_child;
 
             if (round_node_child->getType() == GameNode::Type::Terminal) {
-                hollow_child = make_shared<HollowTerminalNode>(
-                    round_node_child->getRoundView().getCurrentStage(),
-                    round_node_child->getRoundView().getPots(),
-                    round_node_child->getRoundView().getPlayerBetsTotal(),
+                hollow_child = HollowTreeBuilder::makeHollowTerminalNode(
+                    round_node_child->getRoundView(),
                     player_equity_store
                 );
             } else if (round_node_child->getType() == GameNode::Type::Decision) {
@@ -290,10 +305,8 @@ shared_ptr<HollowActionNode> HollowTreeBuilderMP::build(
                 round_node_child = cycle_through_chance(round_node_child);
                 shared_ptr<HollowRoundNode> hollow_child;
                 if (round_node_child->getType() == GameNode::Type::Terminal) {
-                    hollow_child = make_shared<HollowTerminalNode>(
-                        round_node_child->getRoundView().getCurrentStage(),
-                        round_node_child->getRoundView().getPots(),
-                        round_node_child->getRoundView().getPlayerBetsTotal(),
+                    hollow_child = HollowTreeBuilder::makeHollowTerminalNode(
+                        round_node_child->getRoundView(),
                         player_equity_store
                     );
                 } else {
@@ -333,13 +346,7 @@ shared_ptr<HollowRoundNode> HollowTreeBuilder::buildHollowTreeRecursive(
         return buildHollowTreeRecursive(node, cards_key_store, player_equity_store);
 
     } else if (node->getType() == GameNode::Type::Terminal) {
-        auto hollow_node = make_shared<HollowTerminalNode>(
-            round_view.getCurrentStage(),
-            round_view.getPots(),
-            round_view.getPlayerBetsTotal(),
-            player_equity_store
-        );
-        return hollow_node;
+        return makeHollowTerminalNode(round_view, player_equity_store);
 
     } else if (node->getType() == GameNode::Type::Decision) {
         // recursively build tree for each child of the decision node

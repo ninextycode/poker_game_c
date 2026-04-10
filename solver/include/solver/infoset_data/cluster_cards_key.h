@@ -12,7 +12,7 @@ class CardsClusterMap;
 
 class ClusterCardsKey {
 public:
-    ClusterCardsKey(vector<int> clusters_on_observed_stages);
+    ClusterCardsKey(vector<uint32_t> clusters_on_observed_stages);
 
     /**
      * Build cluster ids from a stage-dependent canonical card vector (same encoding as
@@ -29,13 +29,13 @@ public:
     bool operator==(const ClusterCardsKey& other) const;
 
     /** Cluster id per observed street (length 1–4: preflop … river). */
-    const vector<int>& getClustersOnObservedStages() const { return clusters_on_observed_stages_; }
+    const vector<uint32_t>& getClustersOnObservedStages() const { return clusters_on_observed_stages_; }
 
     vector<byte> serialize() const;
     static ClusterCardsKey deserialize(const vector<byte>& bytes);
 
 private:
-    vector<int> clusters_on_observed_stages_;
+    vector<uint32_t> clusters_on_observed_stages_;
 };
 
 static_assert(CardsKey<ClusterCardsKey>, "ClusterCardsKey must be a CardsKey");

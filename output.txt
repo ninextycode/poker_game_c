@@ -1,0 +1,70 @@
+[compute_mph_data] stage 1: scan cards, build keys + MPH
+[compute_mph_data] stage 1: reading cards — 6717360039 rows × 8 bytes/row
+[compute_mph_data] stage 1: keys 268694401 / 6717360039 (4.0%) elapsed 13.1s
+[compute_mph_data] stage 1: keys 537388802 / 6717360039 (8.0%) elapsed 26.1s
+[compute_mph_data] stage 1: keys 806083203 / 6717360039 (12.0%) elapsed 38.8s
+[compute_mph_data] stage 1: keys 1074777604 / 6717360039 (16.0%) elapsed 51.5s
+[compute_mph_data] stage 1: keys 1343472005 / 6717360039 (20.0%) elapsed 64.5s
+[compute_mph_data] stage 1: keys 1612166406 / 6717360039 (24.0%) elapsed 77.2s
+[compute_mph_data] stage 1: keys 1880860807 / 6717360039 (28.0%) elapsed 89.9s
+[compute_mph_data] stage 1: keys 2149555208 / 6717360039 (32.0%) elapsed 102.7s
+[compute_mph_data] stage 1: keys 2418249609 / 6717360039 (36.0%) elapsed 115.3s
+[compute_mph_data] stage 1: keys 2686944010 / 6717360039 (40.0%) elapsed 127.9s
+[compute_mph_data] stage 1: keys 2955638411 / 6717360039 (44.0%) elapsed 140.5s
+[compute_mph_data] stage 1: keys 3224332812 / 6717360039 (48.0%) elapsed 153.2s
+[compute_mph_data] stage 1: keys 3493027213 / 6717360039 (52.0%) elapsed 166.2s
+[compute_mph_data] stage 1: keys 3761721614 / 6717360039 (56.0%) elapsed 179.0s
+[compute_mph_data] stage 1: keys 4030416015 / 6717360039 (60.0%) elapsed 191.9s
+[compute_mph_data] stage 1: keys 4299110416 / 6717360039 (64.0%) elapsed 204.7s
+[compute_mph_data] stage 1: keys 4567804817 / 6717360039 (68.0%) elapsed 217.4s
+[compute_mph_data] stage 1: keys 4836499218 / 6717360039 (72.0%) elapsed 230.0s
+[compute_mph_data] stage 1: keys 5105193619 / 6717360039 (76.0%) elapsed 242.4s
+[compute_mph_data] stage 1: keys 5373888020 / 6717360039 (80.0%) elapsed 254.9s
+[compute_mph_data] stage 1: keys 5642582421 / 6717360039 (84.0%) elapsed 267.6s
+[compute_mph_data] stage 1: keys 5911276822 / 6717360039 (88.0%) elapsed 280.5s
+[compute_mph_data] stage 1: keys 6179971223 / 6717360039 (92.0%) elapsed 293.0s
+[compute_mph_data] stage 1: keys 6448665624 / 6717360039 (96.0%) elapsed 305.6s
+[compute_mph_data] stage 1: keys 6717360025 / 6717360039 (100.0%) elapsed 318.2s
+[compute_mph_data] stage 1: keys 6717360039 / 6717360039 (100.0%) elapsed 318.2s
+[compute_mph_data] checking unique keys (sort, 6717360039 entries)...
+[compute_mph_data] sort finished in 283.939s
+[compute_mph_data] building PTHash MPH (6717360039 keys, external memory; tmp="/media/maxim/T7 Shield/poker_data/turns_eq_mph/pthash_tmp", ram_budget_bytes=9000000000)
+[compute_mph_data] note: --pthash-verbose sends progress to stdout
+c = 6
+alpha = 0.94
+num_keys = 6717360039
+table_size = 7146127701
+num_buckets = 1234610355
+using 9 GB of RAM (0.893266 GB occupied by the bitmap)
+using a peak of 197.963 GB of disk space
+ == processed 0% keys from input == processed 1% keys from input == processed 2% keys from input == processed 3% keys from input == processed 4% keys from input == processed 5% keys from input == processed 6% keys from input == processed 7% keys from input == processed 8% keys from input == processed 9% keys from input == processed 10% keys from input == processed 11% keys from input == processed 12% keys from input == processed 13% keys from input == processed 14% keys from input == processed 15% keys from input == processed 16% keys from input == processed 17% keys from input == processed 18% keys from input == processed 19% keys from input == processed 20% keys from input == processed 21% keys from input == processed 22% keys from input == processed 23% keys from input == processed 24% keys from input == processed 25% keys from input == processed 26% keys from input == processed 27% keys from input == processed 28% keys from input == processed 29% keys from input == processed 30% keys from input == processed 31% keys from input == processed 32% keys from input == processed 33% keys from input == processed 34% keys from input == processed 35% keys from input == processed 36% keys from input == processed 37% keys from input == processed 38% keys from input == processed 39% keys from input == processed 40% keys from input == processed 41% keys from input == processed 42% keys from input == processed 43% keys from input == processed 44% keys from input == processed 45% keys from input == processed 46% keys from input == processed 47% keys from input == processed 48% keys from input == processed 49% keys from input == processed 50% keys from input == processed 51% keys from input == processed 52% keys from input == processed 53% keys from input == processed 54% keys from input == processed 55% keys from input == processed 56% keys from input == processed 57% keys from input == processed 58% keys from input == processed 59% keys from input == processed 60% keys from input == processed 61% keys from input == processed 62% keys from input == processed 63% keys from input == processed 64% keys from input == processed 65% keys from input == processed 66% keys from input == processed 67% keys from input == processed 68% keys from input == processed 69% keys from input == processed 70% keys from input == processed 71% keys from input == processed 72% keys from input == processed 73% keys from input == processed 74% keys from input == processed 75% keys from input == processed 76% keys from input == processed 77% keys from input == processed 78% keys from input == processed 79% keys from input == processed 80% keys from input == processed 81% keys from input == processed 82% keys from input == processed 83% keys from input == processed 84% keys from input == processed 85% keys from input == processed 86% keys from input == processed 87% keys from input == processed 88% keys from input == processed 89% keys from input == processed 90% keys from input == processed 91% keys from input == processed 92% keys from input == processed 93% keys from input == processed 94% keys from input == processed 95% keys from input == processed 96% keys from input == processed 97% keys from input == processed 98% keys from input == processed 99% keys from input == processed 100% keys from input == processed 100% keys from input
+ == map+sort 9 files(s) took: 828.809 seconds
+ == merged 0% pairs == merged 1% pairs == merged 2% pairs == merged 3% pairs == merged 4% pairs == merged 5% pairs == merged 6% pairs == merged 7% pairs == merged 8% pairs == merged 9% pairs == merged 10% pairs == merged 11% pairs == merged 12% pairs == merged 13% pairs == merged 14% pairs == merged 15% pairs == merged 16% pairs == merged 17% pairs == merged 18% pairs == merged 19% pairs == merged 20% pairs == merged 21% pairs == merged 22% pairs == merged 23% pairs == merged 24% pairs == merged 25% pairs == merged 26% pairs == merged 27% pairs == merged 28% pairs == merged 29% pairs == merged 30% pairs == merged 31% pairs == merged 32% pairs == merged 33% pairs == merged 34% pairs == merged 35% pairs == merged 36% pairs == merged 37% pairs == merged 38% pairs == merged 39% pairs == merged 40% pairs == merged 41% pairs == merged 42% pairs == merged 43% pairs == merged 44% pairs == merged 45% pairs == merged 46% pairs == merged 47% pairs == merged 48% pairs == merged 49% pairs == merged 50% pairs == merged 51% pairs == merged 52% pairs == merged 53% pairs == merged 54% pairs == merged 55% pairs == merged 56% pairs == merged 57% pairs == merged 58% pairs == merged 59% pairs == merged 60% pairs == merged 61% pairs == merged 62% pairs == merged 63% pairs == merged 64% pairs == merged 65% pairs == merged 66% pairs == merged 67% pairs == merged 68% pairs == merged 69% pairs == merged 70% pairs == merged 71% pairs == merged 72% pairs == merged 73% pairs == merged 74% pairs == merged 75% pairs == merged 76% pairs == merged 77% pairs == merged 78% pairs == merged 79% pairs == merged 80% pairs == merged 81% pairs == merged 82% pairs == merged 83% pairs == merged 84% pairs == merged 85% pairs == merged 86% pairs == merged 87% pairs == merged 88% pairs == merged 89% pairs == merged 90% pairs == merged 91% pairs == merged 92% pairs == merged 93% pairs == merged 94% pairs == merged 95% pairs == merged 96% pairs == merged 97% pairs == merged 98% pairs == merged 99% pairs == merged 100% pairs == merged 100% pairs
+ == merge+check took: 495.552 seconds
+ == max bucket size = 38
+ == map+ordering took 1324.37 seconds
+2026-04-09 01:14:30: search starts
+2026-04-09 01:15:35: 61730517 buckets done in 65 seconds (14.7249% of keys, 5% of buckets, 3.74448 trials per bucket, 3.74488 expected trials per bucket)
+2026-04-09 01:18:27: 61730517 buckets done in 171 seconds (26.7069% of keys, 10% of buckets, 18.3898 trials per bucket, 18.3916 expected trials per bucket)
+2026-04-09 01:25:23: 61730517 buckets done in 415 seconds (37.2211% of keys, 15% of buckets, 63.5273 trials per bucket, 63.5267 expected trials per bucket)
+2026-04-09 01:38:06: 61730517 buckets done in 762 seconds (46.4663% of keys, 20% of buckets, 159.938 trials per bucket, 159.968 expected trials per bucket)
+2026-04-09 01:54:54: 61730517 buckets done in 1008 seconds (54.3795% of keys, 25% of buckets, 259.365 trials per bucket, 259.398 expected trials per bucket)
+2026-04-09 02:12:14: 61730517 buckets done in 1040 seconds (61.0845% of keys, 30% of buckets, 309.458 trials per bucket, 309.516 expected trials per bucket)
+2026-04-09 02:25:05: 61730517 buckets done in 770 seconds (66.6432% of keys, 35% of buckets, 264.756 trials per bucket, 264.788 expected trials per bucket)
+2026-04-09 02:34:29: 61730517 buckets done in 563 seconds (71.3232% of keys, 40% of buckets, 213.026 trials per bucket, 213.07 expected trials per bucket)
+2026-04-09 02:45:48: 61730517 buckets done in 678 seconds (75.6874% of keys, 45% of buckets, 285.302 trials per bucket, 285.273 expected trials per bucket)
+2026-04-09 02:54:05: 61730517 buckets done in 497 seconds (79.3633% of keys, 50% of buckets, 187.253 trials per bucket, 187.21 expected trials per bucket)
+2026-04-09 03:04:47: 61730517 buckets done in 641 seconds (83.0392% of keys, 55% of buckets, 324.258 trials per bucket, 324.246 expected trials per bucket)
+2026-04-09 03:11:14: 61730517 buckets done in 387 seconds (86.0238% of keys, 60% of buckets, 208.709 trials per bucket, 208.708 expected trials per bucket)
+2026-04-09 03:16:14: 61730517 buckets done in 299 seconds (88.7808% of keys, 65% of buckets, 177.969 trials per bucket, 177.94 expected trials per bucket)
+2026-04-09 03:23:46: 61730517 buckets done in 451 seconds (91.5377% of keys, 70% of buckets, 286.083 trials per bucket, 286.058 expected trials per bucket)
+2026-04-09 03:29:00: 61730517 buckets done in 313 seconds (93.7461% of keys, 75% of buckets, 205.745 trials per bucket, 205.768 expected trials per bucket)
+2026-04-09 03:31:00: 61730517 buckets done in 120 seconds (95.584% of keys, 80% of buckets, 82.9315 trials per bucket, 82.9318 expected trials per bucket)
+2026-04-09 03:33:38: 61730517 buckets done in 157 seconds (97.4219% of keys, 85% of buckets, 116.957 trials per bucket, 116.951 expected trials per bucket)
+2026-04-09 03:35:14: 61730517 buckets done in 95 seconds (98.7365% of keys, 90% of buckets, 74.1949 trials per bucket, 74.2083 expected trials per bucket)
+2026-04-09 03:35:34: 61730517 buckets done in 20 seconds (99.6555% of keys, 95% of buckets, 14.8225 trials per bucket, 14.8224 expected trials per bucket)
+2026-04-09 03:38:28: 23143271 buckets done in 173 seconds (100% of keys, 96.8745% of buckets, 16.2324 trials per bucket, 16.2324 expected trials per bucket)
+2026-04-09 03:38:28: search ends
+ == 38587261 empty buckets (3.12546%)
+ == total trials = 201396703150
+ == total expected trials = 201402309913

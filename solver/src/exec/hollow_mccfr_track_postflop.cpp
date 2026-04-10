@@ -2,7 +2,7 @@
 #include "solver/mccfr/hollow_mccfr.h"
 #include "solver/binary_utils/serialization_utils.h"
 #include "solver/hollow_node/hollow_tree_builder.h"
-#include "solver/infoset_data/cards_cluster.h"
+#include "solver/infoset_data/cards_cluster_map.h"
 #include "solver/infoset_data/cluster_cards_key_factory.h"
 #include "solver/game_node/round_node.h"
 #include "solver/round_cards/card_sampler.h"
@@ -17,6 +17,8 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <deque>
+#include <cctype>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -35,6 +37,10 @@
 using namespace std;
 
 namespace {
+
+
+constexpr int kSixMaxPlayers = 6;
+
 
 struct RegretMetrics {
     size_t num_infosets = 0;
@@ -82,29 +88,28 @@ RegretMetrics calculateRegretMetrics(
     return metrics;
 }
 
-/** Postflop tree is heads-up (two active players); use wider %pot ladders than multiway. */
 ActionIdAsChipsMapper::BetSizeRules makeTwoPlayerPostflopBetRules() {
     ActionIdAsChipsMapper::BetSizeRules rules;
-    rules.preflop_bet_sizes_bb = {2.5, 3.0, 3.5, 4.0};
-    rules.flop_bet_sizes_p_pot = {0.25, 0.33, 0.4, 0.5, 0.66, 0.75, 1.0, 1.25};
-    rules.turn_bet_sizes_p_pot = {0.33, 0.5, 0.66, 0.75, 1.0, 1.25, 1.5};
-    rules.river_bet_sizes_p_pot = {0.33, 0.5, 0.66, 0.75, 1.0, 1.25, 1.5, 2.0};
+    rules.preflop_bet_sizes_bb = {3.0};
+    rules.flop_bet_sizes_p_pot = {0.33, 0.75};
+    rules.turn_bet_sizes_p_pot = {0.66, 1.25};
+    rules.river_bet_sizes_p_pot = {0.66, 1.25};
 
-    rules.preflop_raise_size_p_bet = {3.0, 3.5, 4.0};
-    rules.flop_raise_size_p_bet = {2.5, 3.0, 3.5};
-    rules.turn_raise_size_p_bet = {2.5, 3.0, 3.5};
-    rules.river_raise_size_p_bet = {2.5, 3.0, 3.5};
+    rules.preflop_raise_size_p_bet = {3.0};
+    rules.flop_raise_size_p_bet = {3.0};
+    rules.turn_raise_size_p_bet = {3.0};
+    rules.river_raise_size_p_bet = {3.0};
 
-    rules.epsilon_merge_threshold = 0.02;
-    rules.min_spr_for_allin = 0.35;
+    rules.epsilon_merge_threshold = 0.1;
+    rules.min_spr_for_allin = 0.4;
     rules.add_geometric_bet = true;
     rules.add_geometric_raise = false;
     rules.add_min_raise = false;
 
     rules.max_preflop_n_bet = 4;
-    rules.max_flop_n_raise = 3;
-    rules.max_turn_n_raise = 3;
-    rules.max_river_n_raise = 3;
+    rules.max_flop_n_raise = 2;
+    rules.max_turn_n_raise = 2;
+    rules.max_river_n_raise = 2;
 
     return rules;
 }
@@ -125,15 +130,9 @@ void saveRegretDataBin(
     SerializationUtils::serializeInfoSetRegretMap(regret_data, out);
 }
 
-/** Matches `RoundNode::computeDealFlopActions` encoding: sorted indices i<j<k, action = i*52*52 + j*52 + k. */
-int encodeFlopChanceAction(uint8_t c0, uint8_t c1, uint8_t c2) {
-    array<uint8_t, 3> x{c0, c1, c2};
-    sort(x.begin(), x.end());
-    return static_cast<int>(x[0]) * 52 * 52 + static_cast<int>(x[1]) * 52 + static_cast<int>(x[2]);
-}
 
-/** MP open (first-in 3bb): value-heavy. */
-unordered_map<string, double> makeMpOpenRangeWeights() {
+/** UTG open (first-in 3bb): value-heavy. */
+unordered_map<string, double> makeUTGOpenRangeWeights() {
     unordered_map<string, double> data;
     data["66"] = 0.25;
     data["77"] = 1;
@@ -145,7 +144,6 @@ unordered_map<string, double> makeMpOpenRangeWeights() {
     data["A5s"] = 1;
     data["A6s"] = 1;
     data["A7s"] = 1;
-    data["A8o"] = 0.25;
     data["A8s"] = 1;
     data["A9o"] = 0.75;
     data["A9s"] = 1;
@@ -184,57 +182,103 @@ unordered_map<string, double> makeMpOpenRangeWeights() {
     return data;
 }
 
-/**
- * BTN flat call (no 3-bet component): wider but capped — strong premiums that mostly 3-bet are downweighted.
- */
-unordered_map<string, double> makeBtnCallCappedRangeWeights() {
+
+unordered_map<string, double> makeBBCallCappedRangeWeights() {
     unordered_map<string, double> data;
-    data["66"] = 0.25;
+    data["22"] = 1;
+    data["32s"] = 1;
+    data["33"] = 1;
+    data["42s"] = 1;
+    data["43s"] = 1;
+    data["44"] = 1;
+    data["52s"] = 1;
+    data["53s"] = 1;
+    data["54o"] = 0.15;
+    data["54s"] = 1;
+    data["55"] = 0.55;
+    data["62s"] = 1;
+    data["63s"] = 1;
+    data["64s"] = 1;
+    data["65o"] = 0.2;
+    data["65s"] = 1;
+    data["66"] = 1;
+    data["73s"] = 1;
+    data["74s"] = 1;
+    data["75s"] = 1;
+    data["76o"] = 0.5;
+    data["76s"] = 1;
     data["77"] = 1;
-    data["88"] = 1;
-    data["98s"] = 0.25;
-    data["99"] = 1;
+    data["84s"] = 1;
+    data["85s"] = 1;
+    data["86s"] = 1;
+    data["87o"] = 0.3;
+    data["87s"] = 1;
+    data["88"] = 0.15;
+    data["93s"] = 0.5;
+    data["95s"] = 1;
+    data["96s"] = 1;
+    data["97s"] = 1;
+    data["98o"] = 0.35;
+    data["98s"] = 1;
+    data["A2s"] = 1;
     data["A3s"] = 1;
+    data["A4o"] = 0.25;
     data["A4s"] = 1;
-    data["A5s"] = 1;
+    data["A5o"] = 0.5;
+    data["A5s"] = 0.35;
     data["A6s"] = 1;
     data["A7s"] = 1;
-    data["A8o"] = 0.25;
+    data["A8o"] = 0.5;
     data["A8s"] = 1;
-    data["A9o"] = 0.75;
+    data["A9o"] = 0.85;
     data["A9s"] = 1;
-    data["AA"] = 1;
     data["AJo"] = 1;
     data["AJs"] = 1;
-    data["AKo"] = 1;
-    data["AKs"] = 1;
-    data["AQo"] = 1;
-    data["AQs"] = 1;
     data["ATo"] = 1;
-    data["ATs"] = 1;
+    data["ATs"] = 0.66;
+    data["J3s"] = 0.1;
+    data["J4s"] = 1;
+    data["J5s"] = 1;
+    data["J6s"] = 1;
+    data["J7s"] = 1;
+    data["J8s"] = 1;
     data["J9s"] = 1;
-    data["JJ"] = 1;
-    data["JTs"] = 1;
-    data["K6s"] = 0.2;
+    data["JTo"] = 1;
+    data["K2s"] = 1;
+    data["K3s"] = 1;
+    data["K4s"] = 1;
+    data["K5s"] = 1;
+    data["K6s"] = 1;
     data["K7s"] = 1;
     data["K8s"] = 1;
+    data["K9o"] = 0.2;
     data["K9s"] = 1;
     data["KJo"] = 1;
-    data["KJs"] = 1;
-    data["KK"] = 1;
+    data["KJs"] = 0.35;
     data["KQo"] = 1;
     data["KQs"] = 1;
-    data["KTo"] = 0.4;
-    data["KTs"] = 1;
+    data["KTo"] = 0.9;
+    data["KTs"] = 0.35;
+    data["Q2s"] = 1;
+    data["Q3s"] = 1;
+    data["Q4s"] = 1;
+    data["Q5s"] = 1;
+    data["Q6s"] = 1;
+    data["Q7s"] = 1;
     data["Q8s"] = 1;
     data["Q9s"] = 1;
-    data["QJo"] = 1;
+    data["QJo"] = 0.75;
     data["QJs"] = 1;
-    data["QQ"] = 1;
-    data["QTo"] = 0.25;
+    data["QTo"] = 0.85;
     data["QTs"] = 1;
+    data["T3s"] = 0.25;
+    data["T4s"] = 0.8;
+    data["T5s"] = 0.8;
+    data["T6s"] = 1;
+    data["T7s"] = 1;
+    data["T8s"] = 1;
+    data["T9o"] = 0.3;
     data["T9s"] = 1;
-    data["TT"] = 1;
     return data;
 }
 
@@ -243,8 +287,9 @@ struct PostflopCliOptions {
     int log_every = 1000;
     optional<int> save_every_opt;
     string output_dir;
+    bool force = false;
     bool full_tree = false;
-    vector<string> flop_card_strs;
+    string flop_spec;
 };
 
 int parsePostflopCli(int argc, char** argv, PostflopCliOptions& opts) {
@@ -263,17 +308,67 @@ int parsePostflopCli(int argc, char** argv, PostflopCliOptions& opts) {
         opts.output_dir,
         "Directory for snapshots (same rules as hollow_mccfr_track)"
     );
+    app.add_flag(
+        "-f,--force",
+        opts.force,
+        "With --output-dir: delete all existing files and subdirectories in that folder before run"
+    );
     app.add_flag("--full-tree", opts.full_tree, "Serialize full hollow tree when writing header");
     app.add_option(
         "-s,--save-every",
         opts.save_every_opt,
         "Write snapshot every N iterations"
     )->check(CLI::PositiveNumber);
-    app.add_option("flop", opts.flop_card_strs, "Three flop cards, e.g. Ah Kd 7c")
-        ->required()
-        ->expected(3);
+    app.add_option("flop", opts.flop_spec, R"(Three flop cards, e.g. AhKd7c or "Ah Kd 7c")")
+        ->required();
 
     CLI11_PARSE(app, argc, argv);
+    return 0;
+}
+
+/**
+ * Expands CLI flop text to three card strings: compact `AhKd7c` or whitespace-separated `Ah Kd 7c`.
+ * Returns 0 on success; prints to `cerr` and returns 1 on failure.
+ */
+int expandFlopCardStrings(const string& spec, vector<string>& out) {
+    out.clear();
+    size_t i = 0;
+    size_t j = spec.size();
+    while (i < j && isspace(static_cast<unsigned char>(spec[i]))) {
+        ++i;
+    }
+    while (j > i && isspace(static_cast<unsigned char>(spec[j - 1]))) {
+        --j;
+    }
+    const string t = spec.substr(i, j - i);
+    if (t.empty()) {
+        cerr << "Flop argument is empty\n";
+        return 1;
+    }
+    bool any_space = false;
+    for (char c : t) {
+        if (isspace(static_cast<unsigned char>(c))) {
+            any_space = true;
+            break;
+        }
+    }
+    if (!any_space) {
+        if (t.size() == 6) {
+            out = {t.substr(0, 2), t.substr(2, 2), t.substr(4, 2)};
+            return 0;
+        }
+        cerr << "Compact flop must be exactly 6 characters (three rank+suit pairs), e.g. AhKd7c\n";
+        return 1;
+    }
+    istringstream iss(t);
+    string w;
+    while (iss >> w) {
+        out.push_back(w);
+    }
+    if (out.size() != 3) {
+        cerr << "Expected exactly three flop cards\n";
+        return 1;
+    }
     return 0;
 }
 
@@ -300,14 +395,16 @@ int parseThreeDistinctFlopCards(
 
 /**
  * If `output_dir` is non-empty, validates or creates the path and sets `out_path`.
+ * If `force` is true and the directory exists but is not empty, removes all entries inside it first.
  * Returns 0 on success; prints to `cerr` and returns 1 on failure.
  */
-int prepareOutputDirectory(const string& output_dir, filesystem::path& out_path) {
+int prepareOutputDirectory(const string& output_dir, filesystem::path& out_path, bool force) {
     if (output_dir.empty()) {
         return 0;
     }
     out_path = filesystem::path(output_dir);
     error_code ec;
+    bool cleared_contents = false;
     if (filesystem::exists(out_path, ec)) {
         if (ec) {
             cerr << "Failed to stat output path " << out_path << ": " << ec.message() << "\n";
@@ -323,8 +420,20 @@ int prepareOutputDirectory(const string& output_dir, filesystem::path& out_path)
             return 1;
         }
         if (!empty) {
-            cerr << "Output directory is not empty (refusing to overwrite): " << out_path << "\n";
-            return 1;
+            if (!force) {
+                cerr << "Output directory is not empty (refusing to overwrite): " << out_path << "\n";
+                return 1;
+            }
+            for (const auto& ent : filesystem::directory_iterator(out_path)) {
+                error_code rem_ec;
+                filesystem::remove_all(ent.path(), rem_ec);
+                if (rem_ec) {
+                    cerr << "Failed to remove " << ent.path() << ": " << rem_ec.message() << "\n";
+                    return 1;
+                }
+            }
+            cleared_contents = true;
+            cout << "Cleared output directory (--force): " << out_path << "\n";
         }
     }
     const bool created = filesystem::create_directories(out_path, ec);
@@ -334,8 +443,11 @@ int prepareOutputDirectory(const string& output_dir, filesystem::path& out_path)
     }
     if (created) {
         cout << "Created output directory " << out_path << "\n";
-    } else {
-        cout << "Output directory already exists (empty): " << out_path << "\n";
+    } else if (!cleared_contents) {
+        const bool empty_now = filesystem::is_empty(out_path, ec);
+        if (!ec && empty_now) {
+            cout << "Output directory already exists (empty): " << out_path << "\n";
+        }
     }
     return 0;
 }
@@ -383,7 +495,7 @@ int writePostflopHollowTreeToOutputDir(
 } // namespace
 
 int main(int argc, char** argv) {
-    constexpr double starting_stack_bb = 12.0;
+    constexpr double starting_stack_bb = 20.0;
     constexpr int n_players = 6;
 
     PostflopCliOptions opts;
@@ -394,16 +506,19 @@ int main(int argc, char** argv) {
     uint8_t f0 = 0;
     uint8_t f1 = 0;
     uint8_t f2 = 0;
-    if (parseThreeDistinctFlopCards(opts.flop_card_strs, f0, f1, f2) != 0) {
+    vector<string> flop_card_strs;
+    if (expandFlopCardStrings(opts.flop_spec, flop_card_strs) != 0) {
         return 1;
     }
-    const int flop_chance_action = encodeFlopChanceAction(f0, f1, f2);
+    if (parseThreeDistinctFlopCards(flop_card_strs, f0, f1, f2) != 0) {
+        return 1;
+    }
 
     const int save_every = opts.save_every_opt.value_or(opts.log_every);
 
     filesystem::path output_dir_path;
     if (!opts.output_dir.empty()) {
-        if (prepareOutputDirectory(opts.output_dir, output_dir_path) != 0) {
+        if (prepareOutputDirectory(opts.output_dir, output_dir_path, opts.force) != 0) {
             return 1;
         }
     }
@@ -433,10 +548,13 @@ int main(int argc, char** argv) {
 
     const int bb = node->getRoundView().getBigBlindValue();
     const int open_3bb = 3 * bb;
-    // UTG fold, MP open 3bb, CO fold, BTN call, SB fold, BB fold
-    const vector<int> preflop_bets = {-1, open_3bb, -1, open_3bb, -1, -1};
+    const int call_2bb = 2 * bb;
+    const vector<int> preflop_bets{
+        open_3bb, -1, -1, -1, -1, call_2bb
+    };
     // limit_chances=false so the next node (DEAL_FLOP) keeps the full flop action set for CLI flop.
-    node = node->applyStageBets(preflop_bets, false);
+    bool limit_chances = true;
+    node = node->applyStageBets(preflop_bets, limit_chances);
 
     if (node->getType() != GameNode::Type::Chance) {
         cerr << "After preflop stage bets, expected a chance node (deal flop)\n";
@@ -446,13 +564,8 @@ int main(int argc, char** argv) {
         cerr << "After preflop stage bets, expected DEAL_FLOP chance\n";
         return 1;
     }
-    const vector<int>& flop_legal = node->getLegalActions();
-    if (find(flop_legal.begin(), flop_legal.end(), flop_chance_action) == flop_legal.end()) {
-        cerr << "CLI flop is not a legal deal-flop action for this deal order\n";
-        return 1;
-    }
 
-    node = node->applyActionLimitChances(flop_chance_action);
+    node = node->applyActionLimitChances(0);  // 0 is the first legal action (deal flop)
 
     shared_ptr<const RoundNode> flop_root = node;
 
@@ -467,7 +580,10 @@ int main(int argc, char** argv) {
     cout << "Cards cluster map loaded in " << fixed << setprecision(3) << cluster_map_sec
          << " s\n";
 
-    shared_ptr<PlayerEquityStore> player_equity_store = make_shared<PlayerEquityStore>();
+    shared_ptr<PlayerEquityStore> player_equity_store = make_shared<PlayerEquityStore>(
+        optional<filesystem::path>{filesystem::path("data/flop_equity")},
+        nullopt);
+    player_equity_store->setFirstEquityStage(Stage::FLOP);
     shared_ptr<ClusterCardsKeyStore> cards_key_store = make_shared<ClusterCardsKeyStore>(
         make_shared<ClusterCardsKeyFactory>(cluster_mapper)
     );
@@ -515,27 +631,38 @@ int main(int argc, char** argv) {
          << "\n";
     cout << string(k_sep_width, '-') << "\n";
 
-    // 6-max line: UTG, CO, SB, BB folded; MP opened, BTN called (player indices 0–2,4 dead).
-    const vector<int> dead_players = {0, 1, 2, 4};
+    // 0 - SB, 1 - BB, 2 - UTG, 3 - MP, 4 - CO, 5 - BTN
+    const vector<int> dead_players = {0, 3, 4, 5};
 
     RoundCards round_cards(n_players, dead_players);
     uint64_t k_round_cards_seed = 1;
 
     array<uint8_t, 3> flop_arr{f0, f1, f2};
 
-    // Two players in alive order (MP then BTN): joint sample via CardSampler (frozen flop, product reject).
-    HandRange range_mp;
-    range_mp.setWeightsByCanonicalPreflop(makeMpOpenRangeWeights());
-    HandRange range_btn;
-    range_btn.setWeightsByCanonicalPreflop(makeBtnCallCappedRangeWeights());
+    HandRange range_utg;
+    range_utg.setWeightsByCanonicalPreflop(makeUTGOpenRangeWeights());
+    HandRange range_bb;
+    range_bb.setWeightsByCanonicalPreflop(makeBBCallCappedRangeWeights());
     vector<optional<HandRange>> deal_ranges;
-    deal_ranges.emplace_back(std::move(range_mp));
-    deal_ranges.emplace_back(std::move(range_btn));
+    deal_ranges.emplace_back(std::move(range_bb));
+    deal_ranges.emplace_back(std::move(range_utg));
     CardSampler deal_sampler(std::move(deal_ranges), k_round_cards_seed);
     deal_sampler.freezeFlop(flop_arr);
 
     const auto iter_t0 = chrono::steady_clock::now();
     auto last_log_t = iter_t0;
+
+    chrono::duration<double, milli> phase_equity_ms{};
+    chrono::duration<double, milli> phase_keys_ms{};
+    chrono::duration<double, milli> phase_cfr_ms{};
+
+    struct IterPhaseMs {
+        double equity = 0.0;
+        double keys = 0.0;
+        double cfr = 0.0;
+    };
+    constexpr size_t kRecentItersCap = 10000;
+    deque<IterPhaseMs> recent_phase_ms;
 
     for (int i = 1; i <= opts.n_iterations; ++i) {
         deal_sampler.seed(k_round_cards_seed ^ (static_cast<uint64_t>(i) * UINT64_C(0x9e3779b97f4a7c15)));
@@ -544,10 +671,34 @@ int main(int argc, char** argv) {
         deal_sampler.sampleRoundCards(sampled_hands, community);
         round_cards.updateCards(sampled_hands, community);
 
-        player_equity_store->updateCards(round_cards);
-        cards_key_store->updateCards(round_cards);
-
-        mccfr.run();
+        double iter_equity_ms = 0.0;
+        double iter_keys_ms = 0.0;
+        double iter_cfr_ms = 0.0;
+        {
+            const auto t0 = chrono::high_resolution_clock::now();
+            player_equity_store->updateCards(round_cards);
+            iter_equity_ms = chrono::duration<double, milli>(
+                chrono::high_resolution_clock::now() - t0).count();
+            phase_equity_ms += chrono::duration<double, milli>(iter_equity_ms);
+        }
+        {
+            const auto t0 = chrono::high_resolution_clock::now();
+            cards_key_store->updateCards(round_cards);
+            iter_keys_ms = chrono::duration<double, milli>(
+                chrono::high_resolution_clock::now() - t0).count();
+            phase_keys_ms += chrono::duration<double, milli>(iter_keys_ms);
+        }
+        {
+            const auto t0 = chrono::high_resolution_clock::now();
+            mccfr.run();
+            iter_cfr_ms = chrono::duration<double, milli>(
+                chrono::high_resolution_clock::now() - t0).count();
+            phase_cfr_ms += chrono::duration<double, milli>(iter_cfr_ms);
+        }
+        if (recent_phase_ms.size() == kRecentItersCap) {
+            recent_phase_ms.pop_front();
+        }
+        recent_phase_ms.push_back({iter_equity_ms, iter_keys_ms, iter_cfr_ms});
 
         if (!opts.output_dir.empty() && save_every > 0
             && (i % save_every == 0 || i == opts.n_iterations)) {
@@ -579,6 +730,39 @@ int main(int argc, char** argv) {
     }
 
     cout << string(k_sep_width, '-') << "\n";
+    const double n_iters = static_cast<double>(opts.n_iterations);
+    const auto mean_tail_ms = [](const deque<IterPhaseMs>& d, size_t window,
+        double IterPhaseMs::* field) -> double {
+        if (d.empty()) {
+            return 0.0;
+        }
+        const size_t n = min(window, d.size());
+        double sum = 0.0;
+        for (size_t j = d.size() - n; j < d.size(); ++j) {
+            sum += d[j].*field;
+        }
+        return sum / static_cast<double>(n);
+    };
+    const double eq_all = phase_equity_ms.count() / n_iters;
+    const double keys_all = phase_keys_ms.count() / n_iters;
+    const double cfr_all = phase_cfr_ms.count() / n_iters;
+    const double eq_10k = mean_tail_ms(recent_phase_ms, 10000, &IterPhaseMs::equity);
+    const double keys_10k = mean_tail_ms(recent_phase_ms, 10000, &IterPhaseMs::keys);
+    const double cfr_10k = mean_tail_ms(recent_phase_ms, 10000, &IterPhaseMs::cfr);
+    const double eq_1k = mean_tail_ms(recent_phase_ms, 1000, &IterPhaseMs::equity);
+    const double keys_1k = mean_tail_ms(recent_phase_ms, 1000, &IterPhaseMs::keys);
+    const double cfr_1k = mean_tail_ms(recent_phase_ms, 1000, &IterPhaseMs::cfr);
+    cout << "Phase timing (mean ms/iter):\n"
+         << fixed << setprecision(4)
+         << "  All " << opts.n_iterations << " iters — PlayerEquityStore::updateCards: " << eq_all
+         << " ms, ClusterCardsKeyStore::updateCards: " << keys_all
+         << " ms, HollowMCCFR::run: " << cfr_all << " ms\n"
+         << "  Last 10k iters — PlayerEquityStore::updateCards: " << eq_10k
+         << " ms, ClusterCardsKeyStore::updateCards: " << keys_10k
+         << " ms, HollowMCCFR::run: " << cfr_10k << " ms\n"
+         << "  Last 1k iters — PlayerEquityStore::updateCards: " << eq_1k
+         << " ms, ClusterCardsKeyStore::updateCards: " << keys_1k
+         << " ms, HollowMCCFR::run: " << cfr_1k << " ms\n";
     cout << "Done.\n";
     return 0;
 }
