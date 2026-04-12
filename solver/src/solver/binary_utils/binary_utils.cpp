@@ -4,58 +4,81 @@
 #include <cstring>
 #include <limits>
 #include <stdexcept>
+#include <string>
 
-uint64_t BinaryUtils::readU64Le(istream& in) {
+uint64_t BinaryUtils::readU64(istream& in) {
     uint64_t v = 0;
     for (int i = 0; i < 8; ++i) {
         char c{};
         if (!in.get(c)) {
-            throw runtime_error("BinaryUtils::readU64Le: short read");
+            throw runtime_error("BinaryUtils::readU64: short read");
         }
         v |= static_cast<uint64_t>(static_cast<unsigned char>(c)) << (8 * i);
     }
     return v;
 }
 
-void BinaryUtils::writeU64Le(ostream& out, uint64_t v) {
+void BinaryUtils::writeU64(ostream& out, uint64_t v) {
     for (int i = 0; i < 8; ++i) {
         out.put(static_cast<char>((v >> (8 * i)) & 0xff));
     }
 }
 
-float BinaryUtils::readF32Le(istream& in) {
+uint32_t BinaryUtils::readU32(istream& in) {
     uint32_t u = 0;
     for (int i = 0; i < 4; ++i) {
         char c{};
         if (!in.get(c)) {
-            throw runtime_error("BinaryUtils::readF32Le: short read");
+            throw runtime_error("BinaryUtils::readU32: short read");
         }
         u |= static_cast<uint32_t>(static_cast<unsigned char>(c)) << (8 * i);
     }
+    return u;
+}
+
+void BinaryUtils::writeU32(ostream& out, uint32_t u) {
+    for (int i = 0; i < 4; ++i) {
+        out.put(static_cast<char>((u >> (8 * i)) & 0xff));
+    }
+}
+
+float BinaryUtils::readF32(istream& in) {
+    const uint32_t u = readU32(in);
     float f{};
     static_assert(sizeof(f) == sizeof(u));
     memcpy(&f, &u, sizeof(f));
     return f;
 }
 
-void BinaryUtils::writeF32Le(ostream& out, float v) {
+void BinaryUtils::writeF32(ostream& out, float v) {
     uint32_t u = 0;
     static_assert(sizeof(float) == sizeof(uint32_t));
     memcpy(&u, &v, sizeof(v));
-    for (int i = 0; i < 4; ++i) {
-        out.put(static_cast<char>((u >> (8 * i)) & 0xff));
+    writeU32(out, u);
+}
+
+void BinaryUtils::readExpectMagic8(istream& in, array<char, 8> const& expected, string_view context) {
+    array<char, 8> magic{};
+    in.read(magic.data(), static_cast<streamsize>(magic.size()));
+    if (!in || magic != expected) {
+        throw runtime_error(string(context));
     }
 }
 
-void BinaryUtils::writeU64(ofstream& out, uint64_t v) {
-    out.write(reinterpret_cast<const char*>(&v), sizeof(v));
+void BinaryUtils::writeMagic8(ostream& out, array<char, 8> const& magic) {
+    out.write(magic.data(), static_cast<streamsize>(magic.size()));
 }
 
-uint64_t BinaryUtils::readU64(ifstream& in) {
+void BinaryUtils::ensureNoTrailingData(istream& in, string_view context) {
+    if (!in || in.peek() != EOF) {
+        throw runtime_error(string(context));
+    }
+}
+
+uint64_t BinaryUtils::uintFromBytes(uint8_t const* p, size_t n) noexcept {
     uint64_t v = 0;
-    in.read(reinterpret_cast<char*>(&v), sizeof(v));
-    if (!in) {
-        throw runtime_error("BinaryUtils::readU64: failed to read from stream");
+    for (size_t i = 0; i < n && i < 8; ++i) {
+        v |= static_cast<uint64_t>(p[i]) << (8 * i);
     }
     return v;
 }

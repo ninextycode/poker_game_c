@@ -35,8 +35,8 @@ private:
     using PlayerEquityMap = unordered_map<uint16_t, vector<double>>;
     unordered_map<Stage, PlayerEquityMap> stage_to_player_equity_;
 
-    optional<EquityPrecompute> flop_equity_precompute_;
-    optional<EquityPrecompute> turn_equity_precompute_;
+    optional<EquityPrecomputeF32> flop_equity_precompute_;
+    optional<EquityPrecomputeF32> turn_equity_precompute_;
 
     vector<double> calculateEquity(
         Stage stage,
@@ -45,13 +45,13 @@ private:
     ) const;
 
     static vector<double> flopEquityFromPrecompute(
-        const EquityPrecompute& pre,
+        const EquityPrecomputeF32& pre,
         const vector<Hand>& hands,
         const array<uint8_t, 5>& community_cards
     );
 
     static vector<double> turnEquityFromPrecompute(
-        const EquityPrecompute& pre,
+        const EquityPrecomputeF32& pre,
         const vector<Hand>& hands,
         const array<uint8_t, 5>& community_cards
     );

@@ -1,4 +1,5 @@
 #include "solver/infoset_data/cards_cluster_map.h"
+#include "solver/binary_utils/binary_utils.h"
 #include "hand_data/stage.h"
 #include <algorithm>
 #include <array>
@@ -80,10 +81,7 @@ pair<filesystem::path, uint32_t> resolveStageClusterFile(const filesystem::path&
 } // namespace
 
 uint64_t CardsClusterMap::cardsToKey(const uint8_t* cards, int n_cards) noexcept {
-    uint64_t k = 0;
-    for (int i = 0; i < n_cards; ++i)
-        k |= static_cast<uint64_t>(cards[i]) << (8 * i);
-    return k;
+    return BinaryUtils::uintFromBytes(cards, static_cast<size_t>(n_cards));
 }
 
 uint64_t CardsClusterMap::cardsToKey(const uint8_t* cards, Stage stage) noexcept {

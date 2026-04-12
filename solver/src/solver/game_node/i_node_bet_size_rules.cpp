@@ -1,10 +1,9 @@
 #include "abstract/nodes/monte_carlo_wrap.h"
-#include "solver/game_node/i_note_bet_size_rules.h"
+#include "solver/game_node/i_node_bet_size_rules.h"
 #include "solver/game_node/action_id_as_chips_rules.h"
 #include "solver/game_node/round_node.h"
 #include "traversal/bfs_iterator.h"
 #include <set>
-#include <iostream>
 
 
 bool CheckDuplicateActions::noDuplicateActions(

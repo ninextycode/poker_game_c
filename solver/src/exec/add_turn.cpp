@@ -1,5 +1,6 @@
 #include "hand_data/hand.h"
 #include "round_view/canonical_form_cards.h"
+#include "solver/binary_utils/binary_utils.h"
 
 #include <CLI/CLI.hpp>
 
@@ -28,7 +29,7 @@ struct CanonRowHash {
 using TurnCanonSet = unordered_set<array<uint8_t, 8>, CanonRowHash>;
 
 
-/** Legacy input: 8-byte magic + u64 LE row count + rows × (2+2+3) card bytes. */
+/** Legacy input: 8-byte magic + u64 row count + rows × (2+2+3) card bytes. */
 constexpr array<char, 8> k_flop_magic{{'2', 'P', 'F', 'C', 'A', 'N', 'v', '1'}};
 constexpr size_t k_flop_header_bytes = k_flop_magic.size() + sizeof(uint64_t);
 constexpr size_t k_flop_record_bytes = 7;
@@ -38,24 +39,6 @@ constexpr array<char, 8> k_turn_magic{{'2', 'P', 'F', 'C', 'A', 'N', 'v', '3'}};
 constexpr int k_n_players = 2;
 constexpr int k_n_community_turn = 4;
 constexpr size_t k_turn_record_bytes = static_cast<size_t>(2 * k_n_players + k_n_community_turn);
-
-uint64_t read_u64_le(istream& in) {
-    uint64_t v = 0;
-    for (int i = 0; i < 8; ++i) {
-        char c{};
-        if (!in.get(c)) {
-            throw runtime_error("read_u64_le: short read");
-        }
-        v |= static_cast<uint64_t>(static_cast<unsigned char>(c)) << (8 * i);
-    }
-    return v;
-}
-
-void write_u64_le(ostream& o, uint64_t v) {
-    for (int i = 0; i < 8; ++i) {
-        o.put(static_cast<char>((v >> (8 * i)) & 0xff));
-    }
-}
 
 /** Canonical packed row: h1[2], h2[2], board[4] after STAGE_INDEPENDENT relabel (same as count_player_states filter). */
 array<uint8_t, 8> canonical_hu_turn_record(const Hand& h1, const Hand& h2, const vector<uint8_t>& board4) {
@@ -111,16 +94,16 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    array<char, 8> magic{};
-    in.read(magic.data(), static_cast<streamsize>(magic.size()));
-    if (!in || magic != k_flop_magic) {
-        cerr << "add_turn: bad magic (expected 2PFCANv1)\n";
+    try {
+        BinaryUtils::readExpectMagic8(in, k_flop_magic, "add_turn: bad magic (expected 2PFCANv1)");
+    } catch (const exception& e) {
+        cerr << e.what() << '\n';
         return 1;
     }
 
     uint64_t n = 0;
     try {
-        n = read_u64_le(in);
+        n = BinaryUtils::readU64(in);
     } catch (const exception& e) {
         cerr << "add_turn: " << e.what() << '\n';
         return 1;
@@ -189,8 +172,10 @@ int main(int argc, char** argv) {
         }
     }
 
-    if (in.peek() != EOF) {
-        cerr << "add_turn: trailing bytes after last flop row\n";
+    try {
+        BinaryUtils::ensureNoTrailingData(in, "add_turn: trailing bytes after last flop row");
+    } catch (const exception& e) {
+        cerr << e.what() << '\n';
         return 1;
     }
 
@@ -207,10 +192,10 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    out.write(k_turn_magic.data(), static_cast<streamsize>(k_turn_magic.size()));
+    BinaryUtils::writeMagic8(out, k_turn_magic);
     out.put(static_cast<char>(static_cast<unsigned char>(k_n_players)));
     out.put(static_cast<char>(static_cast<unsigned char>(k_n_community_turn)));
-    write_u64_le(out, uniq);
+    BinaryUtils::writeU64(out, uniq);
 
     vector<array<uint8_t, 8>> rows(canon_set.begin(), canon_set.end());
     sort(rows.begin(), rows.end(), [](array<uint8_t, 8> const& a, array<uint8_t, 8> const& b) {

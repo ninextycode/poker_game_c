@@ -1,6 +1,7 @@
 #include "hand_data/card.h"
 #include "hand_data/hand.h"
 #include "round_view/canonical_form_cards.h"
+#include "solver/binary_utils/binary_utils.h"
 
 #include <CLI/CLI.hpp>
 
@@ -75,16 +76,10 @@ string holeLabel(const Hand& h) {
 }
 
 /**
- * 8-byte magic, uint8_t k board cards, uint64_t LE row count n,
+ * 8-byte magic, uint8_t k board cards, uint64_t row count n,
  * n rows × k card ordinals (board only). Hands live in filename boards_<h1>_<h2>.bin
  */
 constexpr array<char, 8> k_boards_magic{{'2', 'P', 'B', 'R', 'D', 'V', '0', '1'}};
-
-void write_u64_le(ostream& o, uint64_t v) {
-    for (int i = 0; i < 8; ++i) {
-        o.put(static_cast<char>((v >> (8 * i)) & 0xff));
-    }
-}
 
 bool validateOutputDir(const filesystem::path& out_dir, bool force) {
     error_code ec;
@@ -142,7 +137,7 @@ void writeBoardsForPair(
     out.write(k_boards_magic.data(), static_cast<streamsize>(k_boards_magic.size()));
     out.put(static_cast<char>(static_cast<unsigned char>(n_community)));
     const streamoff count_pos = out.tellp();
-    write_u64_le(out, 0);
+    BinaryUtils::writeU64(out, 0);
 
     vector<bool> dead(52, false);
     flagBurnedCards(dead, vector<uint8_t>{h1[0], h1[1]});
@@ -171,7 +166,7 @@ void writeBoardsForPair(
     }
 
     out.seekp(count_pos);
-    write_u64_le(out, n);
+    BinaryUtils::writeU64(out, n);
     out.close();
     if (!out.good()) {
         throw runtime_error("write failed: " + path.string());

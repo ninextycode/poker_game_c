@@ -60,7 +60,7 @@ EquityCalculatorHelper::EquityCalculatorHelper(Config cfg)
     : cfg_(std::move(cfg)) {
     if (cfg_.flop_equity_precompute_dir && !cfg_.flop_equity_precompute_dir->empty()) {
         try {
-            flop_precomp_.emplace(EquityPrecompute::load(*cfg_.flop_equity_precompute_dir));
+            flop_precomp_.emplace(EquityPrecomputeF32::load(*cfg_.flop_equity_precompute_dir));
         } catch (const std::exception& ex) {
             std::cerr << "EquityCalculatorHelper: could not load flop precompute from "
                       << cfg_.flop_equity_precompute_dir->string() << " (" << ex.what() << ")\n";
@@ -68,7 +68,7 @@ EquityCalculatorHelper::EquityCalculatorHelper(Config cfg)
     }
     if (cfg_.turn_equity_precompute_dir && !cfg_.turn_equity_precompute_dir->empty()) {
         try {
-            turn_precomp_.emplace(EquityPrecompute::load(*cfg_.turn_equity_precompute_dir));
+            turn_precomp_.emplace(EquityPrecomputeF32::load(*cfg_.turn_equity_precompute_dir));
         } catch (const std::exception& ex) {
             std::cerr << "EquityCalculatorHelper: could not load turn precompute from "
                       << cfg_.turn_equity_precompute_dir->string() << " (" << ex.what() << ")\n";

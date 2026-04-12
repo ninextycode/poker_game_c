@@ -1,4 +1,5 @@
 #include "solver/shared_data/player_equity_store.h"
+#include "ompeval/Constants.h"
 #include "ompeval/EquityCalculator.h"
 
 #pragma GCC diagnostic push
@@ -24,12 +25,11 @@ ompeval::Hand boardFromCommunityFive(const array<uint8_t, 5>& community_cards) {
     return board;
 }
 
-vector<double> riverEquityFromHandEvaluator(
+vector<double> showdownEquityForRunout(
     const vector<Hand>& hands,
-    const array<uint8_t, 5>& community_cards
+    const ompeval::Hand& board,
+    ompeval::HandEvaluator& eval
 ) {
-    const ompeval::Hand board = boardFromCommunityFive(community_cards);
-    ompeval::HandEvaluator eval;
     vector<uint16_t> ranks;
     ranks.reserve(hands.size());
     for (const Hand& h : hands) {
@@ -53,6 +53,57 @@ vector<double> riverEquityFromHandEvaluator(
     return equity;
 }
 
+vector<double> riverEquityFromHandEvaluator(
+    const vector<Hand>& hands,
+    const array<uint8_t, 5>& community_cards
+) {
+    const ompeval::Hand board = boardFromCommunityFive(community_cards);
+    ompeval::HandEvaluator eval;
+    return showdownEquityForRunout(hands, board, eval);
+}
+
+vector<double> turnEquityFromHandEvaluator(
+    const vector<Hand>& hands,
+    const array<uint8_t, 5>& community_cards
+) {
+    bool dead[ompeval::CARD_COUNT] = {};
+    for (int i = 0; i < 4; ++i) {
+        dead[community_cards[i]] = true;
+    }
+    for (const Hand& h : hands) {
+        dead[h[0]] = true;
+        dead[h[1]] = true;
+    }
+
+    vector<double> sum(hands.size(), 0.0);
+    int n_rivers = 0;
+    ompeval::HandEvaluator eval;
+
+    for (unsigned river = 0; river < ompeval::CARD_COUNT; ++river) {
+        if (dead[river]) {
+            continue;
+        }
+        array<uint8_t, 5> full_board = community_cards;
+        full_board[4] = static_cast<uint8_t>(river);
+
+        const ompeval::Hand board = boardFromCommunityFive(full_board);
+        const vector<double> runout = showdownEquityForRunout(hands, board, eval);
+        for (size_t i = 0; i < hands.size(); ++i) {
+            sum[i] += runout[i];
+        }
+        ++n_rivers;
+    }
+
+    if (n_rivers == 0) {
+        throw runtime_error("turnEquityFromHandEvaluator: no valid river cards");
+    }
+    const double inv = 1.0 / static_cast<double>(n_rivers);
+    for (double& s : sum) {
+        s *= inv;
+    }
+    return sum;
+}
+
 }  // namespace
 
 PlayerEquityStore::PlayerEquityStore(
@@ -60,10 +111,10 @@ PlayerEquityStore::PlayerEquityStore(
     optional<filesystem::path> turn_equity_precompute_dir
 ) {
     if (flop_equity_precompute_dir) {
-        flop_equity_precompute_.emplace(EquityPrecompute::load(*flop_equity_precompute_dir));
+        flop_equity_precompute_.emplace(EquityPrecomputeF32::load(*flop_equity_precompute_dir));
     }
     if (turn_equity_precompute_dir) {
-        turn_equity_precompute_.emplace(EquityPrecompute::load(*turn_equity_precompute_dir));
+        turn_equity_precompute_.emplace(EquityPrecomputeF32::load(*turn_equity_precompute_dir));
     }
 }
 
@@ -173,15 +224,28 @@ vector<double> PlayerEquityStore::calculateEquity(
 ) const {
     if (stage == Stage::RIVER) {
         return riverEquityFromHandEvaluator(hands, community_cards);
-    }
-
-    if (stage == Stage::FLOP && hands.size() == 2 && flop_equity_precompute_) {
-        return flopEquityFromPrecompute(*flop_equity_precompute_, hands, community_cards);
-    }
-
-    if (stage == Stage::TURN && hands.size() == 2 && turn_equity_precompute_) {
+    
+    } else if (
+        stage == Stage::TURN
+        && hands.size() == 2
+        && turn_equity_precompute_
+    ) {
         return turnEquityFromPrecompute(*turn_equity_precompute_, hands, community_cards);
+    
+    } else if (stage == Stage::TURN) {
+        return turnEquityFromHandEvaluator(hands, community_cards);
+    
+    } else if (
+        stage == Stage::FLOP 
+        && hands.size() == 2 
+        && flop_equity_precompute_
+    ) {
+        return flopEquityFromPrecompute(
+            *flop_equity_precompute_, hands, community_cards
+        );
     }
+
+    // general case: use ompeval::EquityCalculator
 
     ompeval::EquityCalculator calculator;
     vector<ompeval::CardRange> ranges;
@@ -196,8 +260,6 @@ vector<double> PlayerEquityStore::calculateEquity(
         n_board_cards = 0;
     } else if (stage == Stage::FLOP) {
         n_board_cards = 3;
-    } else if (stage == Stage::TURN) {
-        n_board_cards = 4;
     } else {
         throw runtime_error("Invalid stage for EquityCalculator path");
     }
@@ -249,7 +311,7 @@ uint16_t PlayerEquityStore::indicesToPlayerMask(const vector<int>& indices) {
 }
 
 vector<double> PlayerEquityStore::flopEquityFromPrecompute(
-    const EquityPrecompute& pre,
+    const EquityPrecomputeF32& pre,
     const vector<Hand>& hands,
     const array<uint8_t, 5>& community_cards
 ) {
@@ -264,7 +326,7 @@ vector<double> PlayerEquityStore::flopEquityFromPrecompute(
 }
 
 vector<double> PlayerEquityStore::turnEquityFromPrecompute(
-    const EquityPrecompute& pre,
+    const EquityPrecomputeF32& pre,
     const vector<Hand>& hands,
     const array<uint8_t, 5>& community_cards
 ) {

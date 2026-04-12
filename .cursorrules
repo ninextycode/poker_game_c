@@ -1,2 +1,0 @@
-Language standard: C++23
-run cmake build with --config Debug flag

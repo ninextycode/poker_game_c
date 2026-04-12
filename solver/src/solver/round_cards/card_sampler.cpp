@@ -4,6 +4,30 @@
 #include <utility>
 #include <vector>
 
+
+bool CardSampler::areHandsDisjoint(
+    const vector<Hand>& hands,
+    const vector<bool>& check_hand_mask
+) {
+    if (hands.size() != check_hand_mask.size()) {
+        throw invalid_argument(
+            "CardSampler::areHandsDisjoint: hands / check_hand_mask size mismatch"
+        );
+    }
+    array<bool, 52> used{};
+    for (size_t seat = 0; seat < hands.size(); ++seat) {
+        if (!check_hand_mask[seat]) { continue; }
+
+        const Hand& hand = hands[seat];
+        for (uint8_t card : {hand[0], hand[1]}) {
+            if (used[card]) { return false; }
+            used[card] = true;
+        }
+    }
+    return true;
+}
+
+
 void CardSampler::markDead(array<bool, 52>& dead, uint8_t card) {
     if (dead[card]) {
         throw invalid_argument("CardSampler::markDead: duplicate card");
@@ -39,12 +63,9 @@ CardSampler::CardSampler(int n_players, uint64_t seed)
 CardSampler::CardSampler(vector<optional<HandRange>> player_ranges, uint64_t seed)
     : rng_(seed),
       player_ranges_(std::move(player_ranges)),
-      n_players_(static_cast<int>(player_ranges_.size())) {
-    if (n_players_ > 10) {
+      n_players_(player_ranges_.size()) {
+    if (player_ranges_.size() > 10) {
         throw invalid_argument("CardSampler: number of players must be at most 10");
-    }
-    if (n_players_ == 0) {
-        throw invalid_argument("CardSampler: player_ranges must not be empty");
     }
     frozen_hands_.assign(static_cast<size_t>(n_players_), nullopt);
     rebuildFrozenDead();
@@ -58,7 +79,7 @@ void CardSampler::freezeHand(int player_idx, const Hand& hand) {
     if (player_idx < 0 || player_idx >= n_players_) {
         throw invalid_argument("CardSampler::freezeHand: player_idx out of range");
     }
-    frozen_hands_[static_cast<size_t>(player_idx)] = hand;
+    frozen_hands_[player_idx] = hand;
     rebuildFrozenDead();
 }
 
@@ -89,26 +110,6 @@ void CardSampler::unfreezeAll() {
 
 bool CardSampler::handUsesDeadCard(const Hand& hand, const array<bool, 52>& dead) {
     return dead[hand[0]] || dead[hand[1]];
-}
-
-bool CardSampler::areHandsDisjoint(const vector<Hand>& hands, const vector<bool>& is_frozen) {
-    if (hands.size() != is_frozen.size()) {
-        throw invalid_argument("CardSampler::areHandsDisjoint: hands and is_frozen size mismatch");
-    }
-    array<bool, 52> used{};
-    for (size_t seat = 0; seat < hands.size(); ++seat) {
-        if (is_frozen[seat]) {
-            continue;
-        }
-        const Hand& hand = hands[seat];
-        for (uint8_t card : {hand[0], hand[1]}) {
-            if (used[card]) {
-                return false;
-            }
-            used[card] = true;
-        }
-    }
-    return true;
 }
 
 Hand CardSampler::sampleHandNoDead(const HandRange& range, const array<bool, 52>& dead) {
@@ -216,7 +217,7 @@ void CardSampler::sampleRoundCardsUniform(
 ) {
     int hand_cards_to_draw = 0;
     for (int seat = 0; seat < n_players_; ++seat) {
-        if (!frozen_hands_[static_cast<size_t>(seat)]) {
+        if (!frozen_hands_[seat]) {
             hand_cards_to_draw += 2;
         }
     }
@@ -250,24 +251,21 @@ void CardSampler::sampleRoundCardsUniform(
         const uint32_t span = static_cast<uint32_t>(deck_size) - static_cast<uint32_t>(i);
         const uint32_t j =
             i + static_cast<uint32_t>(rng_.uniform01() * static_cast<double>(span));
-        std::swap(deck[static_cast<size_t>(i)], deck[static_cast<size_t>(j)]);
+        std::swap(deck[i], deck[j]);
     }
 
     int next = 0;
 
     for (int seat = 0; seat < n_players_; ++seat) {
-        if (frozen_hands_[static_cast<size_t>(seat)]) {
-            continue;
-        }
-        hands[static_cast<size_t>(seat)] =
-            Hand{deck[static_cast<size_t>(next)], deck[static_cast<size_t>(next + 1)]};
+        if (frozen_hands_[seat]) { continue; }
+        hands[seat] = Hand{deck[next], deck[next + 1]};
         next += 2;
     }
 
     if (!frozen_) {
-        community_cards[0] = deck[static_cast<size_t>(next++)];
-        community_cards[1] = deck[static_cast<size_t>(next++)];
-        community_cards[2] = deck[static_cast<size_t>(next++)];
+        community_cards[0] = deck[next++];
+        community_cards[1] = deck[next++];
+        community_cards[2] = deck[next++];
     } else {
         const array<uint8_t, 3>& flop = *frozen_;
         community_cards[0] = flop[0];
@@ -276,13 +274,13 @@ void CardSampler::sampleRoundCardsUniform(
     }
 
     if (!frozen_turn_) {
-        community_cards[3] = deck[static_cast<size_t>(next++)];
+        community_cards[3] = deck[next++];
     } else {
         community_cards[3] = *frozen_turn_;
     }
 
     if (!frozen_river_) {
-        community_cards[4] = deck[static_cast<size_t>(next++)];
+        community_cards[4] = deck[next++];
     } else {
         community_cards[4] = *frozen_river_;
     }
@@ -298,14 +296,14 @@ void CardSampler::sampleRoundCardsOneRangeRestUniform(
 ) {
     array<bool, 52> dead = dead_before_hands;
 
-    const HandRange& range = *player_ranges_[static_cast<size_t>(restricted_seat)];
-    hands[static_cast<size_t>(restricted_seat)] = sampleHandNoDead(range, dead_before_hands);
-    markDead(dead, hands[static_cast<size_t>(restricted_seat)][0]);
-    markDead(dead, hands[static_cast<size_t>(restricted_seat)][1]);
+    const HandRange& range = *player_ranges_[restricted_seat];
+    hands[restricted_seat] = sampleHandNoDead(range, dead_before_hands);
+    markDead(dead, hands[restricted_seat][0]);
+    markDead(dead, hands[restricted_seat][1]);
 
     int uniform_hand_cards = 0;
     for (int seat = 0; seat < n_players_; ++seat) {
-        if (frozen_hands_[static_cast<size_t>(seat)]) {
+        if (frozen_hands_[seat]) {
             continue;
         }
         if (seat == restricted_seat) {
@@ -330,7 +328,7 @@ void CardSampler::sampleRoundCardsOneRangeRestUniform(
         const uint32_t span = static_cast<uint32_t>(deck_size) - static_cast<uint32_t>(i);
         const uint32_t j =
             i + static_cast<uint32_t>(rng_.uniform01() * static_cast<double>(span));
-        std::swap(deck[static_cast<size_t>(i)], deck[static_cast<size_t>(j)]);
+        std::swap(deck[i], deck[j]);
     }
 
     int next = 0;
@@ -354,9 +352,11 @@ void CardSampler::sampleRoundCardsOneRangeRestUniform(
     sampleCommunityNoDead(dead, community_cards);
 }
 
-// Frozen hands are fixed and already in dead_before_hands. Each other seat draws its
-// marginal given that dead set. Rejection only needs pairwise disjointness among those
-// sampled seats (overlap with frozen is ruled out by masking).
+// Frozen hands are fixed and already in dead_before_hands. Seats with a HandRange draw
+// conditioned on the dead set; rejection enforces pairwise disjointness only among
+// non-nullopt draws.
+// nullopt seats are uniform over the remaining deck after those
+// hands are fixed (no rejection among nullopt draws).
 void CardSampler::sampleRoundCardsProductReject(
     const array<bool, 52>& dead_before_hands,
     vector<Hand>& hands,
@@ -365,40 +365,55 @@ void CardSampler::sampleRoundCardsProductReject(
     constexpr int k_max_attempts = 500000;
 
     vector<bool> is_frozen(static_cast<size_t>(n_players_));
+    vector<bool> has_range(static_cast<size_t>(n_players_));
     for (int seat = 0; seat < n_players_; ++seat) {
-        is_frozen[static_cast<size_t>(seat)] = static_cast<bool>(frozen_hands_[static_cast<size_t>(seat)]);
+        is_frozen[seat] = (frozen_hands_[seat] != nullopt);
+        has_range[seat] = !is_frozen[seat] && (player_ranges_[seat] != nullopt);
     }
+
+    bool success = false;
 
     for (int attempt = 0; attempt < k_max_attempts; ++attempt) {
         for (int seat = 0; seat < n_players_; ++seat) {
-            if (frozen_hands_[seat]) {
+            if (is_frozen[seat]) {
                 hands[seat] = *frozen_hands_[seat];
                 continue;
             }
-            const optional<HandRange>& range = player_ranges_[seat];
-            if (range) {
-                hands[seat] = sampleHandNoDead(*range, dead_before_hands);
-            } else {
-                hands[seat] = sampleUniformHandNoDead(dead_before_hands);
+            if (has_range[seat]) {
+                hands[seat] = sampleHandNoDead(*player_ranges_[seat], dead_before_hands);
             }
         }
 
-        if (!areHandsDisjoint(hands, is_frozen)) {
-            continue;
+        if (areHandsDisjoint(hands, has_range)) { 
+            success = true;
+            break;
         }
-
-        array<bool, 52> dead = dead_before_hands;
-        for (const Hand& hand : hands) {
-            markDead(dead, hand[0]);
-            markDead(dead, hand[1]);
-        }
-        sampleCommunityNoDead(dead, community_cards);
-        return;
     }
 
-    throw runtime_error(
-        "CardSampler::sampleRoundCardsProductReject: could not sample disjoint hands"
-    );
+    if (!success) {
+        throw runtime_error(
+            "CardSampler::sampleRoundCardsProductReject: could not sample disjoint hands"
+        );
+    }
+
+    array<bool, 52> dead = dead_before_hands;
+    for (int seat = 0; seat < n_players_; ++seat) {
+        if (is_frozen[seat]) { continue; } // frozen hands are already in dead_before_hands
+        if (has_range[seat]) {
+            markDead(dead, hands[seat][0]);
+            markDead(dead, hands[seat][1]);
+        }
+    }
+
+    // sample nullopt hands uniformly over the remaining deck
+    for (int seat = 0; seat < n_players_; ++seat) {
+        if (has_range[seat]) { continue; }
+        hands[seat] = sampleUniformHandNoDead(dead);
+        markDead(dead, hands[seat][0]);
+        markDead(dead, hands[seat][1]);
+    }
+
+    sampleCommunityNoDead(dead, community_cards);
 }
 
 void CardSampler::sampleRoundCards(vector<Hand>& hands, array<uint8_t, 5>& community_cards) {
@@ -408,19 +423,15 @@ void CardSampler::sampleRoundCards(vector<Hand>& hands, array<uint8_t, 5>& commu
     array<bool, 52> dead_before_hands = frozen_dead_;
 
     for (int seat = 0; seat < n_players_; ++seat) {
-        const optional<Hand>& fixed = frozen_hands_[static_cast<size_t>(seat)];
-        if (fixed) {
-            hands[static_cast<size_t>(seat)] = *fixed;
-        }
+        const optional<Hand>& fixed = frozen_hands_[seat];
+        if (fixed) { hands[seat] = *fixed; }
     }
 
     int restricted_count = 0;
     int only_restricted_seat = -1;
     for (int seat = 0; seat < n_players_; ++seat) {
-        if (frozen_hands_[static_cast<size_t>(seat)]) {
-            continue;
-        }
-        if (player_ranges_[static_cast<size_t>(seat)]) {
+        if (frozen_hands_[seat]) { continue; }
+        if (player_ranges_[seat]) {
             ++restricted_count;
             only_restricted_seat = seat;
         }

@@ -1,5 +1,6 @@
 #include "hand_data/hand.h"
 #include "round_view/canonical_form_cards.h"
+#include "solver/binary_utils/binary_utils.h"
 
 #include <CLI/CLI.hpp>
 
@@ -66,16 +67,10 @@ void generateCombinations(
 }
 
 /**
- * 8-byte magic, uint8_t n_players, uint8_t n_community, uint64_t LE row count,
+ * 8-byte magic, uint8_t n_players, uint8_t n_community, uint64_t row count,
  * rows × (2 * n_players + n_community) card ordinals (0..51), player hands in order then board.
  */
 constexpr array<char, 8> k_export_magic{{'2', 'P', 'F', 'C', 'A', 'N', 'v', '3'}};
-
-void write_u64_le(ostream& o, uint64_t v) {
-    for (int i = 0; i < 8; ++i) {
-        o.put(static_cast<char>((v >> (8 * i)) & 0xff));
-    }
-}
 
 void appendHuRecord(vector<uint8_t>& chunk, const Hand& h1, const Hand& h2, const vector<uint8_t>& board) {
     chunk.push_back(h1[0]);
@@ -154,7 +149,7 @@ int main(int argc, char** argv) {
         export_file->put(static_cast<char>(static_cast<unsigned char>(n_players)));
         export_file->put(static_cast<char>(static_cast<unsigned char>(n_community)));
         export_count_pos = export_file->tellp();
-        write_u64_le(*export_file, 0);
+        BinaryUtils::writeU64(*export_file, 0);
     }
 
     vector<uint8_t> full_deck(52);
@@ -248,7 +243,7 @@ int main(int argc, char** argv) {
 
     if (export_file && export_file->good()) {
         export_file->seekp(export_count_pos);
-        write_u64_le(*export_file, count_canonical);
+        BinaryUtils::writeU64(*export_file, count_canonical);
         export_file->close();
     }
 

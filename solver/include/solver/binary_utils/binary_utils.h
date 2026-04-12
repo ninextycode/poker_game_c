@@ -6,6 +6,7 @@
 #include <fstream>
 #include <istream>
 #include <ostream>
+#include <string_view>
 #include <vector>
 #include "round_view/action_history.h"
 
@@ -18,7 +19,6 @@ public:
 
     template <typename T>
     static T read(const vector<byte>& buf, size_t& idx);
-
     template <typename T>
     static void appendVec(vector<byte>& buf, const vector<T>& v);
 
@@ -28,16 +28,32 @@ public:
     static void appendRoundActions(vector<byte>& buf, const RoundActions& actions);
     static RoundActions readRoundActions(const vector<byte>& buf, size_t& idx);
 
-    static void writeU64(ofstream& out, uint64_t v);
-    static uint64_t readU64(ifstream& in);
     static void writeBlob(ofstream& out, const vector<byte>& buf);
     static vector<byte> readBlob(ifstream& in);
 
-    /** Little-endian u64, byte-per-byte (portable; matches flop map tools). */
-    static uint64_t readU64Le(istream& in);
-    static void writeU64Le(ostream& out, uint64_t v);
-    static float readF32Le(istream& in);
-    static void writeF32Le(ostream& out, float v);
+    static uint64_t readU64(istream& in);
+    static void writeU64(ostream& out, uint64_t v);
+    static uint32_t readU32(istream& in);
+    static void writeU32(ostream& out, uint32_t v);
+    static float readF32(istream& in);
+    static void writeF32(ostream& out, float v);
+
+    static void readExpectMagic8(istream& in, array<char, 8> const& expected, string_view context);
+    static void writeMagic8(ostream& out, array<char, 8> const& magic);
+    static void ensureNoTrailingData(istream& in, string_view context);
+
+    static uint64_t uintFromBytes(uint8_t const* p, size_t n) noexcept;
+
+    template <size_t N>
+    static uint64_t uintFromBytes(uint8_t const* p) noexcept;
+
+    template <size_t N>
+    static void uintToBytes(uint64_t v, uint8_t* p) noexcept;
+
+    template <size_t N>
+    static array<uint8_t, N> packUint(uint64_t id);
+    template <size_t N>
+    static uint64_t unpackUint(array<uint8_t, N> const& k) noexcept;
 };
 
 #include "solver/binary_utils/binary_utils.hpp"

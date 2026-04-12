@@ -13,10 +13,16 @@ using namespace std;
 /**
  * Random dealing: weighted ranges, uniform by player index, board runout.
  * RoundCards is storage + canonicals only.
+ * Zero players is allowed: sampleRoundCards yields empty hands and a full board (respecting freezes).
  */
 
 class CardSampler {
 public:
+    // nullopt range means uniform over the alive cards after the 
+    // non-nullopt hands are sampled
+    // nullopt will *not* participate in the common sampling 
+    // with rejection of non-disjoint hands samples
+    // nullopt is sampled after the joint non-nullopt sample
     explicit CardSampler(vector<optional<HandRange>> player_ranges, uint64_t seed);
     explicit CardSampler(int n_players, uint64_t seed);
 
@@ -58,7 +64,7 @@ private:
     uint8_t sampleRandomCard(const array<bool, 52>& dead);
 
     static bool handUsesDeadCard(const Hand& hand, const array<bool, 52>& dead);
-    static bool areHandsDisjoint(const vector<Hand>& hands, const vector<bool>& is_frozen);
+    static bool areHandsDisjoint(const vector<Hand>& hands, const vector<bool>& check_hand_mask);
 
     rng::SplitMix64 rng_;
     vector<optional<HandRange>> player_ranges_;

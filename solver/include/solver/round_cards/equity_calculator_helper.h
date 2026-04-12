@@ -76,8 +76,8 @@ private:
     ) const;
 
     Config cfg_;
-    optional<EquityPrecompute> flop_precomp_;
-    optional<EquityPrecompute> turn_precomp_;
+    optional<EquityPrecomputeF32> flop_precomp_;
+    optional<EquityPrecomputeF32> turn_precomp_;
     mutable mutex preflop_cache_mu_;
     mutable mutex flop_cache_mu_;
     mutable mutex turn_cache_mu_;

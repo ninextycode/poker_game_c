@@ -220,8 +220,7 @@ int main(int argc, char** argv) {
          << " s\n";
 
     shared_ptr<PlayerEquityStore> player_equity_store = make_shared<PlayerEquityStore>(
-        optional<filesystem::path>{filesystem::path("data/flop_equity")},
-        nullopt);
+        optional<filesystem::path>{filesystem::path("data/flop_equity")});
     shared_ptr<ClusterCardsKeyStore> cards_key_store = make_shared<ClusterCardsKeyStore>(
         make_shared<ClusterCardsKeyFactory>(cluster_mapper)
     );

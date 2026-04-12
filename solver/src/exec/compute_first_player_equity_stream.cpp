@@ -1,4 +1,5 @@
 #include "hand_data/hand.h"
+#include "solver/binary_utils/binary_utils.h"
 
 #include <CLI/CLI.hpp>
 
@@ -8,7 +9,6 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
-#include <cstring>
 #include <deque>
 #include <exception>
 #include <filesystem>
@@ -44,33 +44,6 @@ constexpr array<char, 8> k_output_magic{{'F', 'L', 'E', 'Q', 'T', 'B', 'L', '1'}
 constexpr size_t k_input_queue_capacity = 1'000'000;
 /** Bounded output queue so workers block if writer stalls (same order of magnitude). */
 constexpr size_t k_output_queue_capacity = 1'000'000;
-
-uint64_t read_u64_le(istream& in) {
-    uint64_t v = 0;
-    for (int i = 0; i < 8; ++i) {
-        char c{};
-        if (!in.get(c)) {
-            throw runtime_error("read_u64_le: short read");
-        }
-        v |= static_cast<uint64_t>(static_cast<unsigned char>(c)) << (8 * i);
-    }
-    return v;
-}
-
-void write_u64_le(ostream& o, uint64_t v) {
-    for (int i = 0; i < 8; ++i) {
-        o.put(static_cast<char>((v >> (8 * i)) & 0xff));
-    }
-}
-
-void write_f32_le(ostream& o, float v) {
-    uint32_t u = 0;
-    static_assert(sizeof(float) == sizeof(uint32_t));
-    memcpy(&u, &v, sizeof(v));
-    for (int i = 0; i < 4; ++i) {
-        o.put(static_cast<char>((u >> (8 * i)) & 0xff));
-    }
-}
 
 ompeval::Hand board_from_community_five(const array<uint8_t, 5>& community_cards) {
     ompeval::Hand board(ompeval::Hand::empty());
@@ -304,7 +277,7 @@ float equity_for_row_bytes(
 int main(int argc, char** argv) {
     CLI::App app{
         "Compute first-player (all-in) equity for each row of count_player_states 2PFCANv3; writes FLEQTBL1: "
-        "magic + u64 count + n × f32le in the same order as the input rows. "
+        "magic + u64 count + n float32 in the same order as the input rows. "
         "Pipelined: 1 reader + (hardware_concurrency-2) workers + 1 writer; bounded queues (1M input cap); "
         "no full input/output arrays in memory."
     };
@@ -340,11 +313,7 @@ int main(int argc, char** argv) {
         throw runtime_error("cannot open input: " + input_path);
     }
 
-    array<char, 8> magic{};
-    in.read(magic.data(), static_cast<streamsize>(magic.size()));
-    if (!in || magic != k_input_magic) {
-        throw runtime_error("input magic mismatch (expected 2PFCANv3)");
-    }
+    BinaryUtils::readExpectMagic8(in, k_input_magic, "input magic mismatch (expected 2PFCANv3)");
     char n_players_c{};
     char n_community_c{};
     if (!in.get(n_players_c) || !in.get(n_community_c)) {
@@ -365,7 +334,7 @@ int main(int argc, char** argv) {
         throw runtime_error("row card count in header exceeds deck size");
     }
 
-    const uint64_t n = read_u64_le(in);
+    const uint64_t n = BinaryUtils::readU64(in);
     if (!in) {
         throw runtime_error("failed to read entry count");
     }
@@ -399,8 +368,8 @@ int main(int argc, char** argv) {
     cerr << "[compute_first_player_equity_stream] writing output header (FLEQTBL1 + row count); "
          << "equities follow in row order via writer thread\n";
 
-    out.write(k_output_magic.data(), static_cast<streamsize>(k_output_magic.size()));
-    write_u64_le(out, n);
+    BinaryUtils::writeMagic8(out, k_output_magic);
+    BinaryUtils::writeU64(out, n);
     if (!out) {
         throw runtime_error("failed to write output header");
     }
@@ -507,7 +476,7 @@ int main(int argc, char** argv) {
                 while (pending.contains(next_write)) {
                     const float eqw = pending[next_write];
                     pending.erase(next_write);
-                    write_f32_le(out, eqw);
+                    BinaryUtils::writeF32(out, eqw);
                     if (!out) {
                         throw runtime_error("failed to write equity at row " + to_string(next_write));
                     }

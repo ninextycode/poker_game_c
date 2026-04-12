@@ -1,5 +1,6 @@
 #include "hand_data/hand.h"
 #include "round_view/canonical_form_cards.h"
+#include "solver/binary_utils/binary_utils.h"
 
 #include <CLI/CLI.hpp>
 
@@ -9,12 +10,10 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
-#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -22,7 +21,6 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
-#include <thread>
 #include <vector>
 
 #include <omp.h>
@@ -31,100 +29,37 @@ using namespace std;
 
 namespace {
 
-/** stderr heartbeat while PTHash runs (merge after \"search ends\" can be silent for many hours on slow disk). */
-struct LogHeartbeat {
-    explicit LogHeartbeat(chrono::minutes period = chrono::minutes(15))
-        : stop_(false), period_(period), start_(chrono::steady_clock::now()) {
-        worker_ = std::thread([this]() {
-            while (!stop_.load(std::memory_order_relaxed)) {
-                for (int s = 0;
-                     s < static_cast<int>(period_.count() * 60) && !stop_.load(std::memory_order_relaxed);
-                     ++s) {
-                    std::this_thread::sleep_for(std::chrono::seconds(1));
-                }
-                if (stop_.load(std::memory_order_relaxed)) {
-                    break;
-                }
-                const double sec =
-                    chrono::duration<double>(chrono::steady_clock::now() - start_).count();
-                std::cerr << "[compute_mph_data] heartbeat: PTHash still running, " << sec
-                          << "s since build start (no PTHash lines after \"search ends\" until merge "
-                             "finishes is normal)\n"
-                          << std::flush;
-            }
-        });
-    }
-    ~LogHeartbeat() {
-        stop_.store(true, std::memory_order_relaxed);
-        if (worker_.joinable()) {
-            worker_.join();
-        }
-    }
-    LogHeartbeat(LogHeartbeat const&) = delete;
-    LogHeartbeat& operator=(LogHeartbeat const&) = delete;
-
-private:
-    std::atomic<bool> stop_;
-    chrono::minutes period_;
-    chrono::steady_clock::time_point start_;
-    std::thread worker_;
-};
-
 constexpr array<char, 8> k_cards_magic{{'2', 'P', 'F', 'C', 'A', 'N', 'v', '3'}};
 constexpr array<char, 8> k_flat_equity_magic{{'F', 'L', 'E', 'Q', 'T', 'B', 'L', '1'}};
 constexpr float k_dup_eq_tol = 1e-5f;
 
-/** 128-bit hashes required when n > 2^30 (see pthash::util::check_hash_collision_probability). */
-struct murmur_u128_key {
+/** 48-bit card-form id in 6 bytes (k[i] = byte i of id). */
+using MphKey = array<uint8_t, 6>;
+
+/** True iff the six key bytes are identical (no uint64_t round-trip). */
+bool mph_key_eq(MphKey const& a, MphKey const& b) noexcept {
+    return memcmp(a.data(), b.data(), 6) == 0;
+}
+
+/**
+ * Strict ordering consistent with the 48-bit id: compare high byte (k[5]) down to k[0], pure bytes.
+ */
+bool mph_key_less(MphKey const& a, MphKey const& b) noexcept {
+    return lexicographical_compare(a.rbegin(), a.rend(), b.rbegin(), b.rend());
+}
+
+/**
+ * PTHash key hasher: 6-byte keys hash identically to murmurhash2_128 on the same numeric id
+ * (`unpackUint<6>`). 128-bit output is required when n > 2^30.
+ */
+struct MphHasher {
     typedef pthash::hash128 hash_type;
-    static hash_type hash(uint64_t const& id, uint64_t seed) {
-        return pthash::murmurhash2_128::hash(id, seed);
+    static hash_type hash(MphKey const& k, uint64_t seed) {
+        return pthash::murmurhash2_128::hash(BinaryUtils::unpackUint<6>(k), seed);
     }
 };
 
-using EquityMph = pthash::single_phf<murmur_u128_key, pthash::dictionary_dictionary, true>;
-
-uint64_t read_u64_le(istream& in) {
-    uint64_t v = 0;
-    for (int i = 0; i < 8; ++i) {
-        char c{};
-        if (!in.get(c)) {
-            throw runtime_error("read_u64_le: short read");
-        }
-        v |= static_cast<uint64_t>(static_cast<unsigned char>(c)) << (8 * i);
-    }
-    return v;
-}
-
-void write_u64_le(ostream& o, uint64_t v) {
-    for (int i = 0; i < 8; ++i) {
-        o.put(static_cast<char>((v >> (8 * i)) & 0xff));
-    }
-}
-
-void write_f32_le(ostream& o, float v) {
-    uint32_t u = 0;
-    static_assert(sizeof(float) == sizeof(uint32_t));
-    memcpy(&u, &v, sizeof(v));
-    for (int i = 0; i < 4; ++i) {
-        o.put(static_cast<char>((u >> (8 * i)) & 0xff));
-    }
-}
-
-float read_f32_le(istream& in) {
-    uint32_t u = 0;
-    for (int i = 0; i < 4; ++i) {
-        char c{};
-        if (!in.get(c)) {
-            throw runtime_error("read_f32_le: short read");
-        }
-        u |= static_cast<uint32_t>(static_cast<unsigned char>(c)) << (8 * i);
-    }
-    float f{};
-    static_assert(sizeof(f) == sizeof(u));
-    memcpy(&f, &u, sizeof(f));
-    return f;
-}
+using EquityMph = pthash::single_phf<MphHasher, pthash::dictionary_dictionary, true>;
 
 /**
  * Card-form id for MPH keys. Rows in the 2PFCANv3 file must already be in the same canonical layout that
@@ -156,11 +91,11 @@ CardsFileInfo open_cards_at_payload(ifstream& in, const filesystem::path& path) 
     if (!in) {
         throw runtime_error("cannot open --cards-data: " + path.string());
     }
-    array<char, 8> magic{};
-    in.read(magic.data(), static_cast<streamsize>(magic.size()));
-    if (!in || magic != k_cards_magic) {
-        throw runtime_error("cards file: bad magic (expected 2PFCANv3): " + path.string());
-    }
+    BinaryUtils::readExpectMagic8(
+        in,
+        k_cards_magic,
+        "cards file: bad magic (expected 2PFCANv3): " + path.string()
+    );
     char n_players_c{};
     char n_community_c{};
     if (!in.get(n_players_c) || !in.get(n_community_c)) {
@@ -178,7 +113,7 @@ CardsFileInfo open_cards_at_payload(ifstream& in, const filesystem::path& path) 
         throw runtime_error("cards file: invalid n_community / row size: " + path.string());
     }
 
-    const uint64_t n = read_u64_le(in);
+    const uint64_t n = BinaryUtils::readU64(in);
     if (!in) {
         throw runtime_error("cards file: failed to read row count: " + path.string());
     }
@@ -205,7 +140,7 @@ CardsFileInfo open_cards_at_payload(ifstream& in, const filesystem::path& path) 
     return info;
 }
 
-uint64_t key_from_cards_row(
+MphKey mph_key_from_cards_row(
     const vector<uint8_t>& row,
     int n_players,
     int n_community,
@@ -227,18 +162,19 @@ uint64_t key_from_cards_row(
     for (int b = 0; b < n_community; ++b) {
         board_buf[static_cast<size_t>(b)] = p[off + static_cast<size_t>(b)];
     }
-    return cards_form_id_from_canonical_row(hands_buf, board_buf);
+    const uint64_t id = cards_form_id_from_canonical_row(hands_buf, board_buf);
+    return BinaryUtils::packUint<6>(id);
 }
 
-/** Stage 1: stream all card rows and collect card-form ids (no full payload retained). */
-vector<uint64_t> stage1_build_keys(const filesystem::path& path) {
+/** Stage 1: stream all card rows and collect MPH keys (no full payload retained). */
+vector<MphKey> stage1_build_keys(const filesystem::path& path) {
     ifstream in(path, ios::binary);
     const CardsFileInfo info = open_cards_at_payload(in, path);
     const size_t rec = info.record_bytes;
     vector<uint8_t> row(rec);
     vector<Hand> hands(static_cast<size_t>(info.n_players));
     vector<uint8_t> board(static_cast<size_t>(info.n_community));
-    vector<uint64_t> keys;
+    vector<MphKey> keys;
     keys.reserve(static_cast<size_t>(info.n_rows));
 
     const uint64_t n = info.n_rows;
@@ -255,7 +191,7 @@ vector<uint64_t> stage1_build_keys(const filesystem::path& path) {
                 "cards file: truncated row at index " + to_string(i) + ": " + path.string()
             );
         }
-        keys.push_back(key_from_cards_row(row, info.n_players, info.n_community, hands, board));
+        keys.push_back(mph_key_from_cards_row(row, info.n_players, info.n_community, hands, board));
         const uint64_t done = i + 1;
         if (done == n || (done % log_step == 0)) {
             const double pct =
@@ -268,9 +204,7 @@ vector<uint64_t> stage1_build_keys(const filesystem::path& path) {
             cerr.flush();
         }
     }
-    if (in.peek() != EOF) {
-        throw runtime_error("cards file: trailing data after rows: " + path.string());
-    }
+    BinaryUtils::ensureNoTrailingData(in, "cards file: trailing data after rows: " + path.string());
     return keys;
 }
 
@@ -278,12 +212,12 @@ void validate_eq_header(ifstream& in, const filesystem::path& path, uint64_t exp
     if (!in) {
         throw runtime_error("cannot open --eq-data: " + path.string());
     }
-    array<char, 8> magic{};
-    in.read(magic.data(), static_cast<streamsize>(magic.size()));
-    if (!in || magic != k_flat_equity_magic) {
-        throw runtime_error("eq file: bad magic (expected FLEQTBL1): " + path.string());
-    }
-    const uint64_t n = read_u64_le(in);
+    BinaryUtils::readExpectMagic8(
+        in,
+        k_flat_equity_magic,
+        "eq file: bad magic (expected FLEQTBL1): " + path.string()
+    );
+    const uint64_t n = BinaryUtils::readU64(in);
     if (!in) {
         throw runtime_error("eq file: short count: " + path.string());
     }
@@ -331,6 +265,10 @@ void stage2_fill_table(
     vector<Hand> hands(static_cast<size_t>(cinfo.n_players));
     vector<uint8_t> board(static_cast<size_t>(cinfo.n_community));
 
+    const uint64_t n = cinfo.n_rows;
+    const uint64_t log_step = (n <= 1) ? 1ull : max<uint64_t>(1ull, n / 25);
+    const auto t_stage2_start = chrono::steady_clock::now();
+
     for (uint64_t i = 0; i < cinfo.n_rows; ++i) {
         cards_in.read(reinterpret_cast<char*>(row.data()), static_cast<streamsize>(rec));
         if (!cards_in || static_cast<size_t>(cards_in.gcount()) != rec) {
@@ -338,8 +276,8 @@ void stage2_fill_table(
                 "cards file (stage 2): truncated row at index " + to_string(i) + ": " + cards_path.string()
             );
         }
-        const uint64_t key = key_from_cards_row(row, cinfo.n_players, cinfo.n_community, hands, board);
-        const float e = read_f32_le(eq_in);
+        const MphKey key = mph_key_from_cards_row(row, cinfo.n_players, cinfo.n_community, hands, board);
+        const float e = BinaryUtils::readF32(eq_in);
         if (!eq_in) {
             throw runtime_error(
                 "eq file (stage 2): short read at row " + to_string(i) + ": " + eq_path.string()
@@ -359,18 +297,43 @@ void stage2_fill_table(
                 );
             }
         }
+        const uint64_t done = i + 1;
+        if (done == n || (done % log_step == 0)) {
+            const double pct =
+                n ? (100.0 * static_cast<double>(done) / static_cast<double>(n)) : 100.0;
+            const double elapsed_s =
+                chrono::duration<double>(chrono::steady_clock::now() - t_stage2_start).count();
+            cerr << "[compute_mph_data] stage 2: rows " << done << " / " << n << " (" << fixed
+                 << setprecision(1) << pct << "%) elapsed " << elapsed_s << "s\n"
+                 << defaultfloat << setprecision(6);
+            cerr.flush();
+        }
     }
-    if (cards_in.peek() != EOF) {
-        throw runtime_error("cards file (stage 2): trailing data: " + cards_path.string());
+    BinaryUtils::ensureNoTrailingData(cards_in, "cards file (stage 2): trailing data: " + cards_path.string());
+    BinaryUtils::ensureNoTrailingData(
+        eq_in,
+        "eq file (stage 2): trailing garbage or wrong row count: " + eq_path.string()
+    );
+}
+
+/** Sanity-check `BinaryUtils::packUint<6>` / `unpackUint<6>` on a large id (max 48-bit value). */
+void check_mph_key_pack_unpack_round_trip() {
+    constexpr uint64_t id = (1ULL << 48) - 1ULL;
+    MphKey const k = BinaryUtils::packUint<6>(id);
+    uint64_t const round = BinaryUtils::unpackUint<6>(k);
+    if (round != id) {
+        cerr << "[compute_mph_data] startup check FAILED: pack<6>/unpack<6> round-trip (id " << hex << id << " vs " << round << dec << ")\n";
+        cerr.flush();
+        throw runtime_error("compute_mph_data: pack/unpack 48-bit id round-trip failed");
     }
-    if (eq_in.peek() != EOF) {
-        throw runtime_error("eq file (stage 2): trailing garbage or wrong row count: " + eq_path.string());
-    }
+    cerr << "[compute_mph_data] startup check OK: pack<6>/unpack<6> round-trip for max 48-bit id\n";
+    cerr.flush();
 }
 
 }  // namespace
 
 int main(int argc, char** argv) {
+    check_mph_key_pack_unpack_round_trip();
     CLI::App app{
         "Build mph.bin + flat_equity.bin for EquityPrecompute::load from 2PFCANv3 situations (rows already "
         "canonical per CanonicalFormCards / getCardsFormId) and aligned FLEQTBL1 equities "
@@ -389,7 +352,11 @@ int main(int argc, char** argv) {
              "2PFCANv3 binary from count_player_states (canonical rows, not re-canonicalized here)"
     )
         ->required();
-    app.add_option("--eq-data", eq_path, "FLEQTBL1 binary (magic + u64 n + n×f32), row-aligned with cards")->required();
+    app.add_option(
+        "--eq-data",
+        eq_path,
+        "FLEQTBL1 binary (magic + u64 n + n float32), row-aligned with cards"
+    )->required();
     app.add_option("--out-dir", out_dir, "Directory for mph.bin and flat_equity.bin")->capture_default_str();
     app.add_option(
         "--pthash-tmp-dir",
@@ -449,21 +416,22 @@ int main(int argc, char** argv) {
         }
 
         cerr << "[compute_mph_data] stage 1: scan cards, build keys + MPH\n";
-        vector<uint64_t> keys = stage1_build_keys(cards_file);
+        vector<MphKey> keys = stage1_build_keys(cards_file);
         const uint64_t n_rows = static_cast<uint64_t>(keys.size());
 
-        cerr << "[compute_mph_data] checking unique keys (sort, " << n_rows << " entries)...\n";
+        cerr << "[compute_mph_data] checking unique keys (sort by key bytes, " << n_rows << " entries)...\n";
         cerr.flush();
         const auto t_sort_begin = chrono::steady_clock::now();
-        std::sort(keys.begin(), keys.end());
+        std::sort(keys.begin(), keys.end(), mph_key_less);
         const double sort_seconds =
             chrono::duration<double>(chrono::steady_clock::now() - t_sort_begin).count();
         cerr << "[compute_mph_data] sort finished in " << sort_seconds << "s\n";
         cerr.flush();
-        const auto dup_it = std::adjacent_find(keys.cbegin(), keys.cend());
+        const auto dup_it = std::adjacent_find(keys.cbegin(), keys.cend(), mph_key_eq);
         if (dup_it != keys.cend()) {
             throw runtime_error(
-                "duplicate card-form id " + to_string(*dup_it) + "; refusing ambiguous mph input"
+                "duplicate card-form id " + to_string(BinaryUtils::unpackUint<6>(*dup_it))
+                + "; refusing ambiguous mph input"
             );
         }
 
@@ -486,34 +454,31 @@ int main(int argc, char** argv) {
         cerr.flush();
         cerr << "[compute_mph_data] PTHash: after library prints \"search ends\", it still merges pilot "
                 "files / writes free-slots; the next PTHash line is \" == search took ...\". That gap can "
-                "last many hours on slow USB — heartbeats every 15min.\n";
+                "last many hours on slow USB.\n";
         cerr.flush();
         const auto t_mph_begin = chrono::steady_clock::now();
-        {
-            LogHeartbeat heartbeat;
-            try {
-                // Split like single_phf::build_in_external_memory but release `keys` before encode.
-                pthash::external_memory_builder_single_phf<murmur_u128_key> pthash_builder;
-                (void)pthash_builder.build_from_keys(keys.begin(), keys.size(), config);
-                cerr << "[compute_mph_data] PTHash build_from_keys returned; releasing keys before encode\n";
-                cerr.flush();
-                keys.clear();
-                keys.shrink_to_fit();
-                cerr << "[compute_mph_data] PTHash: starting in-memory encode (compress pilots / free slots "
-                        "into mph object)\n";
-                cerr.flush();
-                const auto t_encode_begin = chrono::steady_clock::now();
-                mph.build(pthash_builder, config);
-                cerr << "[compute_mph_data] PTHash encode took "
-                     << chrono::duration<double>(chrono::steady_clock::now() - t_encode_begin).count()
-                     << "s; total MPH build "
-                     << chrono::duration<double>(chrono::steady_clock::now() - t_mph_begin).count() << "s\n";
-                cerr.flush();
-            } catch (const std::exception& e) {
-                cerr << "[compute_mph_data] PTHash build exception: " << e.what() << '\n';
-                cerr.flush();
-                throw;
-            }
+        try {
+            // Split like single_phf::build_in_external_memory but release `keys` before encode.
+            pthash::external_memory_builder_single_phf<MphHasher> pthash_builder;
+            (void)pthash_builder.build_from_keys(keys.begin(), keys.size(), config);
+            cerr << "[compute_mph_data] PTHash build_from_keys returned; releasing keys before encode\n";
+            cerr.flush();
+            keys.clear();
+            keys.shrink_to_fit();
+            cerr << "[compute_mph_data] PTHash: starting in-memory encode (compress pilots / free slots "
+                    "into mph object)\n";
+            cerr.flush();
+            const auto t_encode_begin = chrono::steady_clock::now();
+            mph.build(pthash_builder, config);
+            cerr << "[compute_mph_data] PTHash encode took "
+                 << chrono::duration<double>(chrono::steady_clock::now() - t_encode_begin).count()
+                 << "s; total MPH build "
+                 << chrono::duration<double>(chrono::steady_clock::now() - t_mph_begin).count() << "s\n";
+            cerr.flush();
+        } catch (const std::exception& e) {
+            cerr << "[compute_mph_data] PTHash build exception: " << e.what() << '\n';
+            cerr.flush();
+            throw;
         }
 
         essentials::save(mph, mph_path.string().c_str());
@@ -526,7 +491,42 @@ int main(int argc, char** argv) {
     vector<float> table(mph.num_keys(), 0.f);
     stage2_fill_table(cards_file, eq_file, mph, table);
 
-    cerr << "[compute_mph_data] verify: second stream pass\n";
+    const filesystem::path flat_path = dir / "flat_equity.bin";
+    {
+        ofstream flat_out(flat_path, ios::binary);
+        if (!flat_out) {
+            throw runtime_error("cannot open for write: " + flat_path.string());
+        }
+        BinaryUtils::writeMagic8(flat_out, k_flat_equity_magic);
+        const uint64_t n_f32 = static_cast<uint64_t>(table.size());
+        BinaryUtils::writeU64(flat_out, n_f32);
+        const uint64_t log_step_f = (n_f32 <= 1) ? 1ull : max<uint64_t>(1ull, n_f32 / 25);
+        const auto t_flat_write = chrono::steady_clock::now();
+        for (uint64_t i = 0; i < n_f32; ++i) {
+            BinaryUtils::writeF32(flat_out, table[static_cast<size_t>(i)]);
+            const uint64_t done = i + 1;
+            if (done == n_f32 || (done % log_step_f == 0)) {
+                const double pct =
+                    n_f32 ? (100.0 * static_cast<double>(done) / static_cast<double>(n_f32)) : 100.0;
+                const double elapsed_s =
+                    chrono::duration<double>(chrono::steady_clock::now() - t_flat_write).count();
+                cerr << "[compute_mph_data] flat_equity write: f32 " << done << " / " << n_f32 << " (" << fixed
+                     << setprecision(1) << pct << "%) elapsed " << elapsed_s << "s\n"
+                     << defaultfloat << setprecision(6);
+                cerr.flush();
+            }
+        }
+        flat_out.close();
+        if (!flat_out) {
+            throw runtime_error("write failed: " + flat_path.string());
+        }
+    }
+    cerr << "[compute_mph_data] wrote " << flat_path << " (" << table.size()
+         << " f32) before verify pass — remove or re-run if verification fails\n";
+    cerr.flush();
+
+    cerr << "[compute_mph_data] VERIFY: second stream pass\n";
+    cerr.flush();
     int bad_fill = 0;
     {
         ifstream cards_in(cards_file, ios::binary);
@@ -537,39 +537,45 @@ int main(int argc, char** argv) {
         vector<uint8_t> row(rec);
         vector<Hand> hands(static_cast<size_t>(cinfo.n_players));
         vector<uint8_t> board(static_cast<size_t>(cinfo.n_community));
+
+        const uint64_t n = cinfo.n_rows;
+        const uint64_t log_step = (n <= 1) ? 1ull : max<uint64_t>(1ull, n / 25);
+        const auto t_verify_start = chrono::steady_clock::now();
+
         for (uint64_t i = 0; i < cinfo.n_rows; ++i) {
             cards_in.read(reinterpret_cast<char*>(row.data()), static_cast<streamsize>(rec));
             if (!cards_in || static_cast<size_t>(cards_in.gcount()) != rec) {
                 throw runtime_error("cards file (verify): truncated row: " + cards_file.string());
             }
-            const uint64_t key = key_from_cards_row(row, cinfo.n_players, cinfo.n_community, hands, board);
-            const float e = read_f32_le(eq_in);
+            const MphKey key = mph_key_from_cards_row(row, cinfo.n_players, cinfo.n_community, hands, board);
+            const float e = BinaryUtils::readF32(eq_in);
             const size_t idx = static_cast<size_t>(mph(key));
             if (fabs(static_cast<double>(table.at(idx) - e)) > static_cast<double>(k_dup_eq_tol)) {
                 ++bad_fill;
             }
+            const uint64_t done = i + 1;
+            if (done == n || (done % log_step == 0)) {
+                const double pct =
+                    n ? (100.0 * static_cast<double>(done) / static_cast<double>(n)) : 100.0;
+                const double elapsed_s =
+                    chrono::duration<double>(chrono::steady_clock::now() - t_verify_start).count();
+                cerr << "[compute_mph_data] VERIFY rows " << done << " / " << n << " (" << fixed
+                     << setprecision(1) << pct << "%) elapsed " << elapsed_s << "s";
+                if (bad_fill != 0) {
+                    cerr << " mismatches=" << bad_fill;
+                }
+                cerr << '\n' << defaultfloat << setprecision(6);
+                cerr.flush();
+            }
         }
     }
     if (bad_fill != 0) {
-        throw runtime_error("MPH table fill verification failed");
+        cerr << "[compute_mph_data] VERIFY FAILED: " << bad_fill << " row(s) mismatch table vs --eq-data\n";
+        cerr.flush();
+        throw runtime_error("VERIFY FAILED: MPH table fill verification failed");
     }
-
-    const filesystem::path flat_path = dir / "flat_equity.bin";
-
-    ofstream flat_out(flat_path, ios::binary);
-    if (!flat_out) {
-        throw runtime_error("cannot open for write: " + flat_path.string());
-    }
-    flat_out.write(k_flat_equity_magic.data(), static_cast<streamsize>(k_flat_equity_magic.size()));
-    write_u64_le(flat_out, static_cast<uint64_t>(table.size()));
-    for (float v : table) {
-        write_f32_le(flat_out, v);
-    }
-    flat_out.close();
-    if (!flat_out) {
-        throw runtime_error("write failed: " + flat_path.string());
-    }
-    cerr << "[compute_mph_data] wrote " << flat_path << " (" << table.size() << " f32)\n";
+    cerr << "[compute_mph_data] VERIFY PASSED (" << flat_path.string() << " ok)\n";
+    cerr.flush();
 
     return 0;
 }

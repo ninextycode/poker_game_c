@@ -1,5 +1,6 @@
 #include "hand_data/card.h"
 #include "hand_data/hand.h"
+#include "solver/binary_utils/binary_utils.h"
 
 #include <CLI/CLI.hpp>
 
@@ -25,24 +26,6 @@ namespace {
 
 constexpr array<char, 8> k_boards_in_magic{{'2', 'P', 'B', 'R', 'D', 'V', '0', '1'}};
 constexpr array<char, 8> k_2pfc_magic{{'2', 'P', 'F', 'C', 'A', 'N', 'v', '3'}};
-
-uint64_t read_u64_le(istream& in) {
-    uint64_t v = 0;
-    for (int i = 0; i < 8; ++i) {
-        const int ch = in.get();
-        if (ch == EOF) {
-            throw runtime_error("unexpected EOF reading u64");
-        }
-        v |= static_cast<uint64_t>(static_cast<unsigned char>(static_cast<char>(ch))) << (8 * i);
-    }
-    return v;
-}
-
-void write_u64_le(ostream& o, uint64_t v) {
-    for (int i = 0; i < 8; ++i) {
-        o.put(static_cast<char>((v >> (8 * i)) & 0xff));
-    }
-}
 
 Hand handFromLabel4(const string& four) {
     if (four.size() != 4) {
@@ -75,11 +58,7 @@ pair<Hand, Hand> parseBoardsStem(const string& stem) {
 }
 
 void readAndValidateHeader(ifstream& in, const filesystem::path& path, optional<uint8_t>& k_out) {
-    array<char, 8> magic{};
-    in.read(magic.data(), static_cast<streamsize>(magic.size()));
-    if (in.gcount() != static_cast<streamsize>(magic.size()) || magic != k_boards_in_magic) {
-        throw runtime_error("bad magic in " + path.string());
-    }
+    BinaryUtils::readExpectMagic8(in, k_boards_in_magic, "bad magic in " + path.string());
     const int kch = in.get();
     if (kch == EOF) {
         throw runtime_error("truncated file (k): " + path.string());
@@ -127,7 +106,7 @@ void fillSliceFromFile(uint8_t* blob_base, const FileSlice& s) {
     if (*k_read != s.k) {
         throw runtime_error("header k mismatch re-reading " + s.path.string());
     }
-    const uint64_t n = read_u64_le(in);
+    const uint64_t n = BinaryUtils::readU64(in);
     if (n != s.n_rows) {
         throw runtime_error("row count mismatch re-reading " + s.path.string());
     }
@@ -240,7 +219,7 @@ int main(int argc, char** argv) {
                 throw runtime_error("cannot open: " + fp.string());
             }
             readAndValidateHeader(in, fp, k_community);
-            const uint64_t n = read_u64_le(in);
+            const uint64_t n = BinaryUtils::readU64(in);
             const uint8_t k = *k_community;
             slices.push_back(FileSlice{fp, hh1, hh2, n, payload_size, k});
             const uint64_t row_bytes = 4 + static_cast<uint64_t>(k);
@@ -302,10 +281,10 @@ int main(int argc, char** argv) {
             cerr << "merge_states_per_preflop: cannot open for write: " << out_path.string() << '\n';
             return 1;
         }
-        out.write(k_2pfc_magic.data(), static_cast<streamsize>(k_2pfc_magic.size()));
+        BinaryUtils::writeMagic8(out, k_2pfc_magic);
         out.put(static_cast<char>(static_cast<unsigned char>(2)));
         out.put(static_cast<char>(*k_community));
-        write_u64_le(out, total_rows);
+        BinaryUtils::writeU64(out, total_rows);
         cerr << "[merge_states_per_preflop] writing output (" << blob.size() << " payload bytes)...\n";
         out.write(reinterpret_cast<const char*>(blob.data()), static_cast<streamsize>(blob.size()));
         out.close();
@@ -336,13 +315,13 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    out.write(k_2pfc_magic.data(), static_cast<streamsize>(k_2pfc_magic.size()));
+    BinaryUtils::writeMagic8(out, k_2pfc_magic);
     out.put(static_cast<char>(static_cast<unsigned char>(2)));
     n_community_pos = out.tellp();
     out.put(static_cast<char>(0));
 
     count_pos = out.tellp();
-    write_u64_le(out, 0);
+    BinaryUtils::writeU64(out, 0);
 
     auto flush_chunk = [&]() {
         if (!chunk.empty()) {
@@ -377,7 +356,7 @@ int main(int argc, char** argv) {
             patched_n_community = true;
         }
 
-        const uint64_t n = read_u64_le(in);
+        const uint64_t n = BinaryUtils::readU64(in);
         const auto k = static_cast<size_t>(*k_community);
 
         vector<uint8_t> row(k);
@@ -404,7 +383,7 @@ int main(int argc, char** argv) {
 
     flush_chunk();
     out.seekp(count_pos);
-    write_u64_le(out, total_rows);
+    BinaryUtils::writeU64(out, total_rows);
     out.close();
 
     if (!out.good()) {
