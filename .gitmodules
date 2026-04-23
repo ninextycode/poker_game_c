@@ -22,3 +22,6 @@
 [submodule "extern/pthash"]
 	path = extern/pthash
 	url = https://github.com/jermp/pthash
+[submodule "extern/eigen"]
+	path = extern/eigen
+	url = https://gitlab.com/libeigen/eigen.git
