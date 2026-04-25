@@ -57,10 +57,14 @@ void BinaryUtils::writeF32(ostream& out, float v) {
     writeU32(out, u);
 }
 
-void BinaryUtils::readExpectMagic8(istream& in, array<char, 8> const& expected, string_view context) {
+bool BinaryUtils::readCheckMagic8(istream& in, array<char, 8> const& expected) {
     array<char, 8> magic{};
     in.read(magic.data(), static_cast<streamsize>(magic.size()));
-    if (!in || magic != expected) {
+    return magic == expected;
+}
+
+void BinaryUtils::readExpectMagic8(istream& in, array<char, 8> const& expected, string_view context) {
+    if (!readCheckMagic8(in, expected)) {
         throw runtime_error(string(context));
     }
 }

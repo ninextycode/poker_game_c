@@ -11,8 +11,6 @@
 
 class HollowTreeBuilder {
 public:
-    using ProgressCallback = std::function<void(const TreeBuildProgress&)>;
-
     HollowTreeBuilder() = default;
 
     shared_ptr<HollowActionNode> build(

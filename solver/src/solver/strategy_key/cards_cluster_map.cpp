@@ -1,4 +1,4 @@
-#include "solver/infoset_data/cards_cluster_map.h"
+#include "solver/straregy_key/cards_cluster_map.h"
 #include "solver/binary_utils/binary_utils.h"
 #include "hand_data/stage.h"
 #include <algorithm>
@@ -237,12 +237,16 @@ uint32_t CardsClusterMap::getCluster(const vector<uint8_t>& sorted_canonical_car
 }
 
 uint32_t CardsClusterMap::getPreflopCluster(const Hand& hand) const {
-    assert(hand[0] < hand[1]);
-
-    uint8_t rank1 = hand[0] / 4;
-    uint8_t rank2 = hand[1] / 4;
-    uint8_t suit1 = hand[0] % 4;
-    uint8_t suit2 = hand[1] % 4;
+    // assert(hand[0] < hand[1]);
+    uint8_t min_hand = hand[0];
+    uint8_t max_hand = hand[1];
+    if (min_hand > max_hand) {
+        std::swap(min_hand, max_hand);
+    }
+    uint8_t rank1 = min_hand / 4;
+    uint8_t suit1 = min_hand % 4;
+    uint8_t rank2 = max_hand / 4;
+    uint8_t suit2 = max_hand % 4;
     bool same_suit = suit1 == suit2;
 
     if (same_suit) {
@@ -264,7 +268,7 @@ uint32_t CardsClusterMap::getRiverCluster(const array<uint8_t, 7>& cards) const 
 }
 
 uint32_t CardsClusterMap::getPreflopCluster(const vector<uint8_t>& canonical_cards) const {
-    return getPreflopCluster(first_n_uint8<2>(canonical_cards));
+    return getPreflopCluster(Hand::fromArray(first_n_uint8<2>(canonical_cards)));
 }
 
 uint32_t CardsClusterMap::getFlopCluster(const vector<uint8_t>& sorted_canonical_cards) const {
@@ -277,6 +281,21 @@ uint32_t CardsClusterMap::getTurnCluster(const vector<uint8_t>& sorted_canonical
 
 uint32_t CardsClusterMap::getRiverCluster(const vector<uint8_t>& sorted_canonical_cards) const {
     return getRiverCluster(first_n_uint8<7>(sorted_canonical_cards));
+}
+
+uint32_t CardsClusterMap::getClusterByKey(Stage stage, uint64_t key) const {
+    switch (stage) {
+        case Stage::PREFLOP:
+            return getPreflopClusterByKey(key);
+        case Stage::FLOP:
+            return getFlopClusterByKey(key);
+        case Stage::TURN:
+            return getTurnClusterByKey(key);
+        case Stage::RIVER:
+            return getRiverClusterByKey(key);
+        default:
+            throw invalid_argument("Invalid stage");
+    }
 }
 
 uint32_t CardsClusterMap::getPreflopClusterByKey(uint64_t key) const {

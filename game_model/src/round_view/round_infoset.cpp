@@ -164,7 +164,7 @@ vector<uint8_t> RoundInfoSetView::getCanonicalFormCards() const {
 }
 
 const RoundActions& RoundInfoSetView::getActionHistory() const {
-    return round_view_->getRoundActions();
+    return round_view_->getVoluntaryActionHistory();
 }
 
 RoundInfoSet RoundInfoSet::fromBytes(const vector<byte>& bytes) {

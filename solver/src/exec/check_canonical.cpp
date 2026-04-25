@@ -52,17 +52,17 @@ bool sameRelabeled(
     return true;
 }
 
-/** Uniform full deal via CardSampler with all-nullopt ranges (`n` may be 0: board only). */
+/** Uniform full deal via CardSampler(n, seed): every seat gets the uniform HandRange. */
 void sample_with_card_sampler(int n, int k, uint64_t deal_seed, ScenarioPack& out) {
     CardSampler sampler(n, deal_seed);
     vector<Hand> hands;
-    array<uint8_t, 5> board{};
-    sampler.sampleRoundCards(hands, board);
+    vector<uint8_t> board;
+    sampler.sampleCards(hands, board);
     for (int i = 0; i < n; ++i) {
-        out.bytes[static_cast<size_t>(2 * i)] = hands[static_cast<size_t>(i)][0];
-        out.bytes[static_cast<size_t>(2 * i + 1)] = hands[static_cast<size_t>(i)][1];
+        out.bytes[2 * i] = hands[i][0];
+        out.bytes[2 * i + 1] = hands[i][1];
     }
-    memcpy(out.bytes.data() + static_cast<size_t>(2 * n), board.data(), static_cast<size_t>(k));
+    memcpy(out.bytes.data() + (2 * n), board.data(), k);
 }
 
 void unpack(const ScenarioPack& p, vector<Hand>& hands, vector<uint8_t>& community) {

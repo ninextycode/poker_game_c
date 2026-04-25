@@ -4,10 +4,6 @@ project(poker_bot CXX)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-if(NOT CMAKE_BUILD_TYPE)
-    set(CMAKE_BUILD_TYPE Debug)
-endif()
-
 # Warnings for all configs; optimizations only for Release (Debug stays unoptimized)
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall -Wpedantic -Wreturn-local-addr -Werror=return-local-addr")
 # gtl::flat_hash_map uses std::hardware_destructive_interference_size in alignas
@@ -36,5 +32,6 @@ add_subdirectory(extern/pybind11)
 add_subdirectory(extern/game_algorithms)
 add_subdirectory(extern/CLI11)
 add_subdirectory(extern/pthash)
+add_subdirectory(extern/eigen)
 add_subdirectory(game_model)
 add_subdirectory(solver)

@@ -136,9 +136,9 @@ std::vector<double> CardsView::getEquity(const std::vector<int>& pot_players) co
     std::vector<ompeval::CardRange> ranges;
 
     for (int player_idx : pot_players) {
-        ranges.push_back(
-            ompeval::CardRange({data_ref().players_data_.hand[player_idx]})
-        );
+        const Hand& h = data_ref().players_data_.hand[player_idx];
+        const vector<array<uint8_t, 2>> combos{h.toArray()};
+        ranges.emplace_back(combos);
     }
 
     uint64_t card_mask = 0;

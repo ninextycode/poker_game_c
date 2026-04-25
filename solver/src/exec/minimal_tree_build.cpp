@@ -2,7 +2,7 @@
 #include "solver/exec/postflop_deal_ranges.h"
 #include "solver/game_node/round_node.h"
 #include "solver/minimal_node/minimal_tree_builder.h"
-#include "solver/round_cards/equity_calculator_helper.h"
+#include "solver/round_cards/equity_calc.h"
 #include "solver/round_cards/hand_range.h"
 #include "hand_data/card.h"
 
@@ -35,10 +35,16 @@ struct CliOptions {
     optional<string> river_spec;
     optional<string> hand_bb_spec;
     optional<string> hand_utg_spec;
+    optional<string> hand_sb_spec;
     uint64_t progress_every = 50'000;
     /** If set: branch all hole deals for folded seats (huge tree). Default is collapsed. */
     bool enumerate_inactive_holes = false;
-    /** Directory with mph.bin + flat_equity.bin for HU flop (3-card board). */
+    /**
+     * If true: script a 3-player postflop (SB flat-calls 2.5bb alongside BB), so seats 0, 1, 2
+     * are all active on the flop. Otherwise the default 2-player line is used (SB folds).
+     */
+    bool three_player = false;
+    /** Directory with mph.bin + flat_equity_f32.bin (or u16) for HU flop (3-card board). */
     string flop_equity_dir = "data/flop_equity";
     bool no_flop_equity = false;
     /** Optional: separate table for HU turn (4-card board); omit until built. */
@@ -292,7 +298,8 @@ int main(int argc, char** argv) {
     CliOptions cli;
     CLI::App app{
         "Build a minimal (no cluster/equity store) abstract tree for 6-max 50bb: "
-        "UTG (seat 2) vs BB (seat 1) after a scripted preflop line; optional fixed flop/turn/river. "
+        "UTG (seat 2) vs BB (seat 1) after a scripted preflop line (add --three-player to also "
+        "keep SB in, flat-calling 2.5bb); optional fixed flop/turn/river. "
         "For fast runs or CI, pass --flop, --turn, and --river together so runout stays single-path."
     };
     app.add_option(
@@ -324,6 +331,18 @@ int main(int argc, char** argv) {
         "Freeze UTG (seat 2) hole cards; `HandRange` seat 2 is all zeros except this combo."
     );
     app.add_option(
+        "--hand-sb",
+        cli.hand_sb_spec,
+        "Freeze SB (seat 0) hole cards (only active with --three-player); `HandRange` seat 0 "
+        "is all zeros except this combo."
+    );
+    app.add_flag(
+        "--three-player",
+        cli.three_player,
+        "Script 3-player postflop: UTG opens 3bb, SB flat-calls 2.5bb, BB calls 2bb. Seats 0, 1, 2 "
+        "are all active on the flop."
+    );
+    app.add_option(
         "--progress-every",
         cli.progress_every,
         "Progress callback every N RoundNode visits (0 uses 1)"
@@ -332,7 +351,7 @@ int main(int argc, char** argv) {
     app.add_option(
         "--flop-equity-dir",
         cli.flop_equity_dir,
-        "HU flop precompute dir (mph.bin, flat_equity.bin). Use --no-flop-equity to skip."
+        "HU flop precompute dir (mph.bin, flat_equity_f32.bin or flat_equity_u16.bin). Use --no-flop-equity to skip."
     )
         ->default_val("data/flop_equity");
     app.add_option(
@@ -353,21 +372,6 @@ int main(int argc, char** argv) {
     }
 
     const uint64_t progress_every = cli.progress_every == 0 ? 1 : cli.progress_every;
-
-    EquityCalculatorHelper::Config equity_cfg;
-    if (cli.no_flop_equity) {
-        equity_cfg.flop_equity_precompute_dir = std::nullopt;
-    } else {
-        equity_cfg.flop_equity_precompute_dir = std::filesystem::path(cli.flop_equity_dir);
-    }
-    if (cli.turn_equity_dir && !cli.turn_equity_dir->empty()) {
-        equity_cfg.turn_equity_precompute_dir = std::filesystem::path(*cli.turn_equity_dir);
-    }
-    [[maybe_unused]] const EquityCalculatorHelper equity_helper(equity_cfg);
-    cout << "EquityCalculatorHelper: flop precompute "
-         << (equity_helper.hasFlopPrecompute() ? "loaded\n" : "off or unavailable\n");
-    cout << "EquityCalculatorHelper: turn precompute "
-         << (equity_helper.hasTurnPrecompute() ? "loaded\n" : "off or unavailable\n");
 
     optional<uint8_t> f0, f1, f2;
     if (cli.flop_spec) {
@@ -402,7 +406,7 @@ int main(int argc, char** argv) {
         river_c = r;
     }
 
-    optional<uint8_t> bb_h0, bb_h1, utg_h0, utg_h1;
+    optional<uint8_t> bb_h0, bb_h1, utg_h0, utg_h1, sb_h0, sb_h1;
     if (cli.hand_bb_spec) {
         uint8_t a = 0;
         uint8_t b = 0;
@@ -421,6 +425,19 @@ int main(int argc, char** argv) {
         utg_h0 = a;
         utg_h1 = b;
     }
+    if (cli.hand_sb_spec) {
+        if (!cli.three_player) {
+            cerr << "--hand-sb requires --three-player (SB is inactive in the default 2-player line)\n";
+            return 1;
+        }
+        uint8_t a = 0;
+        uint8_t b = 0;
+        if (parseTwoCardHole(*cli.hand_sb_spec, a, b) != 0) {
+            return 1;
+        }
+        sb_h0 = a;
+        sb_h1 = b;
+    }
 
     ActionIdAsChipsMapper::BetSizeRules bet_size_rules = makeTwoPlayerPostflopBetRules();
     auto mapper = make_shared<ActionIdAsChipsMapper>(bet_size_rules);
@@ -432,41 +449,52 @@ int main(int argc, char** argv) {
     );
 
     const int bb = poker_root->getRoundView().getBigBlindValue();
+    if (cli.three_player && (bb % 2) != 0) {
+        cerr << "--three-player requires an even big-blind chip value so 2.5bb is an integer "
+                "call amount (got bb=" << bb << ")\n";
+        return 1;
+    }
     const int open_3bb = 3 * bb;
     const int call_2bb = 2 * bb;
-    const vector<int> preflop_bets{
-        open_3bb,
-        -1,
-        -1,
-        -1,
-        -1,
-        call_2bb
-    };
+    const int call_2_5bb = (5 * bb) / 2;
+
+    const vector<int> preflop_bets = cli.three_player
+        ? vector<int>{open_3bb, -1, -1, -1, call_2_5bb, call_2bb}
+        : vector<int>{open_3bb, -1, -1, -1, -1, call_2bb};
 
     MinimalTreeBuilder::Parameters params;
     params.preflop_ranges_.resize(kSixMaxPlayers);
     if (bb_h0) {
         HandRange only_bb;
-        only_bb.setWeightsByCanonicalPreflop({});
         only_bb.setWeight(*bb_h0, *bb_h1, 1.0);
         params.preflop_ranges_[1] = std::move(only_bb);
         params.frozen_hand_bb_ = array<uint8_t, 2>{*bb_h0, *bb_h1};
     } else {
-        HandRange range_bb;
-        range_bb.setWeightsByCanonicalPreflop(makeBBCallCappedRangeWeights());
+        HandRange range_bb = HandRange::createRangeFromWeights(makeBBCallCappedRangeWeights());
         params.preflop_ranges_[1] = std::move(range_bb);
     }
 
     if (utg_h0) {
-        HandRange only_utg;
-        only_utg.setWeightsByCanonicalPreflop({});
+        HandRange only_utg = HandRange::createRangeFromWeights(makeUtgOpenRangeWeights());
         only_utg.setWeight(*utg_h0, *utg_h1, 1.0);
         params.preflop_ranges_[2] = std::move(only_utg);
         params.frozen_hand_utg_ = array<uint8_t, 2>{*utg_h0, *utg_h1};
     } else {
-        HandRange range_utg;
-        range_utg.setWeightsByCanonicalPreflop(makeUtgOpenRangeWeights());
+        HandRange range_utg = HandRange::createRangeFromWeights(makeUtgOpenRangeWeights());
         params.preflop_ranges_[2] = std::move(range_utg);
+    }
+
+    if (cli.three_player) {
+        if (sb_h0) {
+            HandRange only_sb;
+            only_sb.setWeight(*sb_h0, *sb_h1, 1.0);
+            params.preflop_ranges_[0] = std::move(only_sb);
+            params.frozen_hand_sb_ = array<uint8_t, 2>{*sb_h0, *sb_h1};
+        } else {
+            HandRange range_sb = HandRange::createRangeFromWeights(makeBBCallCappedRangeWeights());
+            params.preflop_ranges_[0] = std::move(range_sb);
+        }
+        params.inactive_preflop_hole_deal_seats_ = {3, 4, 5};
     }
 
     params.scripted_preflop_stage_bets_ = preflop_bets;
@@ -488,8 +516,13 @@ int main(int argc, char** argv) {
     }
 
     cout << "=== Minimal tree build ===\n";
-    cout << "6-max " << static_cast<int>(kStartingStackBb) << "bb; preflop: scripted UTG open / "
-            "folds / BB call\n";
+    if (cli.three_player) {
+        cout << "6-max " << static_cast<int>(kStartingStackBb)
+             << "bb; preflop: scripted UTG open 3bb / HJ, CO, BTN fold / SB call 2.5bb / BB call\n";
+    } else {
+        cout << "6-max " << static_cast<int>(kStartingStackBb)
+             << "bb; preflop: scripted UTG open 3bb / folds / BB call\n";
+    }
     if (bb_h0) {
         cout << "BB (seat 1) hole frozen: " << Card::cardIndexToString(*bb_h0) << ' '
              << Card::cardIndexToString(*bb_h1) << " (range weights 0 except this combo)\n";
@@ -501,6 +534,14 @@ int main(int argc, char** argv) {
              << Card::cardIndexToString(*utg_h1) << "\n";
     } else {
         cout << "UTG: full weighted range; all legal deal outcomes for seat 2\n";
+    }
+    if (cli.three_player) {
+        if (sb_h0) {
+            cout << "SB (seat 0) hole frozen: " << Card::cardIndexToString(*sb_h0) << ' '
+                 << Card::cardIndexToString(*sb_h1) << " (range weights 0 except this combo)\n";
+        } else {
+            cout << "SB: full weighted range; all legal deal outcomes for seat 0\n";
+        }
     }
     if (f0) {
         cout << "Flop frozen: " << Card::cardIndexToString(*f0) << ' '
@@ -516,8 +557,13 @@ int main(int argc, char** argv) {
     }
     cerr << "Warning: full board/hole enumeration without freezes can be extreme on memory and time.\n";
     if (params.collapse_inactive_preflop_hole_deals_ && params.scripted_preflop_stage_bets_) {
-        cout << "Inactive preflop seats (SB, HJ, CO, BTN): single hole sample each "
-                "(use --enumerate-inactive-holes for full product)\n";
+        if (cli.three_player) {
+            cout << "Inactive preflop seats (HJ, CO, BTN): single hole sample each "
+                    "(use --enumerate-inactive-holes for full product)\n";
+        } else {
+            cout << "Inactive preflop seats (SB, HJ, CO, BTN): single hole sample each "
+                    "(use --enumerate-inactive-holes for full product)\n";
+        }
     } else if (cli.enumerate_inactive_holes) {
         cout << "Inactive preflop seats: full hole enumeration (--enumerate-inactive-holes)\n";
     }
@@ -537,10 +583,16 @@ int main(int argc, char** argv) {
         }
         const HandRange bb_for_joint = params.preflop_ranges_[1].value_or(HandRange{});
         const HandRange utg_for_joint = params.preflop_ranges_[2].value_or(HandRange{});
-        const uint64_t joint_support =
-            HandRange::countJointSupport({bb_for_joint, utg_for_joint}, joint_dead);
-        cout << "Joint preflop distribution support (BB x UTG, disjoint; frozen board excluded "
-                "from holes): "
+        vector<HandRange> joint_ranges{bb_for_joint, utg_for_joint};
+        string joint_label = "BB x UTG";
+        if (cli.three_player) {
+            const HandRange sb_for_joint = params.preflop_ranges_[0].value_or(HandRange{});
+            joint_ranges.push_back(sb_for_joint);
+            joint_label = "BB x UTG x SB";
+        }
+        const uint64_t joint_support = HandRange::countJointSupport(joint_ranges, joint_dead);
+        cout << "Joint preflop distribution support (" << joint_label
+             << ", disjoint; frozen board excluded from holes): "
              << joint_support << "\n";
     }
 

@@ -26,7 +26,7 @@ struct AllPlayersData {
         stack = player_stacks;
         folded.assign(player_stacks.size(), false);
         allin.assign(player_stacks.size(), false);
-        hand.assign(player_stacks.size(), Hand({Card::NOT_SET, Card::NOT_SET}));
+        hand.assign(player_stacks.size(), Hand(Card::NOT_SET, Card::NOT_SET));
     }
 };
 
@@ -72,7 +72,10 @@ struct RoundData {
     vector<int> prev_rounds_player_bets_;
     vector<int> total_player_bets_;
     // AllPlayersRoundActions all_players_round_actions_;
-    RoundActions round_actions_;
+    // RoundActions round_actions_history_;
+    RoundActions voluntary_action_history_;
+    /// Same layout as `voluntary_action_history_`: seat index for each voluntary action
+    RoundActions voluntary_action_history_player_idx_;
 
     vector<uint8_t> community_cards_;
     int n_hands_dealt_;

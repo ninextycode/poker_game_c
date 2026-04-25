@@ -335,7 +335,7 @@ void check_mph_key_pack_unpack_round_trip() {
 int main(int argc, char** argv) {
     check_mph_key_pack_unpack_round_trip();
     CLI::App app{
-        "Build mph.bin + flat_equity.bin for EquityPrecompute::load from 2PFCANv3 situations (rows already "
+        "Build mph.bin + flat_equity_f32.bin for EquityPrecompute::load from 2PFCANv3 situations (rows already "
         "canonical per CanonicalFormCards / getCardsFormId) and aligned FLEQTBL1 equities "
         "(e.g. compute_first_player_equity output)"
     };
@@ -357,7 +357,7 @@ int main(int argc, char** argv) {
         eq_path,
         "FLEQTBL1 binary (magic + u64 n + n float32), row-aligned with cards"
     )->required();
-    app.add_option("--out-dir", out_dir, "Directory for mph.bin and flat_equity.bin")->capture_default_str();
+    app.add_option("--out-dir", out_dir, "Directory for mph.bin and flat_equity_f32.bin")->capture_default_str();
     app.add_option(
         "--pthash-tmp-dir",
         pthash_tmp_opt,
@@ -491,7 +491,7 @@ int main(int argc, char** argv) {
     vector<float> table(mph.num_keys(), 0.f);
     stage2_fill_table(cards_file, eq_file, mph, table);
 
-    const filesystem::path flat_path = dir / "flat_equity.bin";
+    const filesystem::path flat_path = dir / "flat_equity_f32.bin";
     {
         ofstream flat_out(flat_path, ios::binary);
         if (!flat_out) {

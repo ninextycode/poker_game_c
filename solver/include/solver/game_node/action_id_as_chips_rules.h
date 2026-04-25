@@ -2,10 +2,12 @@
 
 #include "hand_data/stage.h"
 #include <cstddef>
+#include <string_view>
+#include <nlohmann/json.hpp>
 #include <vector>
 
 using namespace std;
-
+using json = nlohmann::json;
 class RoundView;
 
 class ActionIdAsChipsMapper {
@@ -39,14 +41,20 @@ public:
 
         bool operator==(const BetSizeRules&) const = default;
 
+        /// Written to JSON field `"id"`; `from_json` throws if missing or mismatched (guards wrong schema).
+        static constexpr string_view k_json_format_id = "ActionIdAsChipsBetSizeRules.v1";
+
         vector<byte> serialize() const;
         static BetSizeRules deserialize(const vector<byte>& buf);
+
+        json to_json() const;
+        static BetSizeRules from_json(const json& j);
     };
 
     // for preflop returns largest n-bet (3-bet, 4-bet etc), number of bet raises counting bb (but not sb)
     // for flop, turn, river returns number of raises counting from the first bet
     // so 1 is for single bet, 2 for single bet + raise, 3 for single bet, raise, re-raise
-    static int getNBets(const RoundView& round_view);
+    static int getNBetLevel(const RoundView& round_view);
 
     ActionIdAsChipsMapper(const BetSizeRules& bet_size_rules);
     ~ActionIdAsChipsMapper() = default;

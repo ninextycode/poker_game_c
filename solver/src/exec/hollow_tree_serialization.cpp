@@ -126,8 +126,11 @@ int main(int argc, char** argv) {
     log("serializing tree to " + filename + "...");
     t0 = clk::now();
     uint64_t num_nodes = SerializationUtils::writeTreeToFile(
-        filename, data.n_players, data.starting_stack_bb,
-        data.bet_size_rules, data.root
+        filename,
+        data.game_header.n_players,
+        data.game_header.starting_stack_bb,
+        data.game_header.bet_size_rules,
+        data.root
     );
     log("wrote " + to_string(num_nodes) + " nodes", t0);
 

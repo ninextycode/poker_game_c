@@ -2,13 +2,13 @@
 
 #include "solver/mccfr/cfr_data.h"
 #include "solver/hollow_node/hollow_round_node.h"
-#include "solver/infoset_data/cluster_cards_key.h"
-#include "solver/infoset_data/hash_action_key.h"
-#include "solver/infoset_data/infoset_key.h"
+#include "solver/straregy_key/cluster_cards_key.h"
+#include "solver/straregy_key/hash_action_key.h"
+#include "solver/straregy_key/strategy_key.h"
 #include <memory>
 #include <variant>
 #include <vector>
-#include "solver/rng.h"
+#include "solver/misc_utils/rng.h"
 
 using namespace std;
 
@@ -29,12 +29,12 @@ using RNGVariant = variant<
 
 class HollowMCCFR {
 public:
-    using ISKey = InfoSetKey<ClusterCardsKey, HashActionKey>;
+    using SKey = StrategyKey<ClusterCardsKey, HashActionKey>;
 
     HollowMCCFR(
         shared_ptr<HollowActionNode> root_node,
         int n_players,
-        shared_ptr<CFRData<ISKey>> cfr_regred_data,
+        shared_ptr<CFRData<SKey>> cfr_regred_data,
         RNGType rng_type = RNGType::SplitMix64
     );
 
@@ -57,7 +57,7 @@ private:
         PlayerMCCFR(
             shared_ptr<HollowActionNode> root_node,
             int player_idx,
-            CFRData<ISKey>& cfr_regred_data,
+            CFRData<SKey>& cfr_regred_data,
             RNGVariant& rng
         );
         void run();
@@ -65,7 +65,7 @@ private:
     private:
         shared_ptr<HollowActionNode> root_node_;
         int player_idx_;
-        CFRData<ISKey>& cfr_regred_data_;
+        CFRData<SKey>& cfr_regred_data_;
         RNGVariant& rng_;
         vector<NodeData> nodes_to_visit_;
 
@@ -78,7 +78,7 @@ private:
     };
 
     shared_ptr<HollowActionNode> root_node_;
-    shared_ptr<CFRData<ISKey>> cfr_regred_data_;
+    shared_ptr<CFRData<SKey>> cfr_regred_data_;
     RNGVariant rng_;
     int n_players_;
 

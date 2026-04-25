@@ -5,7 +5,7 @@
 
 /**
  * Preflop weighted ranges for the 6-max postflop line used by
- * `hollow_mccfr_track_postflop`: MP open vs BTN flat (capped).
+ * `hollow_mccfr_track_postflop` (and tests): UTG open vs BB flat (capped).
  */
 inline std::unordered_map<std::string, double> makeUtgOpenRangeWeights() {
     std::unordered_map<std::string, double> data;

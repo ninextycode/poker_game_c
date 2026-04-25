@@ -14,13 +14,14 @@
 using namespace std;
 
 template <class T>
-concept FloatType = same_as<T, float> || same_as<T, _Float16>;
+concept FloatType = same_as<T, float> || same_as<T, _Float16> || same_as<T, uint16_t>;
 
 /**
  * Heads-up equity table: mph.bin (PTHash) + flat equity (FLEQTBL1).
- * @tparam F `float` loads `flat_equity.bin` (f32 payload). `_Float16` requires `flat_equity_f16.bin` (f16 payload).
+ * @tparam F `float` loads `flat_equity_f32.bin` (f32 payload). `_Float16` uses `flat_equity_f16.bin` (f16 payload).
+ * `uint16_t` uses `flat_equity_u16.bin` (u16 payload: value / UINT16_MAX recovers ~equity).
  *
- * Default float32 storage: `EquityPrecomputeF32`. Half precision: `EquityPrecomputeF16`.
+ * Default float32 storage: `EquityPrecomputeF32`. Half precision: `EquityPrecomputeF16`. Quantized u16: `EquityPrecomputeU16`.
  */
 template <FloatType F = float>
 class EquityPrecompute {
@@ -35,7 +36,7 @@ public:
 
     using EquityMph = pthash::single_phf<MurmurU128Key, pthash::dictionary_dictionary, true>;
 
-    /** Load `folder/mph.bin` + `flat_equity.bin` (F32) or `flat_equity_f16.bin` (F16 only). */
+    /** Load `folder/mph.bin` + flat table: `flat_equity_f32.bin`, `flat_equity_f16.bin`, or `flat_equity_u16.bin` per `F`. */
     static EquityPrecompute load(filesystem::path const& folder);
 
     EquityPrecompute(vector<F>&& flat_equities, EquityMph&& mph);
@@ -48,11 +49,14 @@ public:
 
     /**
      * Heads-up equity for logical hand0 vs hand1; `community_cards` is three flop cards or four flop+turn.
+     * If `is_canonical`, `hand0` / `hand1` / `community_cards` are already STAGE_INDEPENDENT canonical (table keys);
+     * no relabeling or player swap is applied.
      */
     float getFirstPlayerEquity(
         Hand const& hand0,
         Hand const& hand1,
-        vector<uint8_t> const& community_cards
+        vector<uint8_t> const& community_cards,
+        bool is_canonical = false
     ) const;
 
     size_t size() const noexcept { return flat_equity_.size(); }
@@ -64,5 +68,6 @@ private:
 
 using EquityPrecomputeF32 = EquityPrecompute<float>;
 using EquityPrecomputeF16 = EquityPrecompute<_Float16>;
+using EquityPrecomputeU16 = EquityPrecompute<uint16_t>;
 
 #include "solver/round_cards/equity_precompute.hpp"

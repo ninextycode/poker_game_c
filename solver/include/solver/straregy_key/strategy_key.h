@@ -1,8 +1,8 @@
 #pragma once
 
-#include "solver/infoset_data/hash_utils.h"
-#include "solver/infoset_data/cards_key.h"
-#include "solver/infoset_data/action_key.h"
+#include "solver/straregy_key/hash_utils.h"
+#include "solver/straregy_key/cards_key.h"
+#include "solver/straregy_key/action_key.h"
 #include <cstddef>
 #include <functional>
 #include <vector>
@@ -10,16 +10,16 @@
 using namespace std;
 
 template <CardsKey CK, ActionKey AK>
-class InfoSetKey {
+class StrategyKey {
 public:
-    InfoSetKey(const CK& cards_key, const AK& action_key)
+    StrategyKey(const CK& cards_key, const AK& action_key)
         : cards_key_(cards_key), action_key_(action_key) {}
 
     size_t getHash() const {
         return HashUtils::hashCombine(cards_key_.getHash(), action_key_.getHash());
     }
 
-    bool operator==(const InfoSetKey& other) const {
+    bool operator==(const StrategyKey& other) const {
         return cards_key_ == other.cards_key_ && action_key_ == other.action_key_;
     }
 
@@ -27,7 +27,7 @@ public:
     const AK& actionKey() const { return action_key_; }
 
     vector<byte> serialize() const;
-    static InfoSetKey deserialize(const vector<byte>& bytes);
+    static StrategyKey deserialize(const vector<byte>& bytes);
 
 private:
     CK cards_key_;
@@ -36,11 +36,11 @@ private:
 
 namespace std {
 template <typename CK, typename AK>
-struct hash<InfoSetKey<CK, AK>> {
-    size_t operator()(const InfoSetKey<CK, AK>& k) const noexcept {
+struct hash<StrategyKey<CK, AK>> {
+    size_t operator()(const StrategyKey<CK, AK>& k) const noexcept {
         return k.getHash();
     }
 };
 } // namespace std
 
-#include "solver/infoset_data/infoset_key.hpp"
+#include "solver/straregy_key/strategy_key.hpp"

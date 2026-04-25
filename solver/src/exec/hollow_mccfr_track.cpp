@@ -2,10 +2,11 @@
 #include "solver/mccfr/hollow_mccfr.h"
 #include "solver/binary_utils/serialization_utils.h"
 #include "solver/hollow_node/hollow_tree_builder.h"
-#include "solver/infoset_data/cards_cluster_map.h"
-#include "solver/infoset_data/cluster_cards_key_factory.h"
+#include "solver/straregy_key/cards_cluster_map.h"
+#include "solver/straregy_key/cluster_cards_key_factory.h"
 #include "solver/game_node/round_node.h"
 #include "solver/round_cards/card_sampler.h"
+#include "solver/round_cards/equity_calc.h"
 #include "solver/round_cards/round_cards.h"
 
 #include <CLI/CLI.hpp>
@@ -37,7 +38,7 @@ struct RegretMetrics {
 };
 
 RegretMetrics calculateRegretMetrics(
-    const InfoSetRegretMap<HollowMCCFR::ISKey>& regret_data
+    const InfoSetRegretMap<HollowMCCFR::SKey>& regret_data
 ) {
     RegretMetrics metrics{};
     metrics.num_infosets = regret_data.size();
@@ -104,7 +105,7 @@ ActionIdAsChipsMapper::BetSizeRules makeHuPokerRules() {
 void saveRegretDataBin(
     const filesystem::path& output_dir,
     int iter,
-    const InfoSetRegretMap<HollowMCCFR::ISKey>& regret_data
+    const InfoSetRegretMap<HollowMCCFR::SKey>& regret_data
 ) {
     ostringstream name;
     name << "regret_data_" << setfill('0') << setw(8) << iter << ".bin";
@@ -219,8 +220,13 @@ int main(int argc, char** argv) {
     cout << "Cards cluster map loaded in " << fixed << setprecision(3) << cluster_map_sec
          << " s\n";
 
-    shared_ptr<PlayerEquityStore> player_equity_store = make_shared<PlayerEquityStore>(
-        optional<filesystem::path>{filesystem::path("data/flop_equity")});
+    EquityCalc::initialize(
+        nullopt,
+        optional<filesystem::path>{filesystem::path("data/flop_equity")},
+        nullopt
+    );
+
+    shared_ptr<PlayerEquityStore> player_equity_store = make_shared<PlayerEquityStore>();
     shared_ptr<ClusterCardsKeyStore> cards_key_store = make_shared<ClusterCardsKeyStore>(
         make_shared<ClusterCardsKeyFactory>(cluster_mapper)
     );
@@ -260,7 +266,7 @@ int main(int argc, char** argv) {
         }
     }
 
-    auto cfr_store = make_shared<CFRData<HollowMCCFR::ISKey>>();
+    auto cfr_store = make_shared<CFRData<HollowMCCFR::SKey>>();
     HollowMCCFR mccfr(hollow_root, n_players, cfr_store);
 
     cout << "Hollow MCCFR — heads-up " << static_cast<int>(starting_stack_bb)
@@ -292,8 +298,8 @@ int main(int argc, char** argv) {
 
     for (int i = 1; i <= n_iterations; ++i) {
         vector<Hand> hands;
-        array<uint8_t, 5> community_cards{};
-        card_sampler.sampleRoundCards(hands, community_cards);
+        vector<uint8_t> community_cards;
+        card_sampler.sampleCards(hands, community_cards);
         round_cards.updateCards(hands, community_cards);
         player_equity_store->updateCards(round_cards);
         cards_key_store->updateCards(round_cards);

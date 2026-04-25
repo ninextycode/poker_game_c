@@ -24,22 +24,22 @@ struct InfoSetMeta {
 };
 
 
-template <typename IS>
-using InfoSetMetaMap = unordered_map<IS, InfoSetMeta>;
+template <typename SK>
+using InfoSetMetaMap = unordered_map<SK, InfoSetMeta>;
 
-template <typename IS>
-using InfoSetRegretMap = unordered_map<IS, RegretData>;
+template <typename SK>
+using InfoSetRegretMap = unordered_map<SK, RegretData>;
 
-template <typename IS>
+template <typename SK>
 struct CFRData {
-    InfoSetRegretMap<IS> regret_data_;
-    InfoSetMetaMap<IS> infoset_meta_;
+    InfoSetRegretMap<SK> regret_data_;
+    InfoSetMetaMap<SK> infoset_meta_;
 };
 
 
-template <typename IS>
+template <typename SK>
 struct CFRDataFast {
-    vector<IS> infoset_keys_;
+    vector<SK> infoset_keys_;
     vector<RegretData> regret_data_by_key_;
     vector<InfoSetMeta> infoset_meta_by_key_;
 };

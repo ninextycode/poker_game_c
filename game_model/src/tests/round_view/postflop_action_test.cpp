@@ -487,3 +487,60 @@ TEST_F(PostflopActionTest, LastPlayerStandingAfterFlopFolds) {
 
     EXPECT_EQ(view.getPlayerStacks(), vector<int>({94, 112, 94}));
 }
+
+// `collectBet(amount)` passes an increment (extra chips this action). Voluntary history must match
+// the delta in getPlayerBetChipsCurrentStage for that seat, not the new street total.
+TEST_F(PostflopActionTest, VoluntaryHistoryMatchesPerActionChipIncrement) {
+    Round round({200, 200}, 1, 2);
+    RoundView& view = round.view();
+
+    view.postSmallBlind();
+    view.postBigBlind();
+
+    int p = view.getCurrentPlayerIdx();
+    int before_street = view.getPlayerBetChipsCurrentStage(p);
+    BetResult sb_raise = view.collectBet(5);
+    ASSERT_EQ(sb_raise.bet_type, RAISE);
+    EXPECT_EQ(view.getPlayerBetChipsCurrentStage(p) - before_street, 5);
+    ASSERT_FALSE(view.getVoluntaryActionHistory()[PREFLOP].empty());
+    EXPECT_EQ(view.getVoluntaryActionHistory()[PREFLOP].back(), 5);
+
+    p = view.getCurrentPlayerIdx();
+    before_street = view.getPlayerBetChipsCurrentStage(p);
+    BetResult bb_call = view.collectBet(4);
+    ASSERT_EQ(bb_call.bet_type, CALL);
+    EXPECT_EQ(view.getPlayerBetChipsCurrentStage(p) - before_street, 4);
+    EXPECT_EQ(view.getVoluntaryActionHistory()[PREFLOP].back(), 4);
+
+    ASSERT_EQ(
+        view.getVoluntaryActionHistory()[PREFLOP].size(),
+        view.getVoluntaryActionHistoryPlayerIdx()[PREFLOP].size()
+    );
+
+    view.advanceToFlop(
+        Card::cardStringToIndex("Ks"),
+        Card::cardStringToIndex("7d"),
+        Card::cardStringToIndex("2c")
+    );
+
+    p = view.getCurrentPlayerIdx();
+    before_street = view.getPlayerBetChipsCurrentStage(p);
+    BetResult bb_check = view.collectBet(0);
+    ASSERT_EQ(bb_check.bet_type, CHECK);
+    EXPECT_EQ(view.getPlayerBetChipsCurrentStage(p) - before_street, 0);
+    EXPECT_EQ(view.getVoluntaryActionHistory()[FLOP].back(), 0);
+
+    p = view.getCurrentPlayerIdx();
+    before_street = view.getPlayerBetChipsCurrentStage(p);
+    BetResult sb_cbet = view.collectBet(8);
+    ASSERT_EQ(sb_cbet.bet_type, BET);
+    EXPECT_EQ(view.getPlayerBetChipsCurrentStage(p) - before_street, 8);
+    EXPECT_EQ(view.getVoluntaryActionHistory()[FLOP].back(), 8);
+
+    p = view.getCurrentPlayerIdx();
+    before_street = view.getPlayerBetChipsCurrentStage(p);
+    BetResult bb_checkraise = view.collectBet(24);
+    ASSERT_EQ(bb_checkraise.bet_type, RAISE);
+    EXPECT_EQ(view.getPlayerBetChipsCurrentStage(p) - before_street, 24);
+    EXPECT_EQ(view.getVoluntaryActionHistory()[FLOP].back(), 24);
+}

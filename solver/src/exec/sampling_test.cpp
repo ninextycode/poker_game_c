@@ -38,7 +38,8 @@ namespace {
 size_t handTo1326Index(const Hand& h) {
     const uint8_t high = max(h[0], h[1]);
     const uint8_t low = min(h[0], h[1]);
-    return static_cast<size_t>(high) * (high - 1) / 2 + low;
+    return static_cast<size_t>(low) * static_cast<size_t>(103u - low) / 2u
+        + (static_cast<size_t>(high) - static_cast<size_t>(low) - 1u);
 }
 
 bool handTouchesFlop(const Hand& hand, const array<uint8_t, 3>& flop) {
@@ -103,9 +104,12 @@ array<bool, 169> nonzeroBucketsFromPreflopMap(const unordered_map<string, double
 }
 
 bool flopBoardMatches(
-    const array<uint8_t, 5>& community,
+    const vector<uint8_t>& community,
     const array<uint8_t, 3>& flop_sorted
 ) {
+    if (community.size() < 3) {
+        return false;
+    }
     array<uint8_t, 3> got{community[0], community[1], community[2]};
     array<uint8_t, 3> want{flop_sorted[0], flop_sorted[1], flop_sorted[2]};
     sort(got.begin(), got.end());
@@ -159,10 +163,8 @@ int main(int argc, char** argv) {
     const array<bool, 169> bucket_nonzero_mp = nonzeroBucketsFromPreflopMap(map_mp);
     const array<bool, 169> bucket_nonzero_btn = nonzeroBucketsFromPreflopMap(map_btn);
 
-    HandRange range_mp;
-    range_mp.setWeightsByCanonicalPreflop(map_mp);
-    HandRange range_btn;
-    range_btn.setWeightsByCanonicalPreflop(map_btn);
+    HandRange range_mp = HandRange::createRangeFromWeights(map_mp);
+    HandRange range_btn = HandRange::createRangeFromWeights(map_btn);
 
     array<bool, 1326> must_see_mp{};
     array<bool, 1326> must_see_btn{};
@@ -213,7 +215,7 @@ int main(int argc, char** argv) {
     deal_sampler.freezeFlop(flop_arr);
 
     vector<Hand> hands;
-    array<uint8_t, 5> community{};
+    vector<uint8_t> community;
 
     array<bool, 1326> seen_mp{};
     array<bool, 1326> seen_btn{};
@@ -231,7 +233,7 @@ int main(int argc, char** argv) {
     for (int i = 1; i <= n_samples; ++i) {
         deal_sampler.seed(base_seed ^ (static_cast<uint64_t>(i) * UINT64_C(0x9e3779b97f4a7c15)));
         hands.clear();
-        deal_sampler.sampleRoundCards(hands, community);
+        deal_sampler.sampleCards(hands, community);
 
         if (!flopBoardMatches(community, flop_arr)) {
             ++mismatch_flop;

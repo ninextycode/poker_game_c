@@ -10,8 +10,8 @@ class BetView : public AbstractRoundDataView {
 public:
     explicit BetView(RoundData& round_data);
 
-    BetType decideBetType(int player_idx, int amount) const;
-    void collectBet(int player_idx, int amount, BetType bet_type);
+    BetType decideBetType(int player_idx, int increment) const;
+    void collectBet(int player_idx, int increment, BetType bet_type);
     void advanceToNextStage();
 
     int getValueToCallChips() const;

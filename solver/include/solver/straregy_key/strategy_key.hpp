@@ -1,6 +1,6 @@
 #pragma once
 
-#include "solver/infoset_data/infoset_key.h"
+#include "solver/straregy_key/strategy_key.h"
 #include "solver/binary_utils/binary_utils.h"
 
 #include <cstddef>
@@ -8,7 +8,7 @@
 #include <stdexcept>
 
 template <CardsKey CK, ActionKey AK>
-vector<byte> InfoSetKey<CK, AK>::serialize() const {
+vector<byte> StrategyKey<CK, AK>::serialize() const {
     vector<byte> ck_bytes = cards_key_.serialize();
     vector<byte> ak_bytes = action_key_.serialize();
     if (ck_bytes.size() > UINT32_MAX || ak_bytes.size() > UINT32_MAX) {
@@ -23,7 +23,7 @@ vector<byte> InfoSetKey<CK, AK>::serialize() const {
 }
 
 template <CardsKey CK, ActionKey AK>
-InfoSetKey<CK, AK> InfoSetKey<CK, AK>::deserialize(const vector<byte>& bytes) {
+StrategyKey<CK, AK> StrategyKey<CK, AK>::deserialize(const vector<byte>& bytes) {
     size_t idx = 0;
     if (bytes.size() < 2 * sizeof(uint32_t)) {
         throw std::invalid_argument("InfoSetKey::deserialize: buffer too small");
@@ -47,5 +47,5 @@ InfoSetKey<CK, AK> InfoSetKey<CK, AK>::deserialize(const vector<byte>& bytes) {
     }
     CK ck = CK::deserialize(ck_sub);
     AK ak = AK::deserialize(ak_sub);
-    return InfoSetKey(std::move(ck), std::move(ak));
+    return StrategyKey(std::move(ck), std::move(ak));
 }

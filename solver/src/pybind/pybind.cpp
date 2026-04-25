@@ -8,11 +8,11 @@
 #include "solver/game_node/action_id_as_chips_rules.h"
 #include "solver/game_node/round_node.h"
 #include "solver/binary_utils/serialization_utils.h"
-#include "solver/infoset_data/cards_cluster_map.h"
-#include "solver/infoset_data/cluster_cards_key.h"
-#include "solver/infoset_data/cluster_cards_key_factory.h"
-#include "solver/infoset_data/hash_action_key.h"
-#include "solver/infoset_data/infoset_key.h"
+#include "solver/straregy_key/cards_cluster_map.h"
+#include "solver/straregy_key/cluster_cards_key.h"
+#include "solver/straregy_key/cluster_cards_key_factory.h"
+#include "solver/straregy_key/hash_action_key.h"
+#include "solver/straregy_key/strategy_key.h"
 #include "solver/round_cards/card_sampler.h"
 #include "solver/round_cards/hand_range.h"
 #include "solver/round_cards/round_cards.h"
@@ -35,7 +35,7 @@ namespace py = pybind11;
 
 using namespace std;
 
-using ClusterInfosetKey = InfoSetKey<ClusterCardsKey, HashActionKey>;
+using ClusterInfosetKey = StrategyKey<ClusterCardsKey, HashActionKey>;
 
 namespace {
 
@@ -193,7 +193,7 @@ PYBIND11_MODULE(solver_py, m) {
         .def_static(
             "get_n_bets",
             [](const shared_ptr<const RoundNode>& node) {
-                return ActionIdAsChipsMapper::getNBets(node->getRoundView());
+                return ActionIdAsChipsMapper::getNBetLevel(node->getRoundView());
             },
             py::arg("round_node")
         );
@@ -299,7 +299,17 @@ PYBIND11_MODULE(solver_py, m) {
         .def("get_action_bet_size", &RoundNode::getActionBetSize, py::arg("action"))
         .def("get_action_bet_size_in_bb", &RoundNode::getActionBetSizeInBB, py::arg("action"))
         .def("to_string", &RoundNode::toString)
-        .def("get_current_player_infoset", &RoundNode::getCurrentPlayerInfoSet)
+        .def(
+            "get_current_player_infoset",
+            [](const RoundNode& n) {
+                const RoundView& v = n.getRoundView();
+                return RoundInfoSet(
+                    v.getCurrentPlayerHand(),
+                    v.getCommunityCards(),
+                    v.getVoluntaryActionHistory()
+                );
+            }
+        )
         .def(
             "get_community_cards",
             [](const RoundNode& n) {
@@ -341,18 +351,6 @@ PYBIND11_MODULE(solver_py, m) {
         .def_static(
             "deserialize",
             [](py::bytes b) { return ClusterCardsKey::deserialize(byte_vec_from_py_bytes(b)); }
-        )
-        .def_static(
-            "from_state_dependent_canonical",
-            [](const vector<uint8_t>& state_dependent_canonical, const CardsClusterMap& mapper) {
-                return ClusterCardsKey::fromStateDependentCanonical(
-                    state_dependent_canonical, mapper
-                );
-            },
-            py::arg("state_dependent_canonical"),
-            py::arg("mapper"),
-            "Build clusters from stage-dependent canonical cards (length 2, 5, 6, or 7); "
-            "see ClusterCardsKey::fromStateDependentCanonical."
         );
 
     py::class_<HashActionKey>(m, "HashActionKey")
@@ -441,7 +439,28 @@ PYBIND11_MODULE(solver_py, m) {
             }),
             py::arg("cluster_data_folder"),
             "Load flop/turn/river cluster tables from cluster_data_folder "
-            "(flop_clusters.bin, turn_clusters.bin, river_clusters.bin)."
+            "(flop_clusters_gtl_k<N>.bin, turn_*, river_* per resolveStageClusterFile)."
+        )
+        .def_static(
+            "from_flop_bin",
+            [](const string& flop_bin_path) {
+                ifstream probe(flop_bin_path);
+                if (!probe) {
+                    throw runtime_error("from_flop_bin: failed to open " + flop_bin_path);
+                }
+                CardsToIntMap flop_map = CardsClusterMap::readStageCardsMap(flop_bin_path);
+                return make_shared<CardsClusterMap>(
+                    std::move(flop_map),
+                    CardsToIntMap{},
+                    CardsToIntMap{},
+                    nullopt,
+                    optional<uint32_t>(0),
+                    optional<uint32_t>(0)
+                );
+            },
+            py::arg("flop_bin_path"),
+            "Load only flop clusters from one phmap .bin. Turn/river tables are empty (n_clusters 0); "
+            "use get_flop_cluster or a full directory via the constructor for post-turn keys."
         )
         .def(
             "get_n_clusters",
@@ -518,11 +537,6 @@ PYBIND11_MODULE(solver_py, m) {
     py::class_<HandRange>(m, "HandRange", "1326 weighted preflop hands (canonical indices).")
         .def(py::init<>())
         .def(
-            "set_weights_by_canonical_preflop",
-            &HandRange::setWeightsByCanonicalPreflop,
-            py::arg("weights")
-        )
-        .def(
             "set_weight",
             static_cast<void (HandRange::*)(uint8_t, uint8_t, double)>(&HandRange::setWeight),
             py::arg("card1"),
@@ -549,15 +563,16 @@ PYBIND11_MODULE(solver_py, m) {
             py::init<vector<optional<HandRange>>, uint64_t>(),
             py::arg("player_ranges"),
             py::arg("seed"),
-            "Per-player optional HandRange (None = uniform over 1326). Same length as number of players."
+            "Per-player optional HandRange: value = range for that seat; None = dead/folded (hole "
+            "cards stay empty, no cards removed from deck). Same length as number of players."
         )
         .def("seed", &CardSampler::seed, py::arg("s"))
         .def(
             "sample_into_round_cards",
             [](CardSampler& cs, RoundCards& rc) {
                 vector<Hand> hands;
-                array<uint8_t, 5> community_cards{};
-                cs.sampleRoundCards(hands, community_cards);
+                vector<uint8_t> community_cards;
+                cs.sampleCards(hands, community_cards);
                 rc.updateCards(hands, community_cards);
             },
             py::arg("round_cards"),
@@ -597,7 +612,7 @@ PYBIND11_MODULE(solver_py, m) {
                     }
                     hands.push_back(Hand{h[0], h[1]});
                 }
-                rc.setHands(hands);
+                rc.setAliveHands(hands);
             },
             py::arg("player_hands")
         )
@@ -653,11 +668,7 @@ PYBIND11_MODULE(solver_py, m) {
                     }
                     hands.push_back(Hand{h[0], h[1]});
                 }
-                array<uint8_t, 5> comm{};
-                for (size_t i = 0; i < 5; ++i) {
-                    comm[i] = comm_py[i];
-                }
-                rc.updateCards(hands, comm);
+                rc.updateCards(hands, comm_py);
             },
             py::arg("player_hands"),
             py::arg("community_cards")
@@ -684,7 +695,7 @@ PYBIND11_MODULE(solver_py, m) {
         .def(
             "get_community_board",
             [](const RoundCards& rc) {
-                const array<uint8_t, 5>& b = rc.getCommunityCards();
+                const vector<uint8_t>& b = rc.getCommunityCards();
                 return vector<uint8_t>(b.begin(), b.end());
             }
         )
@@ -704,57 +715,24 @@ PYBIND11_MODULE(solver_py, m) {
         .def(
             "get_canonical_hand_preflop",
             [](const RoundCards& rc, int player_idx) {
-                const Hand& h = rc.getCanonicalHandPreflop(player_idx);
-                return vector<uint8_t>{h[0], h[1]};
+                return rc.getStageIndepCanonicalCards(Stage::PREFLOP, player_idx);
             },
             py::arg("player_idx")
         )
         .def(
-            "get_stage_independent_canonical_flop",
-            [](const RoundCards& rc, int player_idx) {
-                const array<uint8_t, 5>& a = rc.getStageIndependentCanonicalFlop(player_idx);
-                return vector<uint8_t>(a.begin(), a.end());
+            "get_stage_independent_canonical_cards",
+            [](const RoundCards& rc, Stage stage, int player_idx) {
+                return rc.getStageIndepCanonicalCards(stage, player_idx);
             },
+            py::arg("stage"),
             py::arg("player_idx")
         )
         .def(
-            "get_stage_independent_canonical_turn",
-            [](const RoundCards& rc, int player_idx) {
-                const array<uint8_t, 6>& a = rc.getStageIndependentCanonicalTurn(player_idx);
-                return vector<uint8_t>(a.begin(), a.end());
+            "get_stage_dependent_canonical_cards",
+            [](const RoundCards& rc, Stage stage, int player_idx) {
+                return rc.getStageDepCanonicalCards(stage, player_idx);
             },
-            py::arg("player_idx")
-        )
-        .def(
-            "get_stage_independent_canonical_river",
-            [](const RoundCards& rc, int player_idx) {
-                const array<uint8_t, 7>& a = rc.getStageIndependentCanonicalRiver(player_idx);
-                return vector<uint8_t>(a.begin(), a.end());
-            },
-            py::arg("player_idx")
-        )
-        .def(
-            "get_stage_dependent_canonical_flop",
-            [](const RoundCards& rc, int player_idx) {
-                const array<uint8_t, 5>& a = rc.getStageDependentCanonicalFlop(player_idx);
-                return vector<uint8_t>(a.begin(), a.end());
-            },
-            py::arg("player_idx")
-        )
-        .def(
-            "get_stage_dependent_canonical_turn",
-            [](const RoundCards& rc, int player_idx) {
-                const array<uint8_t, 6>& a = rc.getStageDependentCanonicalTurn(player_idx);
-                return vector<uint8_t>(a.begin(), a.end());
-            },
-            py::arg("player_idx")
-        )
-        .def(
-            "get_stage_dependent_canonical_river",
-            [](const RoundCards& rc, int player_idx) {
-                const array<uint8_t, 7>& a = rc.getStageDependentCanonicalRiver(player_idx);
-                return vector<uint8_t>(a.begin(), a.end());
-            },
+            py::arg("stage"),
             py::arg("player_idx")
         );
 

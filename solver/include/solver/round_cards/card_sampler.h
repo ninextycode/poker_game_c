@@ -2,7 +2,7 @@
 
 #include "hand_data/hand.h"
 #include "solver/round_cards/hand_range.h"
-#include "solver/rng.h"
+#include "solver/misc_utils/rng.h"
 #include <array>
 #include <cstdint>
 #include <optional>
@@ -18,17 +18,17 @@ using namespace std;
 
 class CardSampler {
 public:
-    // nullopt range means uniform over the alive cards after the 
-    // non-nullopt hands are sampled
-    // nullopt will *not* participate in the common sampling 
-    // with rejection of non-disjoint hands samples
-    // nullopt is sampled after the joint non-nullopt sample
+    // nullopt range means dead players
     explicit CardSampler(vector<optional<HandRange>> player_ranges, uint64_t seed);
+
+    // all ranges are uniform
     explicit CardSampler(int n_players, uint64_t seed);
 
     void seed(uint64_t s);
 
-    void sampleRoundCards(vector<Hand>& hands, array<uint8_t, 5>& community_cards);
+    void sampleCards(vector<Hand>& hands, vector<uint8_t>& community_cards);
+
+    void sampleHands(vector<Hand>& hands);
 
     void freezeHand(int player_idx, const Hand& hand);
     void freezeFlop(const array<uint8_t, 3>& flop);
@@ -40,27 +40,31 @@ private:
     static void markDead(array<bool, 52>& dead, uint8_t card);
     void rebuildFrozenDead();
 
-    void sampleRoundCardsUniform(
-        const array<bool, 52>& dead_before_hands,
-        vector<Hand>& hands,
-        array<uint8_t, 5>& community_cards
-    );
-    void sampleRoundCardsOneRangeRestUniform(
-        const array<bool, 52>& dead_before_hands,
-        int restricted_seat,
-        vector<Hand>& hands,
-        array<uint8_t, 5>& community_cards
-    );
-    void sampleRoundCardsProductReject(
-        const array<bool, 52>& dead_before_hands,
-        vector<Hand>& hands,
-        array<uint8_t, 5>& community_cards
+    void setFrozenHands(vector<Hand>& hands);
+    void setHandsCounts();
+
+    void sampleHands(
+        array<bool, 52>& dead,
+        vector<Hand>& hands
     );
 
-    void sampleCommunityNoDead(array<bool, 52>& dead, array<uint8_t, 5>& community_cards);
+    void sampleHandsUniform(
+        array<bool, 52>& dead,
+        vector<Hand>& hands
+    );
+    void sampleHandsOneRangeRestUniform(
+        array<bool, 52>& dead,
+        vector<Hand>& hands
+    );
+    void sampleHandsProductReject(
+        array<bool, 52>& dead,
+        vector<Hand>& hands
+    );
 
-    Hand sampleHandNoDead(const HandRange& range, const array<bool, 52>& dead);
-    Hand sampleUniformHandNoDead(const array<bool, 52>& dead);
+    void sampleCommunity(array<bool, 52>& dead, vector<uint8_t>& community_cards);
+
+    Hand sampleHand(const HandRange& range, const array<bool, 52>& dead);
+    Hand sampleUniformHand(const array<bool, 52>& dead);
     uint8_t sampleRandomCard(const array<bool, 52>& dead);
 
     static bool handUsesDeadCard(const Hand& hand, const array<bool, 52>& dead);
@@ -69,6 +73,10 @@ private:
     rng::SplitMix64 rng_;
     vector<optional<HandRange>> player_ranges_;
     int n_players_;
+    int n_frozen_players_;
+    int n_ranged_players_;
+    int n_uniform_players_;
+    int first_ranged_player_;
     vector<optional<Hand>> frozen_hands_;
     optional<array<uint8_t, 3>> frozen_;
     optional<uint8_t> frozen_turn_;

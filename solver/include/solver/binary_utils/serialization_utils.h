@@ -2,7 +2,8 @@
 
 #include "solver/mccfr/cfr_data.h"
 #include "solver/hollow_node/hollow_round_node.h"
-
+#include "solver/mixed_cards_node/mixed_cards_round_node.h"
+#include "solver/binary_utils/game_header.h"
 #include <concepts>
 #include <cstdint>
 #include <fstream>
@@ -17,11 +18,11 @@ concept SerializableInfoSetKey = requires(const IS& k, const vector<byte>& b) {
     { IS::deserialize(b) } -> same_as<IS>;
 };
 
-/** Prefix of a serialized hollow tree file: players, stack, betting rules (no nodes). */
-struct GameHeader {
-    int n_players = 0;
-    int starting_stack_bb = 0;
-    ActionIdAsChipsMapper::BetSizeRules bet_size_rules;
+
+
+struct MixedCardsGameTreeData {
+    GameHeader game_header;
+    shared_ptr<mixed_cards::MixedCardsRoundNode> root;
 };
 
 class SerializationUtils {
@@ -59,10 +60,24 @@ public:
     static ActionIdAsChipsMapper::BetSizeRules readRulesFromStream(ifstream& in);
 
     static void writeNodeToStream(ofstream& out, const HollowRoundNode& node);
+
     static DeserializeData readNodeFromStream(
         ifstream& in,
         shared_ptr<ClusterCardsKeyStore> cards_key_store,
         shared_ptr<PlayerEquityStore> player_equity_store
+    );
+
+    static uint64_t writeMixedNodesTreeToFile(
+        const string& path,
+        int n_players,
+        int starting_stack_bb,
+        const ActionIdAsChipsMapper::BetSizeRules& bet_size_rules,
+        const shared_ptr<mixed_cards::MixedCardsRoundNode>& root = nullptr
+    );
+
+    static MixedCardsGameTreeData readMixedNodesTreeFromFile(
+        const string& path,
+        shared_ptr<mixed_cards::CardsData> cards_data
     );
 };
 

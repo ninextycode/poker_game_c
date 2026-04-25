@@ -46,11 +46,16 @@ public:
         std::optional<std::array<uint8_t, 2>> frozen_hand_bb_;
         /** If set: when dealing seat 2 (UTG), only this hole combo is branched. */
         std::optional<std::array<uint8_t, 2>> frozen_hand_utg_;
+        /** If set: when dealing seat 0 (SB), only this hole combo is branched. */
+        std::optional<std::array<uint8_t, 2>> frozen_hand_sb_;
         /**
-         * With scripted_preflop_stage_bets_: use one arbitrary legal hole pair for seats
-         * 0,3,4,5 (SB, HJ, CO, BTN). They fold in the script; full enumeration explodes the tree
-         * without changing the BB vs UTG subtree payoffs for fixed board/hands.
+         * With scripted_preflop_stage_bets_: seats listed here get a single arbitrary legal hole
+         * sample (folded in the script; full enumeration would explode the tree without changing
+         * the active-seats postflop subtree payoffs for fixed board/hands). Default keeps seats
+         * 1 (BB) and 2 (UTG) active; set e.g. `{3,4,5}` to additionally keep seat 0 (SB) active
+         * for a 3-player postflop.
          */
+        std::vector<int> inactive_preflop_hole_deal_seats_{0, 3, 4, 5};
         bool collapse_inactive_preflop_hole_deals_ = true;
     };
 

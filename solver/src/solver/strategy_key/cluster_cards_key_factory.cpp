@@ -1,0 +1,28 @@
+#include "solver/straregy_key/cluster_cards_key_factory.h"
+
+#include <stdexcept>
+
+ClusterCardsKeyFactory::ClusterCardsKeyFactory(shared_ptr<const CardsClusterMap> cards_cluster_mapper)
+    : cards_cluster_mapper_(std::move(cards_cluster_mapper)) {}
+
+ClusterCardsKey ClusterCardsKeyFactory::createCardsKey(
+    const RoundCards& round_cards,
+    Stage stage,
+    int player_idx
+) const {
+    if (!cards_cluster_mapper_) {
+        throw invalid_argument("ClusterCardsKeyFactory: null cards cluster mapper");
+    }
+
+    const CardsClusterMap& m = *cards_cluster_mapper_;
+    vector<uint32_t> clusters;
+    clusters.reserve(4);
+
+    for (Stage s = Stage::PREFLOP; s < Stage::SHOWDOWN; s = Stage(s + 1)) {
+        if (stage >= s) {
+            uint64_t key = round_cards.getStateIndepId(s, player_idx);
+            clusters.push_back(m.getClusterByKey(s, key));
+        }
+    }
+    return ClusterCardsKey(std::move(clusters));
+}

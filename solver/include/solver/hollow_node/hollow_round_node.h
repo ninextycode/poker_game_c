@@ -7,11 +7,10 @@
 #include <unordered_map>
 #include "hand_data/pot.h"
 #include "solver/shared_data/cards_key_store.h"
-#include "solver/infoset_data/hash_action_key.h"
-#include "solver/infoset_data/infoset_key.h"
+#include "solver/straregy_key/hash_action_key.h"
+#include "solver/straregy_key/strategy_key.h"
 #include "solver/shared_data/player_equity_store.h"
-#include "solver/game_node/action_id_as_chips_rules.h"
-#include "solver/game_node/round_node.h"
+#include "solver/binary_utils/game_header.h"
 
 
 using namespace std;
@@ -55,9 +54,7 @@ struct DeserializeData {
 };
 
 struct GameTreeData {
-    int n_players;
-    int starting_stack_bb;
-    ActionIdAsChipsMapper::BetSizeRules bet_size_rules;
+    GameHeader game_header;
     shared_ptr<HollowRoundNode> root;
 };
 
@@ -65,7 +62,7 @@ class HollowActionNode : public HollowRoundNode {
 public:
     static constexpr uint8_t TYPE_TAG = 0;
 
-    using ISKey = InfoSetKey<ClusterCardsKey, HashActionKey>;
+    using SKey = StrategyKey<ClusterCardsKey, HashActionKey>;
     using CKeyStore = ClusterCardsKeyStore;
 
     HollowActionNode(
@@ -85,7 +82,7 @@ public:
 
     void addChild(int action, shared_ptr<HollowRoundNode> child);
 
-    ISKey getInfoSetKey() const;
+    SKey getInfoSetKey() const;
     const HashActionKey& getActionKey() const;
     const vector<shared_ptr<HollowRoundNode>>& getChildren() const;
     const vector<int>& getChildrenActions() const;

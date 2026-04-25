@@ -39,6 +39,7 @@ public:
     static void writeF32(ostream& out, float v);
 
     static void readExpectMagic8(istream& in, array<char, 8> const& expected, string_view context);
+    static bool readCheckMagic8(istream& in, array<char, 8> const& expected);
     static void writeMagic8(ostream& out, array<char, 8> const& magic);
     static void ensureNoTrailingData(istream& in, string_view context);
 

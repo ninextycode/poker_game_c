@@ -17,12 +17,12 @@ target_include_directories(solver PUBLIC
 )
 
 target_link_libraries(solver PUBLIC game_model)
-target_link_libraries(solver PUBLIC gtl)
 target_link_libraries(solver PUBLIC game_algorithms)
 target_link_libraries(solver PUBLIC CURL::libcurl)
 target_link_libraries(solver PUBLIC OpenMP::OpenMP_CXX)
 target_link_libraries(solver PUBLIC CLI11::CLI11)
 target_link_libraries(solver PUBLIC PTHASH)
+target_link_libraries(solver PUBLIC Eigen3::Eigen)
 
 # Create executables for all exec files
 file(GLOB EXEC_SOURCES "src/exec/*.cpp")

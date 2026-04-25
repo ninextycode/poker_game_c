@@ -6,7 +6,7 @@ list(FILTER GAMEMODEL_SOURCES EXCLUDE REGEX "src/exec/.*\.cpp$")
 list(FILTER GAMEMODEL_SOURCES EXCLUDE REGEX "src/tests/.*\.cpp$")
 list(FILTER GAMEMODEL_SOURCES EXCLUDE REGEX "src/pybind/.*\.cpp$")
 add_library(game_model SHARED ${GAMEMODEL_SOURCES})
-target_link_libraries(game_model PUBLIC ompeval)
+target_link_libraries(game_model PUBLIC ompeval gtl)
 find_package(Boost REQUIRED)
 
 

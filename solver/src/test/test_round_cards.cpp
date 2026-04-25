@@ -20,9 +20,10 @@ void expectHandMatchesCanonicalPreflop(const RoundCards& rc, int player_idx) {
         CanonicalFormCards::CanonicalFormType::STAGE_INDEPENDENT
     );
     ASSERT_EQ(ref.size(), 2u);
-    const Hand& h = rc.getCanonicalHandPreflop(player_idx);
-    EXPECT_EQ(static_cast<uint8_t>(h[0]), ref[0]);
-    EXPECT_EQ(static_cast<uint8_t>(h[1]), ref[1]);
+    vector<uint8_t> h = rc.getStageIndepCanonicalCards(Stage::PREFLOP, player_idx);
+    ASSERT_EQ(h.size(), 2u);
+    EXPECT_EQ(h[0], ref[0]);
+    EXPECT_EQ(h[1], ref[1]);
 }
 
 void expectFlopCanonicals(
@@ -41,8 +42,8 @@ void expectFlopCanonicals(
     ASSERT_EQ(ref_indep.size(), 5u);
     ASSERT_EQ(ref_dep.size(), 5u);
 
-    const array<uint8_t, 5>& st_indep = rc.getStageIndependentCanonicalFlop(player_idx);
-    const array<uint8_t, 5>& st_dep = rc.getStageDependentCanonicalFlop(player_idx);
+    vector<uint8_t> st_indep = rc.getStageIndepCanonicalCards(Stage::FLOP, player_idx);
+    vector<uint8_t> st_dep = rc.getStageDepCanonicalCards(Stage::FLOP, player_idx);
     for (int i = 0; i < 5; ++i) {
         EXPECT_EQ(st_indep[i], ref_indep[i]) << " flop indep idx " << i;
         EXPECT_EQ(st_dep[i], ref_dep[i]) << " flop dep idx " << i;
@@ -65,8 +66,8 @@ void expectTurnCanonicals(
     ASSERT_EQ(ref_indep.size(), 6u);
     ASSERT_EQ(ref_dep.size(), 6u);
 
-    const array<uint8_t, 6>& st_indep = rc.getStageIndependentCanonicalTurn(player_idx);
-    const array<uint8_t, 6>& st_dep = rc.getStageDependentCanonicalTurn(player_idx);
+    vector<uint8_t> st_indep = rc.getStageIndepCanonicalCards(Stage::TURN, player_idx);
+    vector<uint8_t> st_dep = rc.getStageDepCanonicalCards(Stage::TURN, player_idx);
     for (int i = 0; i < 6; ++i) {
         EXPECT_EQ(st_indep[i], ref_indep[i]) << " turn indep idx " << i;
         EXPECT_EQ(st_dep[i], ref_dep[i]) << " turn dep idx " << i;
@@ -89,8 +90,8 @@ void expectRiverCanonicals(
     ASSERT_EQ(ref_indep.size(), 7u);
     ASSERT_EQ(ref_dep.size(), 7u);
 
-    const array<uint8_t, 7>& st_indep = rc.getStageIndependentCanonicalRiver(player_idx);
-    const array<uint8_t, 7>& st_dep = rc.getStageDependentCanonicalRiver(player_idx);
+    vector<uint8_t> st_indep = rc.getStageIndepCanonicalCards(Stage::RIVER, player_idx);
+    vector<uint8_t> st_dep = rc.getStageDepCanonicalCards(Stage::RIVER, player_idx);
     for (int i = 0; i < 7; ++i) {
         EXPECT_EQ(st_indep[i], ref_indep[i]) << " river indep idx " << i;
         EXPECT_EQ(st_dep[i], ref_dep[i]) << " river dep idx " << i;
@@ -99,27 +100,27 @@ void expectRiverCanonicals(
 
 void expectFlopCanonicalsUnset(const RoundCards& rc, int player_idx) {
     for (int i = 0; i < 5; ++i) {
-        EXPECT_EQ(rc.getStageIndependentCanonicalFlop(player_idx)[static_cast<size_t>(i)], Card::NOT_SET)
+        EXPECT_EQ(rc.getStageIndepCanonicalCards(Stage::FLOP, player_idx)[static_cast<size_t>(i)], Card::NOT_SET)
             << " flop indep idx " << i;
-        EXPECT_EQ(rc.getStageDependentCanonicalFlop(player_idx)[static_cast<size_t>(i)], Card::NOT_SET)
+        EXPECT_EQ(rc.getStageDepCanonicalCards(Stage::FLOP, player_idx)[static_cast<size_t>(i)], Card::NOT_SET)
             << " flop dep idx " << i;
     }
 }
 
 void expectTurnCanonicalsUnset(const RoundCards& rc, int player_idx) {
     for (int i = 0; i < 6; ++i) {
-        EXPECT_EQ(rc.getStageIndependentCanonicalTurn(player_idx)[static_cast<size_t>(i)], Card::NOT_SET)
+        EXPECT_EQ(rc.getStageIndepCanonicalCards(Stage::TURN, player_idx)[static_cast<size_t>(i)], Card::NOT_SET)
             << " turn indep idx " << i;
-        EXPECT_EQ(rc.getStageDependentCanonicalTurn(player_idx)[static_cast<size_t>(i)], Card::NOT_SET)
+        EXPECT_EQ(rc.getStageDepCanonicalCards(Stage::TURN, player_idx)[static_cast<size_t>(i)], Card::NOT_SET)
             << " turn dep idx " << i;
     }
 }
 
 void expectRiverCanonicalsUnset(const RoundCards& rc, int player_idx) {
     for (int i = 0; i < 7; ++i) {
-        EXPECT_EQ(rc.getStageIndependentCanonicalRiver(player_idx)[static_cast<size_t>(i)], Card::NOT_SET)
+        EXPECT_EQ(rc.getStageIndepCanonicalCards(Stage::RIVER, player_idx)[static_cast<size_t>(i)], Card::NOT_SET)
             << " river indep idx " << i;
-        EXPECT_EQ(rc.getStageDependentCanonicalRiver(player_idx)[static_cast<size_t>(i)], Card::NOT_SET)
+        EXPECT_EQ(rc.getStageDepCanonicalCards(Stage::RIVER, player_idx)[static_cast<size_t>(i)], Card::NOT_SET)
             << " river dep idx " << i;
     }
 }
@@ -135,7 +136,7 @@ TEST(RoundCardsCanonicalTest, UpdateCardsMatchesDirectCanonicalComputation) {
     const uint8_t h1a = Card::cardStringToIndex("2c");
     const uint8_t h1b = Card::cardStringToIndex("3d");
 
-    array<uint8_t, 5> board{};
+    vector<uint8_t> board(5);
     board[0] = Card::cardStringToIndex("4h");
     board[1] = Card::cardStringToIndex("5s");
     board[2] = Card::cardStringToIndex("6c");
@@ -171,7 +172,7 @@ TEST(RoundCardsCanonicalTest, FlopBeforeHandsThenTurnRiverCascade) {
     };
     rc.setFlop(flop);
 
-    rc.setHands(
+    rc.setAliveHands(
         vector<Hand>{
             {Card::cardStringToIndex("Ah"), Card::cardStringToIndex("Qd")},
             {Card::cardStringToIndex("7c"), Card::cardStringToIndex("8d")},
@@ -196,7 +197,7 @@ TEST(RoundCardsCanonicalTest, ChangingHandsRecomputesPostflopCanonicals) {
     constexpr int n = 2;
     RoundCards rc(n);
 
-    array<uint8_t, 5> board{};
+    vector<uint8_t> board(5);
     board[0] = Card::cardStringToIndex("Kh");
     board[1] = Card::cardStringToIndex("Qd");
     board[2] = Card::cardStringToIndex("2c");
@@ -213,7 +214,7 @@ TEST(RoundCardsCanonicalTest, ChangingHandsRecomputesPostflopCanonicals) {
 
     expectFlopCanonicals(rc, 0, rc.getCards(Stage::FLOP, 0));
 
-    rc.setHands(
+    rc.setAliveHands(
         vector<Hand>{
             {Card::cardStringToIndex("Td"), Card::cardStringToIndex("Tc")},
             {Card::cardStringToIndex("7h"), Card::cardStringToIndex("8h")},
@@ -232,7 +233,7 @@ TEST(RoundCardsCanonicalTest, SetFlopKeepNextStagesFalseClearsTurnRiverAndCanoni
     constexpr int n = 2;
     RoundCards rc(n);
 
-    array<uint8_t, 5> board{};
+    vector<uint8_t> board(5);
     board[0] = Card::cardStringToIndex("2h");
     board[1] = Card::cardStringToIndex("3s");
     board[2] = Card::cardStringToIndex("4c");
@@ -280,7 +281,7 @@ TEST(RoundCardsCanonicalTest, SetTurnKeepNextStagesFalseClearsRiverAndCanonicals
     constexpr int n = 2;
     RoundCards rc(n);
 
-    array<uint8_t, 5> board{};
+    vector<uint8_t> board(5);
     board[0] = Card::cardStringToIndex("2h");
     board[1] = Card::cardStringToIndex("3s");
     board[2] = Card::cardStringToIndex("4c");
@@ -312,7 +313,7 @@ TEST(RoundCardsCanonicalTest, SetTurnKeepNextStagesFalseClearsRiverAndCanonicals
 
 TEST(RoundCardsCanonicalTest, ResetClearsHandsBoardAndCanonicals) {
     RoundCards rc(2);
-    array<uint8_t, 5> board{};
+    vector<uint8_t> board(5);
     board[0] = Card::cardStringToIndex("2h");
     board[1] = Card::cardStringToIndex("3s");
     board[2] = Card::cardStringToIndex("4c");
@@ -338,7 +339,10 @@ TEST(RoundCardsCanonicalTest, ResetClearsHandsBoardAndCanonicals) {
         EXPECT_EQ(rc.getPlayerHand(p)[0], Card::NOT_SET);
         EXPECT_EQ(rc.getPlayerHand(p)[1], Card::NOT_SET);
         for (int i = 0; i < 2; ++i) {
-            EXPECT_EQ(rc.getCanonicalHandPreflop(p)[static_cast<size_t>(i)], Card::NOT_SET);
+            EXPECT_EQ(
+                rc.getStageIndepCanonicalCards(Stage::PREFLOP, p)[static_cast<size_t>(i)],
+                Card::NOT_SET
+            );
         }
         expectFlopCanonicalsUnset(rc, p);
         expectTurnCanonicalsUnset(rc, p);
@@ -380,7 +384,7 @@ TEST(RoundCardsCanonicalTest, DeadPlayerSkipsHandAndCanonicalIndexing) {
 
     EXPECT_THROW(rc.setHand(1, Hand{Card::cardStringToIndex("As"), Card::cardStringToIndex("Kd")}), invalid_argument);
 
-    rc.setHands(
+    rc.setAliveHands(
         vector<Hand>{
             {Card::cardStringToIndex("2c"), Card::cardStringToIndex("3d")},
             {Card::cardStringToIndex("4h"), Card::cardStringToIndex("5s")},

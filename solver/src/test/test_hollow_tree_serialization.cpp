@@ -96,8 +96,9 @@ bool compareMetadata(
     const ActionIdAsChipsMapper::BetSizeRules& rules,
     const GameTreeData& data
 ) {
-    return data.n_players == n_players && data.starting_stack_bb == starting_stack_bb
-        && data.bet_size_rules == rules;
+    return data.game_header.n_players == n_players 
+        && data.game_header.starting_stack_bb == starting_stack_bb
+        && data.game_header.bet_size_rules == rules;
 }
 
 string tempTreeFilePath() {

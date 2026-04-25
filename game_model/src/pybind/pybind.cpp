@@ -9,6 +9,7 @@
 #include "pybind/py_observer.h"
 #include "combination.h"
 #include "hand_data/pot.h"
+#include "round_view/canonical_form_cards.h"
 
 #include <string>
 #include <pybind11/pybind11.h>
@@ -103,6 +104,23 @@ PYBIND11_MODULE(game_model_py, m) {
         .def("__str__", [](const Card &c) { return static_cast<string>(c); })
         .def_static("cardIndexToString", &Card::cardIndexToString)
         .def_static("cardStringToIndex", &Card::cardStringToIndex);
+
+    py::enum_<CanonicalFormCards::CanonicalFormType>(m, "CanonicalFormType")
+        .value("STAGE_DEPENDENT", CanonicalFormCards::CanonicalFormType::STAGE_DEPENDENT)
+        .value("STAGE_INDEPENDENT", CanonicalFormCards::CanonicalFormType::STAGE_INDEPENDENT)
+        .export_values();
+
+    py::class_<CanonicalFormCards>(m, "CanonicalFormCards", "Suit-isomorphism canonical forms (round_view).")
+        .def_static(
+            "cards_to_canonical_form",
+            [](const vector<uint8_t>& cards, CanonicalFormCards::CanonicalFormType form_type) {
+                return CanonicalFormCards::cardsToCanonicalForm(cards, form_type);
+            },
+            py::arg("cards"),
+            py::arg("canonical_form_type") = CanonicalFormCards::CanonicalFormType::STAGE_DEPENDENT,
+            "Single-player packed order matches RoundCards.get_cards: hole0, hole1, then community "
+            "for the street (len 2 preflop, 5 flop, 6 turn, 7 river). No opponent cards required."
+        );
           
     py::class_<Hand>(m, "Hand");  // expose array of 2 ints under alias "Hand"
         // .def("__getitem__", [](const Hand &h, size_t i) { return h[i]; } )

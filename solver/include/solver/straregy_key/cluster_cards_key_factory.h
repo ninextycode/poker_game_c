@@ -1,7 +1,7 @@
 #pragma once
 
-#include "solver/infoset_data/cluster_cards_key.h"
-#include "solver/infoset_data/cards_cluster_map.h"
+#include "solver/straregy_key/cluster_cards_key.h"
+#include "solver/straregy_key/cards_cluster_map.h"
 #include "solver/round_cards/round_cards.h"
 #include "solver/shared_data/cards_key_store.h"
 #include "hand_data/stage.h"

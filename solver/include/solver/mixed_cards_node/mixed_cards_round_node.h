@@ -1,128 +1,225 @@
 #pragma once
 
-#include "solver/game_node/round_node.h"
-#include "solver/round_cards/round_cards.h"
+#include "hand_data/pot.h"
+#include "solver/mixed_cards_node/mc_cards_data.h"
+#include <cstddef>
+#include <cstdint>
 #include <memory>
+#include <unordered_map>
+#include <vector>
 #include "round_view/action_history.h"
 
 using namespace std;
 
 
+namespace mixed_cards {
 
-class CardStorage {
-public:
-    CardStorage() { frozen_flop_cards_.fill(Card::NOT_SET); }
+struct MixedCardsDeserializeData;
 
-    void setFlop(array<uint8_t, 3> flop) {
-        for (uint8_t card : getFlop()) { dead_cards_mask_[card] = false; }
-        frozen_flop_cards_ = std::move(flop);
-        for (uint8_t card : getFlop()) { dead_cards_mask_[card] = true; }
-    }
-    void setHands(vector<Hand> hands) {
-        for (const Hand& hand : hands) { labelHandCardsDead(hand, false); }
-        sampled_hands_ = std::move(hands);
-        for (const Hand& hand : sampled_hands_) { labelHandCardsDead(hand, true); }
-    }
-
-    const Hand& getHand(int player_index) const { return sampled_hands_[player_index]; }
-    const array<uint8_t, 3>& getFlop() const { return frozen_flop_cards_; }
-
-    const array<bool, 52>& getDeadCardsMask() const { return dead_cards_mask_; }
-
-private:
-    void labelHandCardsDead(const Hand& hand, bool dead) {
-        for (uint8_t card : hand) { dead_cards_mask_[card] = dead; }
-    }
-
-    vector<Hand> sampled_hands_;
-    array<uint8_t, 3> frozen_flop_cards_;
-    array<bool, 52> dead_cards_mask_;
-};
-
-
-// Maps cards_index_ordered_fetch to actual card ids (0..51). 
-// Treat cards_index_ordered_fetch as a sequence of ranks in a shrinking deck: after each pick,
-// that card is removed, and the next number is a 0-based index into what is left 
-// (only among cards still alive for this deal sequence).
-// dead_cards_mask marks cards already out of play before this sequence.
-// Returns cards in the same order as the inputs.
-template<size_t N>
-array<uint8_t, N> getAliveCardsByIndex(
-    const array<uint8_t, N>& cards_index_ordered_fetch,
-    const array<bool, 52>& dead_cards_mask
-) {
-    array<uint8_t, N> cards_true_index;
-
-    for (size_t fetch_idx = 0; fetch_idx < N; ++fetch_idx) {
-        uint8_t card_index_fetch = cards_index_ordered_fetch[fetch_idx];
-        for (size_t prev_fetch_idx = 0; prev_fetch_idx < fetch_idx; ++prev_fetch_idx) {
-            // if now we are pulling a card that is in place or after one of
-            // the already-pulled cards, adjust the index of the new fetch by +1
-            // only prior picks (indices < fetch_idx): 
-            // the rest of cards_true_index is not filled yet
-            if (cards_true_index[prev_fetch_idx] <= card_index_fetch) { ++card_index_fetch; }
-        }
-        cards_true_index[fetch_idx] = card_index_fetch;
-    }
-    
-    array<int, 52> out_idx_for_alive_rank;
-    out_idx_for_alive_rank.fill(-1);
-    for (size_t i = 0; i < cards_true_index.size(); ++i) {
-        out_idx_for_alive_rank[cards_true_index[i]] = int(i);
-    }
-
-    array<uint8_t, N> fetched_alive_cards;
-    fetched_alive_cards.fill(Card::NOT_SET);
-    uint8_t alive_card_index = 0;
-    for (uint8_t card = 0; card < 52; ++card) {
-        if (dead_cards_mask[card]) { continue; }
-        int out_idx = out_idx_for_alive_rank[alive_card_index];
-        if (out_idx >= 0) { fetched_alive_cards[out_idx] = card; }
-        ++alive_card_index;
-    }
-
-    return fetched_alive_cards;
-}
-
-
+/*
+Nodes here represent the approach where the hands are sampled
+The preflop ranges, the preflop actions and a particular preflop are fixed
+The turn and river are considered through the full enumeration of the possible cards
+*/
 
 class MixedCardsRoundNode {
 public:
-    MixedCardsRoundNode();
+    MixedCardsRoundNode() = default;
+    virtual ~MixedCardsRoundNode() = default;
+
+    virtual bool isTerminal() const { return false; }
+    virtual bool isDecision() const { return false; }
+    virtual bool isChance() const { return false; }
+
+    virtual shared_ptr<MixedCardsRoundNode> getChildByAction(int action) const = 0;
+    virtual shared_ptr<MixedCardsRoundNode> getChildByIndex(size_t idx) const = 0;
+    virtual const vector<shared_ptr<MixedCardsRoundNode>>& getChildren() const = 0;
+    virtual const vector<int>& getLegalActions() const = 0;
+
+    virtual void setChildren(vector<int> actions, vector<shared_ptr<MixedCardsRoundNode>> children) = 0;
+    virtual void addChild(int action, shared_ptr<MixedCardsRoundNode> child) = 0;
+
+    virtual vector<byte> serialize() const = 0;
+    virtual uint8_t getTypeTag() const = 0;
+
+    uint64_t getMemoryAddressId() const {
+        return reinterpret_cast<uint64_t>(this);
+    }
+
+    /** `cards_data` is the shared deal context (same as when the tree was built); not stored in the wire format. */
+    static MixedCardsDeserializeData deserialize(
+        const vector<byte>& buf,
+        shared_ptr<CardsData> cards_data
+    );
 };
 
 
-class MCDecisionNode {
-public:
-    MCDecisionNode();
+struct MixedCardsDeserializeData {
+    uint64_t original_id_;
+    shared_ptr<MixedCardsRoundNode> node_;
+    vector<int> children_actions_;
+    vector<uint64_t> children_ids_;
 
-    vector<uint8_t> getCanonicalCards() const;
+    static void mergeChildren(
+        unordered_map<uint64_t, MixedCardsDeserializeData>& nodes
+    );
+};
+
+
+class DecisionNode : public MixedCardsRoundNode {
+public:
+    static constexpr uint8_t TYPE_TAG = 0;
+
+    bool isDecision() const override { return true; }
+
+    DecisionNode(
+        Stage stage, 
+        int player_index,
+        RoundActions action_history,
+        CardsDataView cards_data_view
+    );
+
+    int getPlayerIndex() const;
+    Stage getStage() const;
     const RoundActions& getActionHistory() const;
+    const CardsDataView& getCardsDataView() const;
+
+    void setChildren(vector<int> children_actions, vector<shared_ptr<MixedCardsRoundNode>> children) override;
+    void addChild(int action, shared_ptr<MixedCardsRoundNode> child) override;
+
+    const vector<shared_ptr<MixedCardsRoundNode>>& getChildren() const override;
+    const vector<int>& getLegalActions() const override;
+    shared_ptr<MixedCardsRoundNode> getChildByAction(int action) const override;
+    shared_ptr<MixedCardsRoundNode> getChildByIndex(size_t idx) const override;
+
+    uint8_t getTypeTag() const override { return TYPE_TAG; }
+
+    vector<byte> serialize() const override;
+    static MixedCardsDeserializeData deserialize(
+        const vector<byte>& bytes,
+        shared_ptr<CardsData> cards_data
+    );
 
 private:
+    Stage stage_;
+    int player_index_;
     RoundActions action_history_;
-
-    shared_ptr<Hand> sampled_hand_;
-    shared_ptr<array<uint8_t, 3>> frozen_flop_cards_;
-    uint8_t turn_card_live_index_ = Card::NOT_SET;
-    uint8_t river_card_live_index_ = Card::NOT_SET;
+    CardsDataView cards_data_view_;
+    vector<int> children_actions_;
+    vector<shared_ptr<MixedCardsRoundNode>> children_;
 };
 
-class MCChanceNode {
+
+class ChanceNode : public MixedCardsRoundNode {
 public:
-    MCChanceNode();
+    static constexpr uint8_t TYPE_TAG = 1;
+
+    bool isChance() const override { return true; }
+
+    shared_ptr<MixedCardsRoundNode> getChildByAction(int action) const override;
+    shared_ptr<MixedCardsRoundNode> getChildByIndex(size_t idx) const override;
+    const vector<shared_ptr<MixedCardsRoundNode>>& getChildren() const override;
+    const vector<int>& getLegalActions() const override;
+
+    void addChild(int action, shared_ptr<MixedCardsRoundNode> child) override;
+
+    void setChildren(vector<int> actions, vector<shared_ptr<MixedCardsRoundNode>> children) override;
+
+    uint8_t getTypeTag() const override { return TYPE_TAG; }
+
+    vector<byte> serialize() const override;
+    static MixedCardsDeserializeData deserialize(const vector<byte>& bytes);
+
+    /** Used by `MixedCardsDeserializeData::mergeChildren`; index matches serialized child order. */
+    void setChildAtIndexForDeserialize(size_t index, shared_ptr<MixedCardsRoundNode> child);
+
+    // uniform probability for all children
+    double getProbability() const { return children_.empty() ? 0.0 : 1.0 / children_.size(); }
+private:
+    vector<int> actions_;
+    vector<shared_ptr<MixedCardsRoundNode>> children_;
 };
 
-class MCTerminalNode {
+
+class TerminalNode : public MixedCardsRoundNode {
 public:
-    MCTerminalNode();
+
+    bool isTerminal() const override { return true; }
+
+    TerminalNode() = default;
+    ~TerminalNode() = default;
+
+    virtual vector<double> getRoundEV() const = 0;
+
+    shared_ptr<MixedCardsRoundNode> getChildByAction(int action) const override;
+    shared_ptr<MixedCardsRoundNode> getChildByIndex(size_t idx) const override;
+    const vector<shared_ptr<MixedCardsRoundNode>>& getChildren() const override;
+    const vector<int>& getLegalActions() const override;
+    void setChildren(
+        vector<int> actions,
+        vector<shared_ptr<MixedCardsRoundNode>> children
+    ) override;
+    void addChild(int action, shared_ptr<MixedCardsRoundNode> child) override;
+
+    vector<byte> serialize() const override = 0;
+    uint8_t getTypeTag() const override = 0;
+};
+
+
+class TerminalNodeEquity : public TerminalNode {
+public:
+    static constexpr uint8_t TYPE_TAG = 2;
+
+    TerminalNodeEquity(
+        const vector<Pot<double>>& contested_pots_bb,
+        const vector<double>& player_bets_bb,
+        shared_ptr<CardsData> cards_data,
+        uint8_t turn_live_index,
+        uint8_t river_live_index
+    );
+
+    vector<double> getRoundEV() const override;
+
+    uint8_t getTypeTag() const override { return TYPE_TAG; }
+
+    vector<byte> serialize() const override;
+    static MixedCardsDeserializeData deserialize(
+        const vector<byte>& bytes,
+        shared_ptr<CardsData> cards_data
+    );
 
 private:
-    vector<shared_ptr<Hand>> sampled_hands_;
-    shared_ptr<array<uint8_t, 3>> frozen_flop_cards_;
-    uint8_t turn_card_live_index_;
-    uint8_t river_card_live_index_;
+    shared_ptr<CardsData> cards_data_;
+    uint8_t turn_live_index_;
+    uint8_t river_live_index_;
+    vector<Pot<double>> contested_pots_bb_;
+    vector<double> negative_bets_bb_;
 };
 
+
+class TerminalNodeFold : public TerminalNode {
+public:
+    static constexpr uint8_t TYPE_TAG = 3;
+
+    TerminalNodeFold(
+        const vector<Pot<double>>& contested_pots_bb,
+        int winner_idx,
+        const vector<double>& player_bets_bb
+    );
+
+    vector<double> getRoundEV() const override;
+
+    uint8_t getTypeTag() const override { return TYPE_TAG; }
+
+    vector<byte> serialize() const override;
+    static MixedCardsDeserializeData deserialize(const vector<byte>& bytes);
+
+private:
+    explicit TerminalNodeFold(vector<double> equity_bb);
+
+    vector<double> equity_;
+};
+
+}  // namespace mixed_cards
 
 

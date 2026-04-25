@@ -4,8 +4,10 @@
 #include "round_view/round_data.h"
 #include "solver/game_node/action_id_as_chips_rules.h"
 #include "hand_data/stage.h"
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <format>
 #include <iomanip>
 #include <sstream>
 #include <stdexcept>
@@ -98,7 +100,105 @@ RoundNode::ActionType RoundNode::getActionType(
 }
 
 
+shared_ptr<const RoundNode> RoundNode::applyInitialActions(
+    double starting_stack,
+    int n_players,
+    shared_ptr<ActionIdAsChipsMapper> bet_size_rules,
+    vector<Hand> hands,
+    vector<int> preflop_bets,
+    optional<array<uint8_t, 3>> flop,
+    vector<int> flop_bets,
+    uint8_t turn,
+    vector<int> turn_bets,
+    uint8_t river,
+    vector<int> river_bets
+) {
+    shared_ptr<const RoundNode> cur = make_shared<RoundNode>(
+        starting_stack, n_players, bet_size_rules
+    );
 
+    vector<bool> has_data {
+        !hands.empty(),
+        !preflop_bets.empty(),
+        flop.has_value(),
+        !flop_bets.empty(),
+        turn != Card::NOT_SET,
+        !turn_bets.empty(),
+        river != Card::NOT_SET,
+        !river_bets.empty()
+    };
+
+    // check that there are no "true" values after the first "false" value
+    for (size_t i = 0; i < has_data.size(); ++i) {
+        if (!has_data[i]) {
+            for (size_t j = i + 1; j < has_data.size(); ++j) {
+                if (has_data[j]) {
+                    throw logic_error("Earlier stage data is missing, but later stage data is present");
+                }
+            }
+        }
+    }
+
+    if (hands.empty()) {
+        return cur;
+    }
+
+    if (int(hands.size()) != n_players) {
+        throw logic_error("RoundNode::applyInitialActions: hands must be empty or have n_players elements");
+    }
+
+    for (int p = 0; p < n_players; ++p) {
+        bool skip_deal = hands[p] == EMPTY_HAND;
+        if (skip_deal) {
+            cur = cur->skipDealHand();
+        } else {
+            int action = hands[p].sorted().toBase52();
+            cur = cur->applyActionTyped(action);
+        }
+    }
+
+    if (!preflop_bets.empty()) {
+        cur = cur->applyStageBets(preflop_bets);
+    } else {
+        return cur;
+    }
+
+    if (flop.has_value()) {
+        array<uint8_t, 3> flop_cards = *flop;
+        sort(flop_cards.begin(), flop_cards.end());
+        int action = flop_cards[0] * 52 * 52 + flop_cards[1] * 52 + flop_cards[2];
+        cur = cur->applyActionTyped(action);
+    } else {
+        return cur; 
+    }
+
+    if (!flop_bets.empty()) {
+        cur = cur->applyStageBets(flop_bets);
+    } else {
+        return cur;
+    }
+
+    if (turn != Card::NOT_SET) {
+        cur = cur->applyActionTyped(turn);
+    } else {
+        return cur;
+    }
+
+    if (river != Card::NOT_SET) {
+        int action = river;
+        cur = cur->applyActionTyped(action);
+    } else {
+        return cur;
+    }
+
+    if (!river_bets.empty()) {
+        cur = cur->applyStageBets(river_bets);
+    } else {
+        return cur;
+    }
+
+    return cur;
+}
 
 RoundNode::RoundNode(
     double starting_stack, int n_players,
@@ -320,6 +420,22 @@ void RoundNode::applyActionToRound(
     ActionType action_type,
     int action_id
 ) const {
+    if (
+        !skip_legal_action_check_
+        && ranges::find(legal_actions_, action_id) == legal_actions_.end()
+    ) {
+        if (action_type == ActionType::END) {
+            throw logic_error("RoundNode::applyActionToRound: cannot apply action to end node");
+        } else {
+            throw logic_error(format(
+                "RoundNode::applyActionToRound: action {} is not in legal actions "
+                "(legal_actions_count={})",
+                action_id,
+                legal_actions_.size()
+            ));
+        }
+    }
+
     switch (action_type) {
     case ActionType::DEAL_HAND:
         dealHand(update_round, update_available_cards, action_id);
@@ -365,7 +481,7 @@ RoundInfoSet RoundNode::getCurrentPlayerInfoSet() const {
     return RoundInfoSet(
         view.getCurrentPlayerHand(),
         view.getCommunityCards(),
-        view.getRoundActions()
+        view.getVoluntaryActionHistory()
     );
 }
 
@@ -688,7 +804,7 @@ void RoundNode::collectBet(
 
     if (bet_result.bet_type < 0) {
         throw runtime_error(
-            "Illegal bet, code " + to_string(bet_result.bet_type)
+            "Illegal bet, code " + betTypeToString(bet_result.bet_type)
         );
     }
 }

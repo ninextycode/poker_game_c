@@ -35,6 +35,32 @@ void CardSampler::markDead(array<bool, 52>& dead, uint8_t card) {
     dead[card] = true;
 }
 
+CardSampler::CardSampler(int n_players, uint64_t seed)
+    : CardSampler(vector<optional<HandRange>>(n_players, HandRange::createUnifromRange()), seed) {
+}
+
+CardSampler::CardSampler(
+    vector<optional<HandRange>> player_ranges,
+    uint64_t seed
+) :
+    rng_(seed),
+    player_ranges_(std::move(player_ranges)),
+    n_players_(player_ranges_.size()),
+    n_frozen_players_(0),
+    n_ranged_players_(0),
+    n_uniform_players_(0),
+    first_ranged_player_(-1)
+{
+    if (player_ranges_.size() > 10) {
+        throw invalid_argument("CardSampler: number of players must be at most 10");
+    }
+    
+    frozen_hands_.assign(static_cast<size_t>(n_players_), nullopt);
+
+    setHandsCounts();
+    rebuildFrozenDead();
+}
+
 void CardSampler::rebuildFrozenDead() {
     frozen_dead_.fill(false);
     for (const optional<Hand>& fixed : frozen_hands_) {
@@ -56,19 +82,28 @@ void CardSampler::rebuildFrozenDead() {
     }
 }
 
-CardSampler::CardSampler(int n_players, uint64_t seed)
-    : CardSampler(vector<optional<HandRange>>(n_players, nullopt), seed) {
-}
+void CardSampler::setHandsCounts() {
+    n_frozen_players_ = 0;
+    n_ranged_players_ = 0;
+    n_uniform_players_ = 0;
+    first_ranged_player_ = -1;
 
-CardSampler::CardSampler(vector<optional<HandRange>> player_ranges, uint64_t seed)
-    : rng_(seed),
-      player_ranges_(std::move(player_ranges)),
-      n_players_(player_ranges_.size()) {
-    if (player_ranges_.size() > 10) {
-        throw invalid_argument("CardSampler: number of players must be at most 10");
+    for (int seat = 0; seat < n_players_; ++seat) {
+        if (frozen_hands_[seat]) {
+            ++n_frozen_players_;
+        } else {
+            if (player_ranges_[seat]) {
+                if (player_ranges_[seat]->isUniform()) {
+                    ++n_uniform_players_;
+                } else {
+                    ++n_ranged_players_;
+                    if (first_ranged_player_ == -1) {
+                        first_ranged_player_ = seat;
+                    }
+                }
+            }
+        }
     }
-    frozen_hands_.assign(static_cast<size_t>(n_players_), nullopt);
-    rebuildFrozenDead();
 }
 
 void CardSampler::seed(uint64_t s) {
@@ -81,6 +116,7 @@ void CardSampler::freezeHand(int player_idx, const Hand& hand) {
     }
     frozen_hands_[player_idx] = hand;
     rebuildFrozenDead();
+    setHandsCounts();
 }
 
 void CardSampler::freezeFlop(const array<uint8_t, 3>& flop) {
@@ -106,13 +142,14 @@ void CardSampler::unfreezeAll() {
     frozen_turn_.reset();
     frozen_river_.reset();
     rebuildFrozenDead();
+    setHandsCounts();
 }
 
 bool CardSampler::handUsesDeadCard(const Hand& hand, const array<bool, 52>& dead) {
     return dead[hand[0]] || dead[hand[1]];
 }
 
-Hand CardSampler::sampleHandNoDead(const HandRange& range, const array<bool, 52>& dead) {
+Hand CardSampler::sampleHand(const HandRange& range, const array<bool, 52>& dead) {
     double total = 0.0;
     for (size_t index = 0; index < 1326; ++index) {
         const Hand candidate = HandRange::getHandByIndex(index);
@@ -123,7 +160,7 @@ Hand CardSampler::sampleHandNoDead(const HandRange& range, const array<bool, 52>
     }
     if (total <= 0.0) {
         throw runtime_error(
-            "CardSampler::sampleHandNoDead: no hand left after masking to frozen cards"
+            "CardSampler::sampleHand: no hand left after masking to frozen cards"
         );
     }
 
@@ -142,10 +179,10 @@ Hand CardSampler::sampleHandNoDead(const HandRange& range, const array<bool, 52>
             return candidate;
         }
     }
-    throw runtime_error("CardSampler::sampleHandNoDead: internal error");
+    throw runtime_error("CardSampler::sampleHand: internal error");
 }
 
-Hand CardSampler::sampleUniformHandNoDead(const array<bool, 52>& dead) {
+Hand CardSampler::sampleUniformHand(const array<bool, 52>& dead) {
     int feasible_count = 0;
     for (size_t index = 0; index < 1326; ++index) {
         const Hand candidate = HandRange::getHandByIndex(index);
@@ -155,7 +192,7 @@ Hand CardSampler::sampleUniformHandNoDead(const array<bool, 52>& dead) {
     }
     if (feasible_count == 0) {
         throw runtime_error(
-            "CardSampler::sampleUniformHandNoDead: no hand avoids frozen cards"
+            "CardSampler::sampleUniformHand: no hand avoids frozen cards"
         );
     }
 
@@ -175,200 +212,123 @@ Hand CardSampler::sampleUniformHandNoDead(const array<bool, 52>& dead) {
         --which;
     }
 
-    throw runtime_error("CardSampler::sampleUniformHandNoDead: internal error");
+    throw runtime_error("CardSampler::sampleUniformHand: internal error");
 }
 
-void CardSampler::sampleCommunityNoDead(array<bool, 52>& dead, array<uint8_t, 5>& board) {
-    if (frozen_) {
-        const array<uint8_t, 3>& flop = *frozen_;
-        board[0] = flop[0];
-        board[1] = flop[1];
-        board[2] = flop[2];
-    } else {
-        board[0] = sampleRandomCard(dead);
-        markDead(dead, board[0]);
-        board[1] = sampleRandomCard(dead);
-        markDead(dead, board[1]);
-        board[2] = sampleRandomCard(dead);
-        markDead(dead, board[2]);
-    }
 
-    if (frozen_turn_) {
-        board[3] = *frozen_turn_;
-    } else {
-        board[3] = sampleRandomCard(dead);
-        markDead(dead, board[3]);
-    }
+void CardSampler::sampleHands(vector<Hand>& hands) {
+    array<bool, 52> dead = frozen_dead_;
+    sampleHands(dead, hands);
+}
 
-    if (frozen_river_) {
-        board[4] = *frozen_river_;
+
+void CardSampler::sampleHands(array<bool, 52>& dead, vector<Hand>& hands) {
+    hands.assign(n_players_, EMPTY_HAND);
+
+    setFrozenHands(hands);
+
+    if (n_uniform_players_ == n_players_) {
+        sampleHandsUniform(dead, hands);
+    } else if (n_ranged_players_ == 1) {
+        sampleHandsOneRangeRestUniform(dead, hands);
     } else {
-        board[4] = sampleRandomCard(dead);
-        markDead(dead, board[4]);
+        sampleHandsProductReject(dead, hands);
+    }
+}
+
+void CardSampler::sampleCards(vector<Hand>& hands, vector<uint8_t>& community_cards) {
+    array<bool, 52> dead = frozen_dead_;
+    sampleHands(dead, hands);
+    sampleCommunity(dead, community_cards);
+}
+
+
+void CardSampler::setFrozenHands(vector<Hand>& hands) {
+    for (int seat = 0; seat < n_players_; ++seat) {
+        if (frozen_hands_[seat]) {
+            hands[seat] = *frozen_hands_[seat];
+        }
     }
 }
 
 // One joint uniform deal: shuffle the live deck, then deal player hands and any unfrozen
 // board streets in order.
-void CardSampler::sampleRoundCardsUniform(
-    const array<bool, 52>& dead_before_hands,
-    vector<Hand>& hands,
-    array<uint8_t, 5>& community_cards
+// dead array gets updated in place with the dead cards
+void CardSampler::sampleHandsUniform(
+    array<bool, 52>& dead,
+    vector<Hand>& hands
 ) {
-    int hand_cards_to_draw = 0;
-    for (int seat = 0; seat < n_players_; ++seat) {
-        if (!frozen_hands_[seat]) {
-            hand_cards_to_draw += 2;
-        }
-    }
-
-    int board_cards_to_draw = 0;
-    if (!frozen_) {
-        board_cards_to_draw += 3;
-    }
-    if (!frozen_turn_) {
-        board_cards_to_draw += 1;
-    }
-    if (!frozen_river_) {
-        board_cards_to_draw += 1;
-    }
-
-    const int draw_count = hand_cards_to_draw + board_cards_to_draw;
-
-    array<uint8_t, 52> deck{};
-    uint8_t deck_size = 0;
-    for (uint8_t card = 0; card < 52; ++card) {
-        if (!dead_before_hands[card]) {
-            deck[deck_size++] = card;
-        }
-    }
-
-    if (static_cast<int>(deck_size) < draw_count) {
-        throw logic_error("CardSampler::sampleRoundCardsUniform: not enough live cards");
-    }
-
-    for (int i = 0; i < draw_count; ++i) {
-        const uint32_t span = static_cast<uint32_t>(deck_size) - static_cast<uint32_t>(i);
-        const uint32_t j =
-            i + static_cast<uint32_t>(rng_.uniform01() * static_cast<double>(span));
-        std::swap(deck[i], deck[j]);
-    }
-
-    int next = 0;
-
     for (int seat = 0; seat < n_players_; ++seat) {
         if (frozen_hands_[seat]) { continue; }
-        hands[seat] = Hand{deck[next], deck[next + 1]};
-        next += 2;
-    }
-
-    if (!frozen_) {
-        community_cards[0] = deck[next++];
-        community_cards[1] = deck[next++];
-        community_cards[2] = deck[next++];
-    } else {
-        const array<uint8_t, 3>& flop = *frozen_;
-        community_cards[0] = flop[0];
-        community_cards[1] = flop[1];
-        community_cards[2] = flop[2];
-    }
-
-    if (!frozen_turn_) {
-        community_cards[3] = deck[next++];
-    } else {
-        community_cards[3] = *frozen_turn_;
-    }
-
-    if (!frozen_river_) {
-        community_cards[4] = deck[next++];
-    } else {
-        community_cards[4] = *frozen_river_;
+        if (player_ranges_[seat].has_value()) {
+            hands[seat] = sampleUniformHand(dead);
+            markDead(dead, hands[seat][0]);
+            markDead(dead, hands[seat][1]);
+        }
     }
 }
 
 // Restricted seat: weighted marginal restricted to frozen cards (zero bad combos, renormalize).
 // Other seats: uniform over the remaining deck (one shuffle, deal in order).
-void CardSampler::sampleRoundCardsOneRangeRestUniform(
-    const array<bool, 52>& dead_before_hands,
-    int restricted_seat,
-    vector<Hand>& hands,
-    array<uint8_t, 5>& community_cards
+// dead array gets updated in place with the dead cards
+void CardSampler::sampleHandsOneRangeRestUniform(
+    array<bool, 52>& dead,
+    vector<Hand>& hands
 ) {
-    array<bool, 52> dead = dead_before_hands;
 
-    const HandRange& range = *player_ranges_[restricted_seat];
-    hands[restricted_seat] = sampleHandNoDead(range, dead_before_hands);
-    markDead(dead, hands[restricted_seat][0]);
-    markDead(dead, hands[restricted_seat][1]);
+    if (first_ranged_player_ < 0) {
+        throw runtime_error(
+            "CardSampler::sampleHandsOneRangeRestUniform: no non-uniform range seat"
+        );
+    }
 
-    int uniform_hand_cards = 0;
+    const HandRange& range = *player_ranges_[first_ranged_player_];
+    hands[first_ranged_player_] = sampleHand(range, dead);
+    markDead(dead, hands[first_ranged_player_][0]);
+    markDead(dead, hands[first_ranged_player_][1]);
+
     for (int seat = 0; seat < n_players_; ++seat) {
         if (frozen_hands_[seat]) {
             continue;
         }
-        if (seat == restricted_seat) {
+        if (seat == first_ranged_player_) {
             continue;
         }
-        uniform_hand_cards += 2;
-    }
-
-    array<uint8_t, 52> deck{};
-    uint8_t deck_size = 0;
-    for (uint8_t card = 0; card < 52; ++card) {
-        if (!dead[card]) {
-            deck[deck_size++] = card;
-        }
-    }
-
-    if (static_cast<int>(deck_size) < uniform_hand_cards) {
-        throw logic_error("CardSampler::sampleRoundCardsOneRangeRestUniform: not enough live cards");
-    }
-
-    for (int i = 0; i < uniform_hand_cards; ++i) {
-        const uint32_t span = static_cast<uint32_t>(deck_size) - static_cast<uint32_t>(i);
-        const uint32_t j =
-            i + static_cast<uint32_t>(rng_.uniform01() * static_cast<double>(span));
-        std::swap(deck[i], deck[j]);
-    }
-
-    int next = 0;
-    for (int seat = 0; seat < n_players_; ++seat) {
-        if (frozen_hands_[static_cast<size_t>(seat)]) {
+        if (!player_ranges_[seat].has_value()) {
             continue;
         }
-        if (seat == restricted_seat) {
-            continue;
+        if (!player_ranges_[seat]->isUniform()) {
+            throw runtime_error(
+                "CardSampler::sampleHandsOneRangeRestUniform: expected at most one weighted seat"
+            );
         }
-        hands[static_cast<size_t>(seat)] =
-            Hand{deck[static_cast<size_t>(next)], deck[static_cast<size_t>(next + 1)]};
-        next += 2;
-    }
 
-    for (int seat = 0; seat < n_players_; ++seat) {
-        markDead(dead, hands[static_cast<size_t>(seat)][0]);
-        markDead(dead, hands[static_cast<size_t>(seat)][1]);
+        hands[seat] = sampleUniformHand(dead);
+        markDead(dead, hands[seat][0]);
+        markDead(dead, hands[seat][1]);
     }
-
-    sampleCommunityNoDead(dead, community_cards);
 }
 
-// Frozen hands are fixed and already in dead_before_hands. Seats with a HandRange draw
+// Frozen hands are fixed and already in dead. Seats with a non-uniform HandRange draw
 // conditioned on the dead set; rejection enforces pairwise disjointness only among
-// non-nullopt draws.
-// nullopt seats are uniform over the remaining deck after those
-// hands are fixed (no rejection among nullopt draws).
-void CardSampler::sampleRoundCardsProductReject(
-    const array<bool, 52>& dead_before_hands,
-    vector<Hand>& hands,
-    array<uint8_t, 5>& community_cards
+// non-uniform ranged draws.
+// uniform ranged seats are uniform over the remaining deck 
+// no rejection among uniform ranged draws
+// dead array gets updated in place with the dead cards
+void CardSampler::sampleHandsProductReject(
+    array<bool, 52>& dead,
+    vector<Hand>& hands
 ) {
     constexpr int k_max_attempts = 500000;
 
-    vector<bool> is_frozen(static_cast<size_t>(n_players_));
-    vector<bool> has_range(static_cast<size_t>(n_players_));
+    vector<bool> is_frozen(n_players_);
+    vector<bool> has_non_uniform_range(n_players_);
     for (int seat = 0; seat < n_players_; ++seat) {
         is_frozen[seat] = (frozen_hands_[seat] != nullopt);
-        has_range[seat] = !is_frozen[seat] && (player_ranges_[seat] != nullopt);
+        has_non_uniform_range[seat] = 
+            !is_frozen[seat] 
+            && player_ranges_[seat].has_value()
+            && !player_ranges_[seat]->isUniform();
     }
 
     bool success = false;
@@ -379,12 +339,12 @@ void CardSampler::sampleRoundCardsProductReject(
                 hands[seat] = *frozen_hands_[seat];
                 continue;
             }
-            if (has_range[seat]) {
-                hands[seat] = sampleHandNoDead(*player_ranges_[seat], dead_before_hands);
+            if (has_non_uniform_range[seat]) {
+                hands[seat] = sampleHand(*player_ranges_[seat], dead);
             }
         }
 
-        if (areHandsDisjoint(hands, has_range)) { 
+        if (areHandsDisjoint(hands, has_non_uniform_range)) { 
             success = true;
             break;
         }
@@ -396,82 +356,83 @@ void CardSampler::sampleRoundCardsProductReject(
         );
     }
 
-    array<bool, 52> dead = dead_before_hands;
     for (int seat = 0; seat < n_players_; ++seat) {
         if (is_frozen[seat]) { continue; } // frozen hands are already in dead_before_hands
-        if (has_range[seat]) {
+        if (has_non_uniform_range[seat]) {
             markDead(dead, hands[seat][0]);
             markDead(dead, hands[seat][1]);
         }
     }
 
-    // sample nullopt hands uniformly over the remaining deck
+    // sample remaining uniform-range seats over the remaining deck (non-uniform already set)
     for (int seat = 0; seat < n_players_; ++seat) {
-        if (has_range[seat]) { continue; }
-        hands[seat] = sampleUniformHandNoDead(dead);
-        markDead(dead, hands[seat][0]);
-        markDead(dead, hands[seat][1]);
-    }
-
-    sampleCommunityNoDead(dead, community_cards);
-}
-
-void CardSampler::sampleRoundCards(vector<Hand>& hands, array<uint8_t, 5>& community_cards) {
-    hands.clear();
-    hands.resize(static_cast<size_t>(n_players_));
-
-    array<bool, 52> dead_before_hands = frozen_dead_;
-
-    for (int seat = 0; seat < n_players_; ++seat) {
-        const optional<Hand>& fixed = frozen_hands_[seat];
-        if (fixed) { hands[seat] = *fixed; }
-    }
-
-    int restricted_count = 0;
-    int only_restricted_seat = -1;
-    for (int seat = 0; seat < n_players_; ++seat) {
-        if (frozen_hands_[seat]) { continue; }
-        if (player_ranges_[seat]) {
-            ++restricted_count;
-            only_restricted_seat = seat;
+        if (
+            !is_frozen[seat]
+            && player_ranges_[seat].has_value()
+            && player_ranges_[seat]->isUniform()
+        ) {
+            hands[seat] = sampleUniformHand(dead);
+            markDead(dead, hands[seat][0]);
+            markDead(dead, hands[seat][1]);
         }
     }
+}
 
-    if (restricted_count == 0) {
-        sampleRoundCardsUniform(dead_before_hands, hands, community_cards);
-        return;
-    } else if (restricted_count == 1) {
-        sampleRoundCardsOneRangeRestUniform(dead_before_hands, only_restricted_seat, hands, community_cards);
-        return;
+
+void CardSampler::sampleCommunity(array<bool, 52>& dead, vector<uint8_t>& community_cards) {
+    community_cards.resize(5);
+    if (frozen_) {
+        const array<uint8_t, 3>& flop = *frozen_;
+        community_cards[0] = flop[0];
+        community_cards[1] = flop[1];
+        community_cards[2] = flop[2];
     } else {
-        sampleRoundCardsProductReject(dead_before_hands, hands, community_cards);
+        community_cards[0] = sampleRandomCard(dead);
+        markDead(dead, community_cards[0]);
+        community_cards[1] = sampleRandomCard(dead);
+        markDead(dead, community_cards[1]);
+        community_cards[2] = sampleRandomCard(dead);
+        markDead(dead, community_cards[2]);
+    }
+
+    if (frozen_turn_) {
+        community_cards[3] = *frozen_turn_;
+    } else {
+        community_cards[3] = sampleRandomCard(dead);
+        markDead(dead, community_cards[3]);
+    }
+
+    if (frozen_river_) {
+        community_cards[4] = *frozen_river_;
+    } else {
+        community_cards[4] = sampleRandomCard(dead);
+        markDead(dead, community_cards[4]);
     }
 }
 
 uint8_t CardSampler::sampleRandomCard(const array<bool, 52>& dead) {
-    int live = 0;
+    int n_live = 0;
     for (uint8_t card = 0; card < 52; ++card) {
         if (!dead[card]) {
-            ++live;
+            ++n_live;
         }
     }
-    if (live == 0) {
+    if (n_live == 0) {
         throw logic_error("CardSampler::sampleRandomCard: no cards left");
     }
 
-    int pick = static_cast<int>(rng_.uniform01() * static_cast<double>(live));
-    if (pick >= live) {
-        pick = live - 1;
-    }
+    int pick = static_cast<int>(rng_.uniform01() * static_cast<double>(n_live));
+    if (pick >= n_live) { pick = n_live - 1; }
 
+    int live_idx = 0;
     for (uint8_t card = 0; card < 52; ++card) {
         if (dead[card]) {
             continue;
         }
-        if (pick == 0) {
+        if (live_idx == pick) {
             return card;
         }
-        --pick;
+        ++live_idx;
     }
 
     throw runtime_error("CardSampler::sampleRandomCard: internal error");

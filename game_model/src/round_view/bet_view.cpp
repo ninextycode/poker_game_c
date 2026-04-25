@@ -13,7 +13,7 @@ bool BetView::onlyCallOrFold() const {
     return data_ref().only_call_possible_;
 }
 
-BetType BetView::decideBetType(int player_idx, int amount) const {
+BetType BetView::decideBetType(int player_idx, int increment) const {
     if (data_ref().stage_ == SHOWDOWN || data_ref().n_players_not_folded_ == 1) {
         return WRONG_STATE;
     }
@@ -22,27 +22,27 @@ BetType BetView::decideBetType(int player_idx, int amount) const {
         return WRONG_STATE;
     }
 
-    if (amount > data_ref().players_data_.stack[player_idx]) {
+    if (increment > data_ref().players_data_.stack[player_idx]) {
         return WRONG_VALUE;
     }
 
-    if (amount < 0) {
-        if (amount == -1) {
+    if (increment < 0) {
+        if (increment == -1) {
             return FOLD;
         } else {
             return WRONG_VALUE;
         }
     }
 
-    int potential_total_round_bet = getPlayerBetChipsCurrentStage(player_idx) + amount;
-    bool is_allin = amount == data_ref().players_data_.stack[player_idx];
+    int potential_total_round_bet = getPlayerBetChipsCurrentStage(player_idx) + increment;
+    bool is_allin = increment == data_ref().players_data_.stack[player_idx];
     bool is_check_or_call = potential_total_round_bet <= data_ref().to_call_;
 
     if (!is_check_or_call && onlyCallOrFold()) {
         return WRONG_VALUE;
     }
 
-    bool is_first_bet_of_this_stage = data_ref().to_call_ == 0 && amount > 0;
+    bool is_first_bet_of_this_stage = data_ref().to_call_ == 0 && increment > 0;
 
     bool valid_value = validateBetValue(potential_total_round_bet, is_allin);
     if (!valid_value) {
@@ -69,7 +69,7 @@ BetType BetView::decideBetType(int player_idx, int amount) const {
         } else if (data_ref().need_big_blind_) {
             return BIG_BLIND;
         } else if (is_check_or_call) {
-            return (amount == 0) ? CHECK : CALL;
+            return (increment == 0) ? CHECK : CALL;
         } else if (is_first_bet_of_this_stage) {
             return BET;
         } else {
@@ -78,7 +78,7 @@ BetType BetView::decideBetType(int player_idx, int amount) const {
     }
 }
 
-void BetView::collectBet(int player_idx, int amount, BetType bet_type) {
+void BetView::collectBet(int player_idx, int increment, BetType bet_type) {
     // process the bet effect on the stacks and the round betting
     // needs to be called before turn_order_view_ processes the bet
     
@@ -92,9 +92,9 @@ void BetView::collectBet(int player_idx, int amount, BetType bet_type) {
         data_ref().need_big_blind_ = false;
     }
 
-    data_ref().current_round_player_bets_[player_idx] += amount;
-    data_ref().total_player_bets_[player_idx] += amount;
-    data_ref().players_data_.stack[player_idx] -= amount;
+    data_ref().current_round_player_bets_[player_idx] += increment;
+    data_ref().total_player_bets_[player_idx] += increment;
+    data_ref().players_data_.stack[player_idx] -= increment;
 
     bool is_allin_not_blind = \
         bet_type == ALLIN_CALL ||

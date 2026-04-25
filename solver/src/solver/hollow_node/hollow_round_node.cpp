@@ -63,10 +63,10 @@ void HollowActionNode::addChild(int action, shared_ptr<HollowRoundNode> child) {
 }
 
 
-HollowActionNode::ISKey HollowActionNode::getInfoSetKey() const {
+HollowActionNode::SKey HollowActionNode::getInfoSetKey() const {
     ClusterCardsKey cards_key = cards_key_store_->getCardsKey(current_stage_, current_player_idx_);
     
-    return ISKey(cards_key, action_key_);
+    return SKey(cards_key, action_key_);
 }
 
 

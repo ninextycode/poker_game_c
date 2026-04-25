@@ -1,5 +1,5 @@
-#include "solver/infoset_data/hash_action_key.h"
-#include "solver/infoset_data/hash_utils.h"
+#include "solver/straregy_key/hash_action_key.h"
+#include "solver/straregy_key/hash_utils.h"
 #include "solver/binary_utils/binary_utils.h"
 
 #include <stdexcept>

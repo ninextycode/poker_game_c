@@ -96,6 +96,7 @@ public:
     uint32_t getTurnCluster(const vector<uint8_t>& cards) const;
     uint32_t getRiverCluster(const vector<uint8_t>& cards) const;
 
+    uint32_t getClusterByKey(Stage stage, uint64_t key) const;
     uint32_t getPreflopClusterByKey(uint64_t key) const;
     uint32_t getFlopClusterByKey(uint64_t key) const;
     uint32_t getTurnClusterByKey(uint64_t key) const;
@@ -123,4 +124,4 @@ private:
     uint32_t n_river_clusters_;
 };
 
-#include "solver/infoset_data/cards_cluster.hpp"
+#include "solver/straregy_key/cards_cluster.hpp"

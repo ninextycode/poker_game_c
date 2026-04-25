@@ -124,9 +124,9 @@ vector<int> GameCards::getHandRanks() {
 vector<double> GameCards::getEquity(const vector<int>& pot_players) const {
     vector<ompeval::CardRange> ranges;
     for (const int& player_idx : pot_players) {
-        ranges.push_back(
-            ompeval::CardRange({hand_data_->players_[player_idx].hand})
-        );
+        const Hand& h = hand_data_->players_[player_idx].hand;
+        const vector<array<uint8_t, 2>> combos{h.toArray()};
+        ranges.emplace_back(combos);
     }
 
     uint64_t card_mask = 0;

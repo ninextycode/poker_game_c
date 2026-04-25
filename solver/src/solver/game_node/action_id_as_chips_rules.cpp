@@ -5,6 +5,7 @@
 #include <climits>
 #include <cmath>
 #include <stdexcept>
+#include <string>
 
 
 vector<byte> ActionIdAsChipsMapper::BetSizeRules::serialize() const {
@@ -35,8 +36,7 @@ vector<byte> ActionIdAsChipsMapper::BetSizeRules::serialize() const {
     return buf;
 }
 
-ActionIdAsChipsMapper::BetSizeRules
-ActionIdAsChipsMapper::BetSizeRules::deserialize(const vector<byte>& buf) {
+ActionIdAsChipsMapper::BetSizeRules ActionIdAsChipsMapper::BetSizeRules::deserialize(const vector<byte>& buf) {
     size_t idx = 0;
     BetSizeRules r;
 
@@ -65,6 +65,63 @@ ActionIdAsChipsMapper::BetSizeRules::deserialize(const vector<byte>& buf) {
     return r;
 }
 
+json ActionIdAsChipsMapper::BetSizeRules::to_json() const {
+    return {
+        {"id", string(k_json_format_id)},
+        {"preflop_bet_sizes_bb", preflop_bet_sizes_bb},
+        {"flop_bet_sizes_p_pot", flop_bet_sizes_p_pot},
+        {"turn_bet_sizes_p_pot", turn_bet_sizes_p_pot},
+        {"river_bet_sizes_p_pot", river_bet_sizes_p_pot},
+        {"preflop_raise_size_p_bet", preflop_raise_size_p_bet},
+        {"flop_raise_size_p_bet", flop_raise_size_p_bet},
+        {"turn_raise_size_p_bet", turn_raise_size_p_bet},
+        {"river_raise_size_p_bet", river_raise_size_p_bet},
+        {"min_spr_for_allin", min_spr_for_allin},
+        {"add_geometric_bet", add_geometric_bet},
+        {"add_geometric_raise", add_geometric_raise},
+        {"add_min_raise", add_min_raise},
+        {"max_preflop_n_bet", max_preflop_n_bet},
+        {"max_flop_n_raise", max_flop_n_raise},
+        {"max_turn_n_raise", max_turn_n_raise},
+        {"max_river_n_raise", max_river_n_raise},
+        {"epsilon_merge_threshold", epsilon_merge_threshold},
+    };
+}
+
+ActionIdAsChipsMapper::BetSizeRules ActionIdAsChipsMapper::BetSizeRules::from_json(const json& j) {
+    if (!j.contains("id") || !j.at("id").is_string()) {
+        throw runtime_error(
+            "BetSizeRules::from_json: missing or non-string \"id\" (not ActionIdAsChipsMapper betting rules JSON)"
+        );
+    }
+    const string got_id = j.at("id").get<string>();
+    if (got_id != string(k_json_format_id)) {
+        throw runtime_error(
+            "BetSizeRules::from_json: wrong \"id\" (expected \"" + string(k_json_format_id) + "\", got \""
+            + got_id + "\")"
+        );
+    }
+    BetSizeRules r;
+    r.preflop_bet_sizes_bb   = j.at("preflop_bet_sizes_bb").get<vector<double>>();
+    r.flop_bet_sizes_p_pot   = j.at("flop_bet_sizes_p_pot").get<vector<double>>();
+    r.turn_bet_sizes_p_pot   = j.at("turn_bet_sizes_p_pot").get<vector<double>>();
+    r.river_bet_sizes_p_pot  = j.at("river_bet_sizes_p_pot").get<vector<double>>();
+    r.preflop_raise_size_p_bet = j.at("preflop_raise_size_p_bet").get<vector<double>>();
+    r.flop_raise_size_p_bet    = j.at("flop_raise_size_p_bet").get<vector<double>>();
+    r.turn_raise_size_p_bet    = j.at("turn_raise_size_p_bet").get<vector<double>>();
+    r.river_raise_size_p_bet   = j.at("river_raise_size_p_bet").get<vector<double>>();
+    r.min_spr_for_allin        = j.at("min_spr_for_allin").get<double>();
+    r.add_geometric_bet        = j.at("add_geometric_bet").get<bool>();
+    r.add_geometric_raise      = j.at("add_geometric_raise").get<bool>();
+    r.add_min_raise            = j.at("add_min_raise").get<bool>();
+    r.max_preflop_n_bet        = j.at("max_preflop_n_bet").get<int>();
+    r.max_flop_n_raise         = j.at("max_flop_n_raise").get<int>();
+    r.max_turn_n_raise         = j.at("max_turn_n_raise").get<int>();
+    r.max_river_n_raise        = j.at("max_river_n_raise").get<int>();
+    r.epsilon_merge_threshold  = j.at("epsilon_merge_threshold").get<double>();
+    return r;
+}
+
 int ActionIdAsChipsMapper::BetSizeRules::getStageMaxNRaises(Stage stage) const {
     switch (stage) {
         case Stage::PREFLOP:
@@ -80,31 +137,49 @@ int ActionIdAsChipsMapper::BetSizeRules::getStageMaxNRaises(Stage stage) const {
     }
 }
 
-// Semantics: round_actions_[stage] holds each action's amount (increment chips). We count how many
-// times an amount strictly exceeds the running max - that equals the number of distinct bet levels.
+// Counts how many times max(per-player chips this street) strictly increases. Replays voluntary
+// increments in order onto getVoluntaryActionHistoryPlayerIdx().
 // Preflop: 1 = BB (open), 2 = 3-bet, 3 = 4-bet, ...  Postflop: 1 = first bet, 2 = bet+raise, ...
-int ActionIdAsChipsMapper::getNBets(const RoundView& round_view) {
-    Stage stage = round_view.getCurrentStage();
-    const vector<int>& current_stage_bets = round_view.getRoundActions()[stage];
+// Preflop assumes blinds are posted, baseline uses nominal SB/BB once each blind is posted (not chip-capped all-in amounts).
+int ActionIdAsChipsMapper::getNBetLevel(const RoundView& round_view) {
+    const Stage stage = round_view.getCurrentStage();
 
-    int n_bets = 0;
-    int max_bet = 0;
+    const vector<int>& increments = round_view.getVoluntaryActionHistory()[stage];
+    const vector<int>& seats = round_view.getVoluntaryActionHistoryPlayerIdx()[stage];
+    const int n_players = round_view.getNumberOfPlayers();
+    const int n = static_cast<int>(increments.size());
+
+    vector<int> total_bets_after_action(n_players, 0);
     if (stage == Stage::PREFLOP) {
-        n_bets = 1;
-        max_bet = round_view.getBigBlindValue();
+        const int sb_i = round_view.getSmallBlindPlayerIdx();
+        const int bb_i = round_view.getBigBlindPlayerIdx();
+        total_bets_after_action[sb_i] = round_view.getSmallBlindValue();
+        total_bets_after_action[bb_i] = round_view.getBigBlindValue();
     }
 
-    for (int bet : current_stage_bets) {
-        if (bet > max_bet) {
-            max_bet = bet;
-            n_bets++;
+    int max_facing_bet = 0;
+    int level = 0;
+    if (stage == Stage::PREFLOP) {
+        // preflop baseline is 1 bet level (BB)
+        level = 1;
+        max_facing_bet = round_view.getBigBlindValue();
+    }
+
+    for (int action_idx = 0; action_idx < n; ++action_idx) {
+        const int t = increments[action_idx];
+        if (t < 0) { // negative increment means fold
+            continue;
+        }
+        const int s = seats[action_idx];
+        total_bets_after_action[s] += t;
+        if (total_bets_after_action[s] > max_facing_bet) {
+            max_facing_bet = total_bets_after_action[s];
+            ++level;
         }
     }
 
-    return n_bets;
+    return level;
 }
-
-
 
 ActionIdAsChipsMapper::ActionIdAsChipsMapper(const BetSizeRules& bet_size_rules) :
     bet_size_rules_(bet_size_rules) 
@@ -123,7 +198,7 @@ ActionIdAsChipsMapper::ActionIdAsChipsMapper(const BetSizeRules& bet_size_rules)
 
 
 int ActionIdAsChipsMapper::getBetSize(
-    int action_id, const RoundView& round_view
+    int action_id, const RoundView& /* round_view */
 ) const {
     return action_id;
 }
@@ -176,7 +251,7 @@ vector<int> ActionIdAsChipsMapper::getPreflopLegalActions(
 
     if (bet_size_rules_.max_preflop_n_bet >= 0) {
         // stop too many raises
-        int n_bets = getNBets(round_view);
+        int n_bets = getNBetLevel(round_view);
         if (n_bets >= bet_size_rules_.max_preflop_n_bet) { return legal_actions; }
     }
 
@@ -252,7 +327,7 @@ vector<int> ActionIdAsChipsMapper::getPostflopLegalActions(
     Stage stage = round_view.getCurrentStage();
     int max_n_raises = bet_size_rules_.getStageMaxNRaises(stage);
     if (max_n_raises >= 0) { // stop too many raises
-        int n_bets = getNBets(round_view);
+        int n_bets = getNBetLevel(round_view);
         int n_raises = n_bets - 1; // first bet is not a raise
         if (n_raises >= max_n_raises) { return legal_actions; }
     }

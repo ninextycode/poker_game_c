@@ -2,6 +2,7 @@
 #include "hand_data/card.h"
 #include "ompeval/EquityCalculator.h"
 #include "ompeval/CardRange.h"
+#include <array>
 #include <iostream>
 #include <vector>
 
@@ -50,7 +51,8 @@ int main(int argc, char** argv) {
     vector<ompeval::CardRange> ranges;
     for (size_t i = 0; i < ev.size(); i++) {
         Hand hand = round.view().getPlayerHand(i);
-        ranges.push_back(ompeval::CardRange({toUInt8Hand(hand)}));
+        const vector<array<uint8_t, 2>> combos{hand.toArray()};
+        ranges.emplace_back(combos);
     }
 
     bool success = calculator.start(

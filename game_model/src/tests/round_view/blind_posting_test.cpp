@@ -1,4 +1,5 @@
 #include "hand_data/bet_type.h"
+#include "hand_data/stage.h"
 #include "round_view/round.h"
 #include <gtest/gtest.h>
 
@@ -307,4 +308,22 @@ TEST_F(BlindPostingTest, ForcedAllInSmallBlindBigBlindHeadsUp) {
 
     // BB (player 0) should win 3 chips
     EXPECT_EQ(view.getPlayerStacks(), vector<int>({3, 0}));
+}
+
+TEST_F(BlindPostingTest, VoluntaryHistoryExcludesBlindPosts) {
+    Round round({100, 100}, 1, 2);
+    RoundView& view = round.view();
+    view.postSmallBlind();
+    view.postBigBlind();
+    view.collectBet(1);
+    view.collectBet(0);
+    ASSERT_TRUE(view.stageFinished());
+
+    const auto& vol = view.getVoluntaryActionHistory()[PREFLOP];
+    ASSERT_EQ(vol.size(), 2u);
+    EXPECT_EQ(vol, (vector<int>{1, 0}));
+
+    const auto& vol_p = view.getVoluntaryActionHistoryPlayerIdx()[PREFLOP];
+    ASSERT_EQ(vol_p.size(), vol.size());
+    EXPECT_EQ(vol_p, (vector<int>{1, 0}));
 }

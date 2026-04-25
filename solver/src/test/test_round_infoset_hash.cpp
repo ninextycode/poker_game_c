@@ -12,7 +12,7 @@ struct InfoSetData {
 
 InfoSetData makeInfoSetData() {
     InfoSetData data;
-    data.hand = Hand({12, 25});
+    data.hand = Hand::fromArray({12, 25});
     data.community_cards = {1, 2, 3};
     data.action_history = initialRoundActions();
     return data;

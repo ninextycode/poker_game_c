@@ -21,9 +21,7 @@ namespace {
 
 /** Same indexing as `HandRange::handToIndex` / `getHandByIndex`. */
 size_t handTo1326Index(const Hand& h) {
-    const uint8_t high = max(h[0], h[1]);
-    const uint8_t low = min(h[0], h[1]);
-    return static_cast<size_t>(high) * (high - 1) / 2 + low;
+    return HandRange::handToIndex(h[0], h[1]);
 }
 
 bool handTouchesFlop(const Hand& hand, const array<uint8_t, 3>& flop) {
@@ -189,9 +187,9 @@ struct PostflopSamplerFixture {
     array<double, 169> bucket_mass_btn{};
 
     explicit PostflopSamplerFixture(array<uint8_t, 3> flop_in)
-        : flop(flop_in) {
-        range_mp.setWeightsByCanonicalPreflop(makeUtgOpenRangeWeights());
-        range_btn.setWeightsByCanonicalPreflop(makeBBCallCappedRangeWeights());
+        : range_mp(HandRange::createRangeFromWeights(makeUtgOpenRangeWeights())),
+          range_btn(HandRange::createRangeFromWeights(makeBBCallCappedRangeWeights())),
+          flop(flop_in) {
         double z0 = 0.0;
         double z1 = 0.0;
         computeSeat0MarginalProductReject(flop, range_mp, range_btn, marginal0, z0);
@@ -281,8 +279,8 @@ TEST(CardSamplerPostflop, StructuralInvariants) {
     for (int t = 0; t < k_samples; ++t) {
         CardSampler sampler = fx.makeSampler(seed ^ static_cast<uint64_t>(t) * 0xD6E8FEB47CFEULL);
         vector<Hand> hands;
-        array<uint8_t, 5> community{};
-        ASSERT_NO_THROW(sampler.sampleRoundCards(hands, community));
+        vector<uint8_t> community;
+        ASSERT_NO_THROW(sampler.sampleCards(hands, community));
         ASSERT_EQ(hands.size(), 2u);
 
         EXPECT_EQ(community[0], fx.flop[0]);
@@ -319,8 +317,8 @@ TEST(CardSamplerPostflop, SeatZeroMarginalChiSquare) {
     for (int i = 0; i < n_samples; ++i) {
         CardSampler sampler = fx.makeSampler(base ^ static_cast<uint64_t>(i) * 0x9e3779b97f4a7c15ULL);
         vector<Hand> hands;
-        array<uint8_t, 5> community{};
-        sampler.sampleRoundCards(hands, community);
+        vector<uint8_t> community;
+        sampler.sampleCards(hands, community);
         ++counts[handTo1326Index(hands[0])];
     }
 
@@ -340,10 +338,8 @@ TEST(CardSamplerPostflop, Canonical13x13BucketsWithPositiveMassAreSeen) {
      * Same weighted ranges as `hollow_mccfr_track_postflop.cpp`: MP open (`makeMpOpenRangeWeights`)
      * vs BTN flat capped (`makeBtnCallCappedRangeWeights`), joint deal with frozen flop.
      */
-    HandRange range_mp;
-    range_mp.setWeightsByCanonicalPreflop(makeUtgOpenRangeWeights());
-    HandRange range_btn;
-    range_btn.setWeightsByCanonicalPreflop(makeBBCallCappedRangeWeights());
+    HandRange range_mp = HandRange::createRangeFromWeights(makeUtgOpenRangeWeights());
+    HandRange range_btn = HandRange::createRangeFromWeights(makeBBCallCappedRangeWeights());
 
     const array<uint8_t, 3> flop{Card::cardStringToIndex("Ah"),
         Card::cardStringToIndex("Kd"),
@@ -380,8 +376,8 @@ TEST(CardSamplerPostflop, Canonical13x13BucketsWithPositiveMassAreSeen) {
     for (int i = 0; i < k_samples; ++i) {
         CardSampler sampler = make_postflop_sampler(base ^ static_cast<uint64_t>(i) * 0x9e3779b97f4a7c15ULL);
         vector<Hand> hands;
-        array<uint8_t, 5> community{};
-        sampler.sampleRoundCards(hands, community);
+        vector<uint8_t> community;
+        sampler.sampleCards(hands, community);
         ASSERT_EQ(hands.size(), 2u);
         ++seen_mp[static_cast<size_t>(canonical13x13FromHand(hands[0]))];
         ++seen_btn[static_cast<size_t>(canonical13x13FromHand(hands[1]))];

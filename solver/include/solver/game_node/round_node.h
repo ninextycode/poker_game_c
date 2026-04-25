@@ -27,6 +27,36 @@ public:
         END
     };
 
+
+    static string actionTypeToString(ActionType action_type) {
+        switch (action_type) {
+            case ActionType::DEAL_HAND: return "DEAL_HAND";
+            case ActionType::DEAL_FLOP: return "DEAL_FLOP";
+            case ActionType::DEAL_TURN: return "DEAL_TURN";
+            case ActionType::DEAL_RIVER: return "DEAL_RIVER";
+            case ActionType::MAKE_BET: return "MAKE_BET";
+            case ActionType::END: return "END";
+            default: return "INVALID";
+        }
+    }
+
+    static shared_ptr<const RoundNode> applyInitialActions(
+        double starting_stack, int n_players,
+        shared_ptr<ActionIdAsChipsMapper> bet_size_rules,
+        
+        vector<Hand> hands = {},
+        vector<int> preflop_bets = {},
+
+        optional<array<uint8_t, 3>> flop = nullopt,
+        vector<int> flop_bets = {},
+
+        uint8_t turn = Card::NOT_SET,
+        vector<int> turn_bets = {},
+
+        uint8_t river = Card::NOT_SET, 
+        vector<int> river_bets = {}
+    );
+
     RoundNode(
         double starting_stack, int n_players,
         shared_ptr<ActionIdAsChipsMapper> bet_size_rules
@@ -66,7 +96,7 @@ public:
      */
     shared_ptr<const RoundNode> applyStageBets(
         const vector<int>& bets,
-        bool limit_chances
+        bool limit_chances = false
     ) const;
 
     int getCurrentPlayer() const override;
@@ -86,7 +116,12 @@ public:
     const RoundView& getRoundView() const;
 
     int getHandsDealCounter() const { return hands_deal_counter_; }
+
+    static bool getSkipLegalActionCheck() { return skip_legal_action_check_; }
+    static void setSkipLegalActionCheck(bool value) { skip_legal_action_check_ = value; }
 private:
+    static inline bool skip_legal_action_check_ = true;
+
     static constexpr std::array<bool, 52> ALL_TRUE = []() {
         std::array<bool, 52> arr{};
         arr.fill(true);

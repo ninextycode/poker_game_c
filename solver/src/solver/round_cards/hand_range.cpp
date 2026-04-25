@@ -1,10 +1,76 @@
 #include "solver/round_cards/hand_range.h"
 
+#include "solver/binary_utils/binary_utils.h"
+
 #include <algorithm>
 #include <cstdint>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <stdexcept>
 #include <string>
 using namespace std;
+
+namespace {
+
+/// Magic for `HandRange` binary files: ASCII `HR1326` + version byte 1 + NUL padding to 8 bytes.
+constexpr array<char, 8> k_hand_range_file_magic = {
+    'H', 'R', '1', '3', '2', '6', '\x01', '\0'
+};
+
+constexpr array<char, 8> k_hand_range_file_magic_uniform = {
+    'H', 'R', 'U', 'N', 'I', 'F', '\x01', '\0'
+};
+
+constexpr size_t k_hand_range_payload_bytes = 1326 * sizeof(double);
+constexpr size_t k_hand_range_file_bytes = 8 + k_hand_range_payload_bytes;
+
+void write_f64_le(ostream& out, double v) {
+    uint64_t u = 0;
+    static_assert(sizeof(double) == sizeof(uint64_t));
+    memcpy(&u, &v, sizeof(v));
+    BinaryUtils::writeU64(out, u);
+}
+
+double read_f64_le(istream& in) {
+    const uint64_t u = BinaryUtils::readU64(in);
+    double v{};
+    memcpy(&v, &u, sizeof(v));
+    return v;
+}
+
+} // namespace
+
+HandRange::HandRange(bool is_uniform) :
+    probability_weights_(is_uniform ? nullopt : make_optional<array<double, 1326>>())
+{
+}
+
+HandRange HandRange::createUnifromRange() {
+    return HandRange(true);
+}
+
+HandRange HandRange::createRangeFromWeights(const unordered_map<string, double>& weights) {
+    HandRange hr(false);
+    hr.setWeightsByMap(weights);
+    return hr;
+}
+
+HandRange HandRange::createRangeFromJson(const json& weights) {
+    if (weights.contains("uniform") && weights["uniform"].get<bool>()) {
+        return createUnifromRange();
+    }
+
+    HandRange hr(false);
+    hr.setWeightsByJson(weights);
+    return hr;
+}
+
+
+bool HandRange::isUniform() const {
+    return !probability_weights_.has_value(); 
+}
+
 
 HandRange::IterateJointHands::IterateJointHands(
     const vector<HandRange>& ranges,
@@ -178,29 +244,54 @@ bool HandRange::areHandsDisjoint(const vector<Hand>& hands) {
     return true;
 }
 
-constinit const array<Hand, 1326> HandRange::index_to_hand_ = [] {
-    array<Hand, 1326> out{};
-    size_t i = 0;
-    for (uint8_t high = 1; high < 52; ++high) {
-        for (uint8_t low = 0; low < high; ++low) {
-            out[i] = Hand{low, high};
-            ++i;
-        }
+void HandRange::serialize(const filesystem::path& path) const {
+    ofstream out(path, ios::binary);
+    if (!out) {
+        throw runtime_error("HandRange::serialize: cannot open " + path.string());
     }
-    return out;
-}();
 
-HandRange::HandRange() {
-    probability_weights_.fill(1.0);
+    if (isUniform()) {
+        BinaryUtils::writeMagic8(out, k_hand_range_file_magic_uniform);
+        return;
+    }
+
+    BinaryUtils::writeMagic8(out, k_hand_range_file_magic);
+    for (size_t i = 0; i < 1326; ++i) {
+        write_f64_le(out, probability_weights_->at(i));
+    }
+    if (!out) {
+        throw runtime_error("HandRange::serialize: write failed " + path.string());
+    }
 }
 
-size_t HandRange::handToIndex(uint8_t card1, uint8_t card2) const {
-    if (card1 == card2) {
-        throw invalid_argument("HandSampler::handToIndex: duplicate card");
+HandRange HandRange::deserialize(const filesystem::path& path) {
+    const auto sz = filesystem::file_size(path);
+    if (sz != k_hand_range_file_bytes) {
+        throw runtime_error(
+            "HandRange::deserialize: wrong file size for " + path.string() + " (expected "
+            + to_string(k_hand_range_file_bytes) + ", got " + to_string(sz) + ")"
+        );
     }
-    const uint8_t high = max(card1, card2);
-    const uint8_t low = min(card1, card2);
-    return static_cast<size_t>(high) * (high - 1) / 2 + low;
+    ifstream in(path, ios::binary);
+    if (!in) {
+        throw runtime_error("HandRange::deserialize: cannot open " + path.string());
+    }
+
+    bool is_uniform = BinaryUtils::readCheckMagic8(in, k_hand_range_file_magic_uniform);
+    if (is_uniform) {
+        return createUnifromRange();
+    } else {
+        // seek back to the beginning of the file
+        in.seekg(0, ios::beg);
+    }
+
+    BinaryUtils::readExpectMagic8(in, k_hand_range_file_magic, "HandRange::deserialize: bad magic");
+    HandRange hr(false);
+    for (size_t i = 0; i < 1326; ++i) {
+        hr.probability_weights_->at(i) = read_f64_le(in);
+    }
+    BinaryUtils::ensureNoTrailingData(in, "HandRange::deserialize: trailing bytes after payload");
+    return hr;
 }
 
 array<size_t, 6> HandRange::pairHandToIndices(uint8_t rank) const {
@@ -259,18 +350,133 @@ array<size_t, 12> HandRange::offsuitHandToIndices(uint8_t rank1, uint8_t rank2) 
     return out;
 }
 
-void HandRange::setWeightsByCanonicalPreflop(const unordered_map<string, double>& weights) {
-    probability_weights_.fill(0.0);
-    for (const auto& [canonical_hand, weight] : weights) {
-        uint8_t rank1 = Card::charToRank(canonical_hand[0]);
-        uint8_t rank2 = Card::charToRank(canonical_hand[1]);
-        bool suited =  canonical_hand.size() > 2 && canonical_hand[2] == 's';
-        setWeight(rank1, rank2, suited, weight);
+void HandRange::setWeightsByMap(const unordered_map<string, double>& weights) {
+    probability_weights_->fill(0.0);
+    for (const auto& [hand_str, weight] : weights) {
+        if (hand_str.size() < 4) {
+            uint8_t rank1 = Card::charToRank(hand_str[0]);
+            uint8_t rank2 = Card::charToRank(hand_str[1]);
+            bool suited =  hand_str.size() > 2 && hand_str[2] == 's';
+            setWeight(rank1, rank2, suited, weight);
+        } else if (hand_str.size() == 4) {
+            Card card1(hand_str.substr(0, 2));
+            Card card2(hand_str.substr(2, 2));
+            setWeight(card1, card2, weight);
+        } else {
+            throw invalid_argument("HandRange::setWeightsByMap: invalid hand string: " + hand_str);
+        }
     }
 }
 
+void HandRange::setWeightsByJson(const json& weights) {
+    probability_weights_->fill(0.0);
+    for (const auto& [hand_str, weight] : weights.items()) {
+        const double w = weight.get<double>();
+        if (hand_str.size() < 4) {
+            uint8_t rank1 = Card::charToRank(hand_str[0]);
+            uint8_t rank2 = Card::charToRank(hand_str[1]);
+            bool suited = hand_str.size() > 2 && hand_str[2] == 's';
+            setWeight(rank1, rank2, suited, w);
+        } else if (hand_str.size() == 4) {
+            Card card1(hand_str.substr(0, 2));
+            Card card2(hand_str.substr(2, 2));
+            setWeight(card1, card2, w);
+        } else {
+            throw invalid_argument("HandRange::setWeightsByJson: invalid hand string: " + hand_str);
+        }
+    }
+}
+
+namespace {
+
+template <size_t N>
+bool all_weights_equal(const array<double, 1326>& pw, const array<size_t, N>& idxs) {
+    const double w0 = pw[idxs[0]];
+    for (size_t i = 1; i < N; ++i) {
+        if (pw[idxs[i]] != w0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+string abbrev_pair_key(uint8_t rank) {
+    const char c = Card::rankToChar(rank);
+    return string(2, c);
+}
+
+string abbrev_suited_key(uint8_t r_high, uint8_t r_low) {
+    return string{
+        Card::rankToChar(r_high),
+        Card::rankToChar(r_low),
+        's',
+    };
+}
+
+string abbrev_offsuit_key(uint8_t r_high, uint8_t r_low) {
+    return string{
+        Card::rankToChar(r_high),
+        Card::rankToChar(r_low),
+        'o',
+    };
+}
+
+} // namespace
+
+json HandRange::getWeightsAsJson() const {
+    json weights = json::object();
+    if (isUniform()) {
+        weights["uniform"] = true;
+        return weights;
+    }
+
+    for (int r_high = 12; r_high >= 0; --r_high) {
+        for (int r_low = r_high; r_low >= 0; --r_low) {
+            if (r_high == r_low) {
+                const auto idxs = pairHandToIndices(r_high);
+                if (all_weights_equal(*probability_weights_, idxs)) {
+                    weights[abbrev_pair_key(r_high)] = probability_weights_->at(idxs[0]);
+                } else {
+                    for (const size_t idx : idxs) {
+                        const Hand h = getHandByIndex(idx);
+                        weights[h.toShortString()] = probability_weights_->at(idx);
+                    }
+                }
+            } else {
+                // we iterate over "13 choose 2" hands, so a suited and unsuited version falls into the same loop step
+                const uint8_t hi = static_cast<uint8_t>(r_high);
+                const uint8_t lo = static_cast<uint8_t>(r_low);
+                
+                const auto s_idxs = suitedHandToIndices(hi, lo);
+                if (all_weights_equal(*probability_weights_, s_idxs)) {
+                    weights[abbrev_suited_key(hi, lo)] = probability_weights_->at(s_idxs[0]);
+                } else {
+                    for (const size_t idx : s_idxs) {
+                        const Hand h = getHandByIndex(idx);
+                        weights[h.toShortString()] = probability_weights_->at(idx);
+                    }
+                }
+
+                const auto o_idxs = offsuitHandToIndices(hi, lo);
+                if (all_weights_equal(*probability_weights_, o_idxs)) {
+                    weights[abbrev_offsuit_key(hi, lo)] = probability_weights_->at(o_idxs[0]);
+                } else {
+                    for (const size_t idx : o_idxs) {
+                        const Hand h = getHandByIndex(idx);
+                        weights[h.toShortString()] = probability_weights_->at(idx);
+                    }
+                }
+            }
+        }
+    }
+    return weights;
+}
+
 void HandRange::setWeight(uint8_t card1, uint8_t card2, double weight) {
-    probability_weights_[handToIndex(card1, card2)] = weight;
+    if (isUniform()) { 
+        throw runtime_error("HandRange::setWeight: cannot set weight for uniform range");
+    }
+    probability_weights_->at(handToIndex(card1, card2)) = weight;
 }
 
 void HandRange::setWeight(uint8_t rank1, uint8_t rank2, bool suited, double weight) {
@@ -278,24 +484,27 @@ void HandRange::setWeight(uint8_t rank1, uint8_t rank2, bool suited, double weig
     const uint8_t r_low = min(rank1, rank2);
     if (r_high == r_low) {
         for (size_t idx : pairHandToIndices(r_high)) {
-            probability_weights_[idx] = weight;
+            probability_weights_->at(idx) = weight;
         }
     } else if (suited) {
         for (size_t idx : suitedHandToIndices(rank1, rank2)) {
-            probability_weights_[idx] = weight;
+            probability_weights_->at(idx) = weight;
         }
     } else {
         for (size_t idx : offsuitHandToIndices(rank1, rank2)) {
-            probability_weights_[idx] = weight;
+            probability_weights_->at(idx) = weight;
         }
     }
 }
 
 double HandRange::getWeight(uint8_t card1, uint8_t card2) const {
-    return probability_weights_[handToIndex(card1, card2)];
+    if (isUniform()) { return 1.0; }
+    return probability_weights_->at(handToIndex(card1, card2));
 }
 
 double HandRange::getWeight(uint8_t rank1, uint8_t rank2, bool suited) const {
+    if (isUniform()) { return 1.0; }
+
     const uint8_t r_high = max(rank1, rank2);
     const uint8_t r_low = min(rank1, rank2);
     if (r_high == r_low) {
@@ -315,7 +524,8 @@ Hand HandRange::getHandByIndex(size_t index) {
 }
 
 double HandRange::getWeightByIndex(size_t index) const {
-    return probability_weights_[index];
+    if (isUniform()) { return 1.0; }
+    return probability_weights_->at(index);
 }
 
 array<Hand, 1326> HandRange::getHandsByIndices() {
@@ -323,6 +533,12 @@ array<Hand, 1326> HandRange::getHandsByIndices() {
 }
 
 array<double, 1326> HandRange::getProbabilities(const vector<uint8_t>& dead_cards) const {
+    if (isUniform()) {
+        array<double, 1326> probabilities;
+        probabilities.fill(1.0 / 1326.0);
+        return probabilities;
+    }
+
     array<double, 1326> probabilities;
     array<bool, 52> dead_cards_mask = {false};
     for (uint8_t card : dead_cards) {
@@ -346,6 +562,30 @@ array<double, 1326> HandRange::getProbabilities(const vector<uint8_t>& dead_card
     }
 
     return probabilities;
+}
+
+array<bool, 1326> HandRange::getAliveHandsMask(const vector<uint8_t>& dead_cards) const {
+    array<bool, 1326> alive_hands_mask;
+    alive_hands_mask.fill(false);
+
+    array<bool, 52> dead_cards_mask;
+    dead_cards_mask.fill(false);
+    for (uint8_t card : dead_cards) {
+        dead_cards_mask[card] = true;
+    }
+
+    for (size_t index = 0; index < 1326; ++index) {
+        const Hand candidate = HandRange::getHandByIndex(index);
+        if (
+            getWeightByIndex(index) <= 0.0
+            || dead_cards_mask[candidate[0]]
+            || dead_cards_mask[candidate[1]]
+        ) {
+            continue;
+        }
+        alive_hands_mask[index] = true;
+    }
+    return alive_hands_mask;
 }
 
 HandRange::JointProbabilityMap HandRange::getJointProbability(

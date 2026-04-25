@@ -27,10 +27,10 @@ int main(int argc, char** argv) {
     optional<string> output_path;
 
     CLI::App app{
-        "Read FLEQTBL1 flat_equity.bin (magic + u64 count + f32[]), write flat_equity_f16.bin "
+        "Read FLEQTBL1 flat_equity_f32.bin (magic + u64 count + f32[]), write flat_equity_f16.bin "
         "(same header, f16 payload) next to the input unless --output is set"
     };
-    app.add_option("input", input_path, "Path to flat_equity.bin (FLEQTBL1 + f32 table)")->required();
+    app.add_option("input", input_path, "Path to flat_equity_f32.bin (FLEQTBL1 + f32 table)")->required();
     app.add_option(
         "-o,--output",
         output_path,

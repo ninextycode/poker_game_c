@@ -31,4 +31,16 @@ inline bool isAllin(BetType bet_type) {
         bet_type == ALLIN_RAISE;
 };
 
+inline bool isSmallBlind(BetType bet_type) {
+    return bet_type == SMALL_BLIND || bet_type == SMALL_BLIND_ALLIN;
+}
+
+inline bool isBigBlind(BetType bet_type) {
+    return bet_type == BIG_BLIND || bet_type == BIG_BLIND_ALLIN;
+}
+
+inline bool isBlind(BetType bet_type) {
+    return isSmallBlind(bet_type) || isBigBlind(bet_type);
+}
+
 string betTypeToString(BetType type);

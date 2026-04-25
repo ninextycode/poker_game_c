@@ -14,7 +14,7 @@ RNGVariant HollowMCCFR::makeRNG(RNGType type) {
 HollowMCCFR::HollowMCCFR(
     shared_ptr<HollowActionNode> root_node,
     int n_players,
-    shared_ptr<CFRData<ISKey>> cfr_regred_data,
+    shared_ptr<CFRData<SKey>> cfr_regred_data,
     RNGType rng_type
 ) :
     root_node_(root_node),
@@ -34,7 +34,7 @@ void HollowMCCFR::run() {
 HollowMCCFR::PlayerMCCFR::PlayerMCCFR(
     shared_ptr<HollowActionNode> root_node,
     int player_idx,
-    CFRData<ISKey>& cfr_regred_data,
+    CFRData<SKey>& cfr_regred_data,
     RNGVariant& rng
 )
     : root_node_(root_node),
@@ -56,7 +56,7 @@ int HollowMCCFR::PlayerMCCFR::sampleAction(const vector<double>& strategy) {
 void HollowMCCFR::PlayerMCCFR::run() {
     nodes_to_visit_.clear();
 
-    ISKey root_node_key = root_node_->getInfoSetKey();
+    SKey root_node_key = root_node_->getInfoSetKey();
     auto [root_regret_it, _] = cfr_regred_data_.regret_data_.try_emplace(
         root_node_key,
         root_node_->getChildren().size()  // constructor argument for RegretData
@@ -119,7 +119,7 @@ void HollowMCCFR::PlayerMCCFR::processPlayerNode() {
     int my_idx = nodes_to_visit_.size() - 1;
     auto& node_data = nodes_to_visit_[my_idx];
     auto action_node = static_pointer_cast<HollowActionNode>(node_data.node);
-    ISKey node_key = action_node->getInfoSetKey();
+    SKey node_key = action_node->getInfoSetKey();
     const vector<shared_ptr<HollowRoundNode>>& children = action_node->getChildren();
 
     auto [regret_it, _] = cfr_regred_data_.regret_data_.try_emplace(
@@ -174,7 +174,7 @@ void HollowMCCFR::PlayerMCCFR::processOpponentNode() {
 
     if (node_data.children_values.empty()) {
         auto action_node = static_pointer_cast<HollowActionNode>(node_data.node);
-        ISKey node_key = action_node->getInfoSetKey();
+        SKey node_key = action_node->getInfoSetKey();
         const vector<shared_ptr<HollowRoundNode>>& children = action_node->getChildren();
 
         auto [opp_regret_it, _] = cfr_regred_data_.regret_data_.try_emplace(

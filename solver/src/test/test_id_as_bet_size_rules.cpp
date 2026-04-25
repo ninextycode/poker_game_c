@@ -7,6 +7,8 @@
 
 #include "solver/game_node/action_id_as_chips_rules.h"
 #include "solver/game_node/i_node_bet_size_rules.h"
+#include "hand_data/card.h"
+#include "round_view/round.h"
 #include "round_view/round_view.h"
 
 using namespace std;
@@ -2481,4 +2483,54 @@ TEST(MergeCloseBetsInvariantsTest, SmallestGapMergedFirst_ABC_Case) {
     // 3000 should also be there or merged depending on exact behavior
     // The key is that 3400 was removed first, not 3000
     ExpectInvariants(actions, harness.view);
+}
+
+// getNBetLevel (HU) keys off max(getPlayerBetsChipsCurrentStage()), not max(voluntary increments).
+// These integration lines would be mis-counted by a pure running-max-on-increments rule.
+
+TEST(ActionIdAsChipsMapperNBetLevelTest, PreflopHeadsUp_ThreeRaisesSameSecondIncrement) {
+    Round round({10000, 10000}, 50, 100);
+    RoundView& v = round.view();
+    v.postSmallBlind();
+    v.postBigBlind();
+    ASSERT_EQ(v.getCurrentPlayerIdx(), 1);
+
+    // SB: 50 + 100 -> 150 total this street; voluntary 100 is not > BB (100) in increment-only rules.
+    ASSERT_EQ(v.collectBet(100).bet_type, RAISE);
+    // BB: 100 + 200 -> 300 total
+    ASSERT_EQ(v.collectBet(200).bet_type, RAISE);
+    // SB: 150 + 200 -> 350 total (same increment as BB's last add, new facing tier)
+    ASSERT_EQ(v.collectBet(200).bet_type, RAISE);
+
+    EXPECT_EQ(v.getVoluntaryActionHistory()[PREFLOP], (vector<int>{100, 200, 200}));
+    // Blind tier + three strict increases in max street contribution -> 4.
+    // Increment-only max would stop at 2 (100 not > BB, then 200>100, then 200 not > 200).
+    EXPECT_EQ(ActionIdAsChipsMapper::getNBetLevel(v), 4);
+}
+
+TEST(ActionIdAsChipsMapperNBetLevelTest, FlopHeadsUp_BetRaiseReraiseSameSecondIncrement) {
+    Round round({10000, 10000}, 50, 100);
+    RoundView& v = round.view();
+    v.postSmallBlind();
+    v.postBigBlind();
+    v.collectBet(50);
+    v.collectBet(0);
+    ASSERT_TRUE(v.stageFinished());
+
+    v.advanceToFlop(
+        Card::cardStringToIndex("2c"),
+        Card::cardStringToIndex("3d"),
+        Card::cardStringToIndex("4h")
+    );
+    ASSERT_EQ(v.getCurrentStage(), FLOP);
+    ASSERT_EQ(v.getCurrentPlayerIdx(), 0);
+
+    ASSERT_EQ(v.collectBet(0).bet_type, CHECK);
+    ASSERT_EQ(v.collectBet(100).bet_type, BET);
+    ASSERT_EQ(v.collectBet(200).bet_type, RAISE);
+    ASSERT_EQ(v.collectBet(200).bet_type, RAISE);
+
+    EXPECT_EQ(v.getVoluntaryActionHistory()[FLOP], (vector<int>{0, 100, 200, 200}));
+    // Bet / raise / re-raise: three increases in max street bet; increment-only max gives 2.
+    EXPECT_EQ(ActionIdAsChipsMapper::getNBetLevel(v), 3);
 }

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "solver/infoset_data/cards_cluster_map.h"
+#include "solver/straregy_key/cards_cluster_map.h"
 #include <array>
 #include <cstdint>
 #include <filesystem>

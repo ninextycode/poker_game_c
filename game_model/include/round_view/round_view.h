@@ -28,7 +28,13 @@ public:
     int getCurrentPlayerStackChips() const;
     int getBigBlindValue() const;
     int getSmallBlindValue() const;
+    int getSmallBlindPlayerIdx() const;
+    int getBigBlindPlayerIdx() const;
     int getNumberOfPlayers() const;
+    // Important note:
+    // if the current state of the game is that all bets of a stage have been posted,
+    // but the card for the next stage has not been dealt yet, 
+    // the current stage is still the old stage, not the new stage
     Stage getCurrentStage() const;
 
     int getValueToCall() const;
@@ -53,8 +59,8 @@ public:
     void advanceToShowdown();
 
     int getCurrentPlayerIdx() const;
-    BetResult collectBet(int amount);
-    BetType decideCurrentPlayerBetType(int amount) const;
+    BetResult collectBet(int increment);
+    BetType decideCurrentPlayerBetType(int increment) const;
 
     void dealPlayerHands(const vector<Hand>& hands);
     void dealPlayerHand(int player_idx, const Hand& hand);
@@ -78,7 +84,9 @@ public:
     vector<double> getPlayerBetsBBTotal() const;
 
     // const AllPlayersRoundActions& getAllPlayersRoundActions() const;
-    const RoundActions& getRoundActions() const;
+    // const RoundActions& getRoundActionsHistory() const;
+    const RoundActions& getVoluntaryActionHistory() const;
+    const RoundActions& getVoluntaryActionHistoryPlayerIdx() const;
 
     const Hand& getCurrentPlayerHand() const;
     int getCurrentPlayerCurrentStageBet() const;

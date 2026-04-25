@@ -1,4 +1,6 @@
 #include "round_view/round_view.h"
+#include "hand_data/bet_type.h"
+
 #include <algorithm>
 #include <stdexcept>
 #include <utility>
@@ -92,7 +94,9 @@ void RoundView::initRoundData(
     data_ref().prev_rounds_player_bets_.assign(data_ref().n_players_, 0);
     data_ref().total_player_bets_.assign(data_ref().n_players_, 0);
     // data_ref().all_players_round_actions_ = initialRoundActionHistory(data_ref().n_players_);
-    data_ref().round_actions_ = initialRoundActions();
+    // data_ref().round_actions_history_ = initialRoundActions();
+    data_ref().voluntary_action_history_ = initialRoundActions();
+    data_ref().voluntary_action_history_player_idx_ = initialRoundActions();
 
     data_ref().community_cards_.clear();
     data_ref().n_hands_dealt_ = 0;
@@ -113,6 +117,14 @@ int RoundView::getBigBlindValue() const {
 
 int RoundView::getSmallBlindValue() const {
     return data_ref().small_blind_;
+}
+
+int RoundView::getSmallBlindPlayerIdx() const {
+    return data_ref().small_blind_idx_;
+}
+
+int RoundView::getBigBlindPlayerIdx() const {
+    return data_ref().big_blind_idx_;
 }
 
 int RoundView::getNumberOfPlayers() const {
@@ -219,16 +231,16 @@ int RoundView::getCurrentPlayerIdx() const {
     return data_ref().current_player_idx_;
 }
 
-BetType RoundView::decideCurrentPlayerBetType(int amount) const {
+BetType RoundView::decideCurrentPlayerBetType(int increment) const {
     int player_idx = getCurrentPlayerIdx();
-    return bet_view_.decideBetType(player_idx, amount);
+    return bet_view_.decideBetType(player_idx, increment);
 }
 
-BetResult RoundView::collectBet(int amount) {
+BetResult RoundView::collectBet(int increment) {
     BetResult result;
 
     int player_idx = getCurrentPlayerIdx();
-    BetType bet_type = bet_view_.decideBetType(player_idx, amount);
+    BetType bet_type = bet_view_.decideBetType(player_idx, increment);
     result.bet_type = bet_type;
 
     if (bet_type == WRONG_STATE) {
@@ -245,8 +257,15 @@ BetResult RoundView::collectBet(int amount) {
 
     }
 
-    // data_ref().all_players_round_actions_[player_idx][data_ref().stage_].push_back(amount);
-    data_ref().round_actions_[data_ref().stage_].push_back(amount);
+    // data_ref().all_players_round_actions_[player_idx][data_ref().stage_].push_back(increment);
+    // data_ref().round_actions_history_[data_ref().stage_].push_back(increment);
+    // `increment` is extra chips for this action: BetView::decideBetType uses
+    // getPlayerBetChipsCurrentStage(player_idx) + increment as the candidate street total, and
+    // BetView::collectBet does current_round_player_bets_[player_idx] += increment.
+    if (!isBlind(bet_type)) {
+        data_ref().voluntary_action_history_[data_ref().stage_].push_back(increment);
+        data_ref().voluntary_action_history_player_idx_[data_ref().stage_].push_back(player_idx);
+    }
 
     if (bet_type == FOLD) {
         data_ref().players_data_.folded[player_idx] = true;
@@ -260,9 +279,9 @@ BetResult RoundView::collectBet(int amount) {
         return result;
 
     } else {
-        bet_view_.collectBet(player_idx, amount, bet_type);
+        bet_view_.collectBet(player_idx, increment, bet_type);
 
-        result.bet_value = amount;
+        result.bet_value = increment;
         result.player_stage_bet = getPlayerBetChipsCurrentStage(player_idx);
         result.new_stack = data_ref().players_data_.stack[player_idx];
 
@@ -377,8 +396,12 @@ vector<double> RoundView::getPlayerBetsBBTotal() const {
     return chipsVectorToBB(getPlayerBetsChipsTotal());
 }
 
-const RoundActions& RoundView::getRoundActions() const {
-    return data_ref().round_actions_;
+const RoundActions& RoundView::getVoluntaryActionHistory() const {
+    return data_ref().voluntary_action_history_;
+}
+
+const RoundActions& RoundView::getVoluntaryActionHistoryPlayerIdx() const {
+    return data_ref().voluntary_action_history_player_idx_;
 }
 
 const Hand& RoundView::getCurrentPlayerHand() const {

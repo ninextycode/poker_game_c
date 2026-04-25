@@ -84,14 +84,26 @@ bool mustReserveFrozenBoardCard(const MinimalTreeBuilder::Parameters& p, uint8_t
     return false;
 }
 
-/** Before BB/UTG are dealt, seat 0 must not take their frozen combos. */
-bool mustReserveFrozenBbUtgCard(const MinimalTreeBuilder::Parameters& p, uint8_t c) {
-    if (p.frozen_hand_bb_) {
+/**
+ * Before an active seat is dealt, earlier seats must not take any frozen combo of a still-to-be-
+ * dealt active seat. `seat_counter` is the deal counter for the seat being dealt now.
+ */
+bool mustReserveFrozenOtherSeatCard(
+    const MinimalTreeBuilder::Parameters& p,
+    int seat_counter,
+    uint8_t c
+) {
+    if (seat_counter != 0 && p.frozen_hand_sb_) {
+        if (c == (*p.frozen_hand_sb_)[0] || c == (*p.frozen_hand_sb_)[1]) {
+            return true;
+        }
+    }
+    if (seat_counter != 1 && p.frozen_hand_bb_) {
         if (c == (*p.frozen_hand_bb_)[0] || c == (*p.frozen_hand_bb_)[1]) {
             return true;
         }
     }
-    if (p.frozen_hand_utg_) {
+    if (seat_counter != 2 && p.frozen_hand_utg_) {
         if (c == (*p.frozen_hand_utg_)[0] || c == (*p.frozen_hand_utg_)[1]) {
             return true;
         }
@@ -104,15 +116,17 @@ bool needsHoleDealFiltering(
     int hands_deal_counter_at_node
 ) {
     const bool board = p.frozen_flop_ || p.frozen_turn_ || p.frozen_river_;
-    const bool seat0_extra = hands_deal_counter_at_node == 0
-        && (p.frozen_hand_bb_ || p.frozen_hand_utg_);
-    return board || seat0_extra;
+    const bool any_frozen_hand = p.frozen_hand_sb_ || p.frozen_hand_bb_ || p.frozen_hand_utg_;
+    // RoundNode consumes cards as seats are dealt, so only earlier-than-N seats must filter
+    // combos reserved for the not-yet-dealt frozen seats.
+    const bool before_frozen_seat = any_frozen_hand && hands_deal_counter_at_node <= 2;
+    return board || before_frozen_seat;
 }
 
 /**
  * Preflop deals to every seat (6-max: 0..5) before the flop. Frozen flop/turn/river would be
- * impossible if any later seat is dealt one of those cards. Seat 0 also cannot take BB/UTG frozen
- * combos before those seats are dealt.
+ * impossible if any later seat is dealt one of those cards. An earlier seat also cannot take a
+ * later seat's frozen hole combo before that seat is dealt.
  */
 void filterDealHandActionsForFrozenBoardAndSb(
     const MinimalTreeBuilder::Parameters& p,
@@ -135,8 +149,8 @@ void filterDealHandActionsForFrozenBoardAndSb(
         if (mustReserveFrozenBoardCard(p, c0) || mustReserveFrozenBoardCard(p, c1)) {
             continue;
         }
-        if (hands_deal_counter_at_node == 0
-            && (mustReserveFrozenBbUtgCard(p, c0) || mustReserveFrozenBbUtgCard(p, c1))) {
+        if (mustReserveFrozenOtherSeatCard(p, hands_deal_counter_at_node, c0)
+            || mustReserveFrozenOtherSeatCard(p, hands_deal_counter_at_node, c1)) {
             continue;
         }
         la_out.push_back(a);
@@ -144,7 +158,7 @@ void filterDealHandActionsForFrozenBoardAndSb(
     if (la_out.empty()) {
         throw std::invalid_argument(
             "MinimalTreeBuilder: no PREFLOP hole deal is compatible with frozen board / frozen "
-            "BB-UTG holes — check card overlaps across seats"
+            "SB-BB-UTG holes — check card overlaps across seats"
         );
     }
     const double u = 1.0 / static_cast<double>(la_out.size());
@@ -264,8 +278,9 @@ shared_ptr<MinimalRoundNode> expand_round_node(
             const int counter = node->getHandsDealCounter();
             if (ctx.params->collapse_inactive_preflop_hole_deals_
                 && ctx.params->scripted_preflop_stage_bets_) {
+                const auto& inactive = ctx.params->inactive_preflop_hole_deal_seats_;
                 const bool inactive_seat =
-                    counter == 0 || counter == 3 || counter == 4 || counter == 5;
+                    std::find(inactive.begin(), inactive.end(), counter) != inactive.end();
                 if (inactive_seat) {
                     ctx.skip_hand_deal_nodes_built.fetch_add(1, std::memory_order_relaxed);
                     shared_ptr<const RoundNode> after_skip = node->skipDealHand(false);
@@ -282,7 +297,18 @@ shared_ptr<MinimalRoundNode> expand_round_node(
         if (node->getActionType() == RoundNode::ActionType::DEAL_HAND) {
             const int counter = node->getHandsDealCounter();
             filterDealHandActionsForFrozenBoardAndSb(*ctx.params, counter, la, probs, la_use, probs_use);
-            if (counter == 1 && ctx.params->frozen_hand_bb_) {
+            if (counter == 0 && ctx.params->frozen_hand_sb_) {
+                const auto& h = *ctx.params->frozen_hand_sb_;
+                const auto act = findDealHandActionForHole(la_use, h[0], h[1]);
+                if (!act) {
+                    throw std::invalid_argument(
+                        "MinimalTreeBuilder: frozen_hand_sb is not legal for DEAL_HAND to seat 0 (SB) "
+                        "after frozen-board hole filtering (overlap with board?)"
+                    );
+                }
+                la_use = {*act};
+                probs_use = {1.0};
+            } else if (counter == 1 && ctx.params->frozen_hand_bb_) {
                 const auto& h = *ctx.params->frozen_hand_bb_;
                 const auto act = findDealHandActionForHole(la_use, h[0], h[1]);
                 if (!act) {

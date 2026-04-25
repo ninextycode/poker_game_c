@@ -7,6 +7,8 @@
 
 #include <array>
 #include <memory>
+#include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace {
@@ -36,7 +38,6 @@ TEST(MinimalTreeBuild, FrozenFullBoardAndHandsBuilds) {
     params.preflop_ranges_.resize(kSixMaxPlayers);
 
     HandRange only_bb;
-    only_bb.setWeightsByCanonicalPreflop({});
     const uint8_t bb0 = Card::cardStringToIndex("Qs");
     const uint8_t bb1 = Card::cardStringToIndex("Jc");
     only_bb.setWeight(bb0, bb1, 1.0);
@@ -44,7 +45,6 @@ TEST(MinimalTreeBuild, FrozenFullBoardAndHandsBuilds) {
     params.frozen_hand_bb_ = std::array<uint8_t, 2>{bb0, bb1};
 
     HandRange only_utg;
-    only_utg.setWeightsByCanonicalPreflop({});
     const uint8_t utg0 = Card::cardStringToIndex("Ah");
     const uint8_t utg1 = Card::cardStringToIndex("Kd");
     only_utg.setWeight(utg0, utg1, 1.0);

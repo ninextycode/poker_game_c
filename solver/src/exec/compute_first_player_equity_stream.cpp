@@ -37,7 +37,7 @@ using namespace std;
 namespace {
 
 constexpr array<char, 8> k_input_magic{{'2', 'P', 'F', 'C', 'A', 'N', 'v', '3'}};
-/** Same layout as benchmark_flops --flat-out / EquityPrecompute flat_equity.bin payload. */
+/** Same layout as benchmark_flops --flat-out / EquityPrecompute flat_equity_f32.bin payload. */
 constexpr array<char, 8> k_output_magic{{'F', 'L', 'E', 'Q', 'T', 'B', 'L', '1'}};
 
 /** Per plan: cap in-flight input tasks (reader blocks when full). */

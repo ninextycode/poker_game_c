@@ -116,7 +116,7 @@ shared_ptr<HollowActionNode> HollowTreeBuilder::build(
                 make_shared<HollowActionNode>(
                     rv.getCurrentStage(),
                     rv.getCurrentPlayerIdx(),
-                    rv.getRoundActions(),
+                    rv.getVoluntaryActionHistory(),
                     cards_key_store_,
                     std::move(stack_top.legal_actions),
                     std::move(stack_top.hollow_children_built)
@@ -129,7 +129,9 @@ shared_ptr<HollowActionNode> HollowTreeBuilder::build(
                 return hollow_decision;
             } else { 
                 // Otherwise, this decision is a child of the new top.
-                pending_decision_nodes.back().hollow_children_built.push_back(
+                // This is how the child's completion is passed up to the parent.
+                PendingDecisionNode& parent = pending_decision_nodes.back();
+                parent.hollow_children_built.push_back(
                     std::move(hollow_decision)
                 );
             }
@@ -216,7 +218,7 @@ shared_ptr<HollowActionNode> HollowTreeBuilderMP::build(
     shared_ptr<HollowActionNode> root_hollow_node = make_shared<HollowActionNode>(
         root_node->getRoundView().getCurrentStage(),
         root_node->getRoundView().getCurrentPlayerIdx(),
-        root_node->getRoundView().getRoundActions(),
+        root_node->getRoundView().getVoluntaryActionHistory(),
         cards_key_store
     );
 
@@ -253,7 +255,7 @@ shared_ptr<HollowActionNode> HollowTreeBuilderMP::build(
                 shared_ptr<HollowActionNode> hollow_action_node_child = make_shared<HollowActionNode>(
                     round_node_child->getRoundView().getCurrentStage(),
                     round_node_child->getRoundView().getCurrentPlayerIdx(),
-                    round_node_child->getRoundView().getRoundActions(),
+                    round_node_child->getRoundView().getVoluntaryActionHistory(),
                     cards_key_store
                 );
 
@@ -363,7 +365,7 @@ shared_ptr<HollowRoundNode> HollowTreeBuilder::buildHollowTreeRecursive(
         return make_shared<HollowActionNode>(
             round_view.getCurrentStage(),
             round_view.getCurrentPlayerIdx(),
-            round_view.getRoundActions(),
+            round_view.getVoluntaryActionHistory(),
             cards_key_store,
             actions,
             children
