@@ -22,6 +22,9 @@
 [submodule "extern/pthash"]
 	path = extern/pthash
 	url = https://github.com/jermp/pthash
-[submodule "extern/eigen"]
-	path = extern/eigen
-	url = https://gitlab.com/libeigen/eigen.git
+[submodule "extern/xtl"]
+	path = extern/xtl
+	url = git@github.com:xtensor-stack/xtl.git
+[submodule "extern/xtensor"]
+	path = extern/xtensor
+	url = git@github.com:xtensor-stack/xtensor.git
