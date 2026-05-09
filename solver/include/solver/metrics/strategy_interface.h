@@ -26,5 +26,7 @@ public:
         const CI& cards_interface
     ) = 0;
 
-    const static inline StrategyEntry empty_strategy_entry_ = {empty_strategy_, false};
+    const static inline StrategyEntry empty_strategy_entry_ = {
+        empty_strategy_, false
+    };
 };

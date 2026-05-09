@@ -17,7 +17,7 @@ constexpr size_t kNumCombos = 1326;
 TEST(HandRangeIndex, TableHasDistinctValidOrderedPairs) {
     array<bool, 52 * 52> seen_pair{};
     for (size_t idx = 0; idx < kNumCombos; ++idx) {
-        const Hand h = HandRange::index_to_hand_[idx];
+        const Hand h = hand_table::k_from1326_index_table[idx];
         ASSERT_LT(h[0], h[1]) << "idx=" << idx;
         ASSERT_LT(h[1], 52) << "idx=" << idx;
         const size_t key = static_cast<size_t>(h[0]) * 52u + static_cast<size_t>(h[1]);
@@ -28,8 +28,8 @@ TEST(HandRangeIndex, TableHasDistinctValidOrderedPairs) {
 
 TEST(HandRangeIndex, TableIsLowMajorAscending) {
     for (size_t idx = 1; idx < kNumCombos; ++idx) {
-        const Hand prev = HandRange::index_to_hand_[idx - 1];
-        const Hand cur = HandRange::index_to_hand_[idx];
+        const Hand prev = hand_table::k_from1326_index_table[idx - 1];
+        const Hand cur = hand_table::k_from1326_index_table[idx];
         const bool ordered =
             prev[0] < cur[0]
             || (prev[0] == cur[0] && prev[1] < cur[1]);
@@ -43,7 +43,7 @@ TEST(HandRangeIndex, TableIsLowMajorAscending) {
 TEST(HandRangeIndex, IndexToHandMatchesTable) {
     for (size_t idx = 0; idx < kNumCombos; ++idx) {
         const Hand analytical = HandRange::indexToHand(idx);
-        const Hand tabulated = HandRange::index_to_hand_[idx];
+        const Hand tabulated = hand_table::k_from1326_index_table[idx];
         ASSERT_EQ(analytical[0], tabulated[0]) << "idx=" << idx;
         ASSERT_EQ(analytical[1], tabulated[1]) << "idx=" << idx;
     }
@@ -51,7 +51,7 @@ TEST(HandRangeIndex, IndexToHandMatchesTable) {
 
 TEST(HandRangeIndex, HandToIndexInvertsTableForCanonicalOrder) {
     for (size_t idx = 0; idx < kNumCombos; ++idx) {
-        const Hand h = HandRange::index_to_hand_[idx];
+        const Hand h = hand_table::k_from1326_index_table[idx];
         EXPECT_EQ(HandRange::handToIndex(h[0], h[1]), idx);
         EXPECT_EQ(HandRange::handToIndex(h[1], h[0]), idx);
     }

@@ -189,8 +189,16 @@ shared_ptr<MixedCardsRoundNode> TreeBuilder::build(
         if (stack_top.completed_children.size() == stack_top.legal_actions.size()) {
             // if PendingNode has finished building child nodes,
             // then we need to finalize adding all the children to
-            // MixedCardsRoundNode and pop the PendingNode from the stack    
-            stack_top_node->setChildren(
+            // MixedCardsRoundNode and pop the PendingNode from the stack   
+            
+            if (!stack_top_node->hasChildren()) {
+                throw logic_error("Stack top node has no children");
+            }
+
+            shared_ptr<NodeWithChildren> stack_top_node_with_children =
+                static_pointer_cast<NodeWithChildren>(stack_top_node);
+
+            stack_top_node_with_children->setChildren(
                 stack_top.legal_actions,
                 stack_top.completed_children
             );

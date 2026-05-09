@@ -1,4 +1,5 @@
 #include "solver/mixed_cards_node/mixed_cards_round_node.h"
+#include "solver/mixed_cards_node/mixed_nodes_utils.h"
 #include "solver/binary_utils/binary_utils.h"
 #include <algorithm>
 #include <iterator>
@@ -7,6 +8,23 @@
 #include <unordered_map>
 
 namespace mixed_cards {
+
+uint64_t NodeWithChildren::childrenVectorsHeapBytes() const {
+    uint64_t s = 0;
+    s += static_cast<uint64_t>(actions_.capacity()) * sizeof(int);
+    s += static_cast<uint64_t>(children_.capacity()) * sizeof(shared_ptr<MixedCardsRoundNode>);
+    return s;
+}
+
+uint64_t NodeWithChildren::inMemorySizeWithChildren() const {
+    uint64_t s = inMemorySizeNoChildren();
+    for (const auto& ch : children_) {
+        if (ch) {
+            s += ch->inMemorySizeWithChildren();
+        }
+    }
+    return s;
+}
 
 MixedCardsDeserializeData MixedCardsRoundNode::deserialize(
     const vector<byte>& buf,
@@ -51,13 +69,51 @@ void MixedCardsDeserializeData::mergeChildren(
     }
 }
 
+const vector<shared_ptr<MixedCardsRoundNode>>& NodeWithChildren::getChildren() const {
+    return children_;
+}
+
+const vector<int>& NodeWithChildren::getLegalActions() const {
+    return actions_;
+}
+
+void NodeWithChildren::setChildren(
+    vector<int> children_actions,
+    vector<shared_ptr<MixedCardsRoundNode>> children) {
+    if (children_actions.size() != children.size()) {
+        throw logic_error("NodeWithChildren: actions and children size mismatch");
+    }
+    actions_ = std::move(children_actions);
+    children_ = std::move(children);
+}
+
+void NodeWithChildren::addChild(int action, shared_ptr<MixedCardsRoundNode> child) {
+    if (ranges::contains(children_, child)) {
+        throw logic_error("NodeWithChildren: duplicate child pointer");
+    }
+    actions_.push_back(action);
+    children_.push_back(std::move(child));
+}
+
+shared_ptr<MixedCardsRoundNode> NodeWithChildren::getChildByAction(int action) const {
+    auto it = ranges::find(actions_, action);
+    if (it != actions_.end()) {
+        auto i = static_cast<size_t>(distance(actions_.begin(), it));
+        return children_.at(i);
+    }
+    throw out_of_range("NodeWithChildren: action not found");
+}
+
+shared_ptr<MixedCardsRoundNode> NodeWithChildren::getChildByIndex(size_t idx) const {
+    return children_.at(idx);
+}
+
 DecisionNode::DecisionNode(
     Stage stage, 
     int player_index,
     RoundActions action_history,
     CardsDataView cards_data_view
 ) :
-    MixedCardsRoundNode(),
     stage_(stage),
     player_index_(player_index),
     action_history_(action_history),
@@ -81,43 +137,11 @@ const CardsDataView& DecisionNode::getCardsDataView() const {
     return cards_data_view_;
 }
 
-void DecisionNode::setChildren(
-    vector<int> children_actions,
-    vector<shared_ptr<MixedCardsRoundNode>> children) {
-    if (children_actions.size() != children.size()) {
-        throw logic_error("DecisionNode: children_actions and children size mismatch");
-    }
-    children_actions_ = std::move(children_actions);
-    children_ = std::move(children);
-}
-
-void DecisionNode::addChild(int action, shared_ptr<MixedCardsRoundNode> child) {
-    if (ranges::contains(children_, child)) {
-        throw logic_error("DecisionNode: duplicate child pointer");
-    }
-    children_actions_.push_back(action);
-    children_.push_back(std::move(child));
-}
-
-const vector<shared_ptr<MixedCardsRoundNode>>& DecisionNode::getChildren() const {
-    return children_;
-}
-
-const vector<int>& DecisionNode::getLegalActions() const {
-    return children_actions_;
-}
-
-shared_ptr<MixedCardsRoundNode> DecisionNode::getChildByAction(int action) const {
-    auto it = ranges::find(children_actions_, action);
-    if (it != children_actions_.end()) {
-        auto i = static_cast<size_t>(distance(children_actions_.begin(), it));
-        return children_.at(i);
-    }
-    throw out_of_range("DecisionNode: action not found");
-}
-
-shared_ptr<MixedCardsRoundNode> DecisionNode::getChildByIndex(size_t idx) const {
-    return children_.at(idx);
+uint64_t DecisionNode::inMemorySizeNoChildren() const {
+    uint64_t s = sizeof(DecisionNode);
+    s += MixedNodesUtils::roundActionsHeapBytes(action_history_);
+    s += childrenVectorsHeapBytes();
+    return s;
 }
 
 vector<byte> DecisionNode::serialize() const {
@@ -132,7 +156,7 @@ vector<byte> DecisionNode::serialize() const {
 
     BinaryUtils::append<int>(buf, static_cast<int>(children_.size()));
     for (size_t i = 0; i < children_.size(); i++) {
-        BinaryUtils::append<int>(buf, children_actions_[i]);
+        BinaryUtils::append<int>(buf, actions_[i]);
         BinaryUtils::append<uint64_t>(buf, children_[i]->getMemoryAddressId());
     }
     return buf;
@@ -176,46 +200,6 @@ MixedCardsDeserializeData DecisionNode::deserialize(
     );
     auto node = make_shared<DecisionNode>(stage, player_index, std::move(action_history), std::move(view));
     return MixedCardsDeserializeData{original_id, node, std::move(children_actions), std::move(children_ids)};
-}
-
-
-shared_ptr<MixedCardsRoundNode> ChanceNode::getChildByAction(int action) const {
-    auto it = ranges::find(actions_, action);
-    if (it != actions_.end()) {
-        auto i = static_cast<size_t>(distance(actions_.begin(), it));
-        return children_.at(i);
-    }
-    throw out_of_range("ChanceNode: action not found");
-}
-
-shared_ptr<MixedCardsRoundNode> ChanceNode::getChildByIndex(size_t idx) const {
-    return children_.at(idx);
-}
-
-const vector<shared_ptr<MixedCardsRoundNode>>& ChanceNode::getChildren() const {
-    return children_;
-}
-
-const vector<int>& ChanceNode::getLegalActions() const {
-    return actions_;
-}
-
-void ChanceNode::addChild(int action, shared_ptr<MixedCardsRoundNode> child) {
-    if (ranges::contains(children_, child)) {
-        throw logic_error("ChanceNode: duplicate child pointer");
-    }
-    actions_.push_back(action);
-    children_.push_back(std::move(child));
-}
-
-void ChanceNode::setChildren(
-    vector<int> actions,
-    vector<shared_ptr<MixedCardsRoundNode>> children) {
-    if (actions.size() != children.size()) {
-        throw logic_error("ChanceNode: actions and children size mismatch");
-    }
-    actions_ = std::move(actions);
-    children_ = std::move(children);
 }
 
 vector<byte> ChanceNode::serialize() const {
@@ -265,33 +249,8 @@ void ChanceNode::setChildAtIndexForDeserialize(size_t index, shared_ptr<MixedCar
     children_[index] = std::move(child);
 }
 
-
-shared_ptr<MixedCardsRoundNode> TerminalNode::getChildByAction(int /*action*/) const {
-    return nullptr;
-}
-
-shared_ptr<MixedCardsRoundNode> TerminalNode::getChildByIndex(size_t idx) const {
-    return getChildren().at(idx);
-}
-
-const vector<shared_ptr<MixedCardsRoundNode>>& TerminalNode::getChildren() const {
-    static const vector<shared_ptr<MixedCardsRoundNode>> empty_children;
-    return empty_children;
-}
-
-const vector<int>& TerminalNode::getLegalActions() const {
-    static const vector<int> empty_actions;
-    return empty_actions;
-}
-
-void TerminalNode::setChildren(
-    vector<int> /*actions*/,
-    vector<shared_ptr<MixedCardsRoundNode>> /*children*/) {
-    throw logic_error("TerminalNode: cannot set children");
-}
-
-void TerminalNode::addChild(int /*action*/, shared_ptr<MixedCardsRoundNode> /*child*/) {
-    throw logic_error("TerminalNode: cannot add child");
+uint64_t ChanceNode::inMemorySizeNoChildren() const {
+    return sizeof(ChanceNode) + childrenVectorsHeapBytes();
 }
 
 
@@ -321,6 +280,11 @@ TerminalNodeFold::TerminalNodeFold(
 
 vector<double> TerminalNodeFold::getRoundEV() const {
     return equity_;
+}
+
+uint64_t TerminalNodeFold::inMemorySizeNoChildren() const {
+    return sizeof(TerminalNodeFold)
+        + static_cast<uint64_t>(equity_.capacity()) * sizeof(double);
 }
 
 TerminalNodeFold::TerminalNodeFold(vector<double> equity_bb)
@@ -365,36 +329,54 @@ TerminalNodeEquity::TerminalNodeEquity(
     cards_data_(cards_data),
     turn_live_index_(turn_live_index),
     river_live_index_(river_live_index),
-    contested_pots_bb_(contested_pots_bb),
+    contested_pots_bb_(), // to be initialized
     negative_bets_bb_(player_bets_bb.size())
 {
     for (size_t i = 0; i < player_bets_bb.size(); ++i) {
         negative_bets_bb_[i] = -player_bets_bb[i];
     }
+
+    for (const Pot<double>& pot : contested_pots_bb) {
+        if (pot.players.size() == 0) {
+            throw logic_error("Pot has no players");
+        } else if (pot.players.size() == 1) {
+            // return back the uncalled bet    
+            negative_bets_bb_[pot.players[0]] += pot.amount;
+        } else {
+            // add the pot to the list of contested pots
+            contested_pots_bb_.push_back(pot);
+        }
+    }
 }
 
 vector<double> TerminalNodeEquity::getRoundEV() const {
     vector<double> round_ev(negative_bets_bb_.size(), 0.0);
+    // pots should already be filtered to always include at least 2 opponents
 
     for (const Pot<double>& pot : contested_pots_bb_) {
         const vector<int>& players = pot.players;
-        if (players.size() < 2) {
-            round_ev[players[0]] += pot.amount;
-        } else {
-            vector<Hand> hands;
-            for (int player : players) {
-                hands.push_back(cards_data_->getHand(player));
-            }
-            
-            vector<double> pot_equity = cards_data_->getEquity(players, turn_live_index_, river_live_index_);
-            
-            for (size_t i = 0; i < players.size(); ++i) {
-                round_ev[players[i]] += pot_equity[i] * pot.amount;
-            }
+
+        vector<Hand> hands;
+        for (int player : players) {
+            hands.push_back(cards_data_->getHand(player));
+        }
+        
+        vector<double> pot_equity = cards_data_->getEquity(players, turn_live_index_, river_live_index_);
+        
+        for (size_t i = 0; i < players.size(); ++i) {
+            round_ev[players[i]] += pot_equity[i] * pot.amount;
         }
     }
 
+
     return round_ev;
+}
+
+uint64_t TerminalNodeEquity::inMemorySizeNoChildren() const {
+    uint64_t s = sizeof(TerminalNodeEquity);
+    s += MixedNodesUtils::contestedPotsHeapBytes(contested_pots_bb_);
+    s += static_cast<uint64_t>(negative_bets_bb_.capacity()) * sizeof(double);
+    return s;
 }
 
 vector<byte> TerminalNodeEquity::serialize() const {

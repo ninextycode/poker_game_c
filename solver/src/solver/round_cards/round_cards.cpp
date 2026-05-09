@@ -220,14 +220,9 @@ const vector<uint8_t>& RoundCards::getStageDepCanonicalCards(Stage stage, int pl
     return per_alive_.at(alive_idx_.aIdx(player_idx)).getStageDepCanonicalCards(stage);
 }
 
-uint64_t RoundCards::getStateIndepId(Stage stage, int player_idx) const {
+uint64_t RoundCards::getClusterMapKey(Stage stage, int player_idx) const {
     throwOnBadPlayer(player_idx);
-    return per_alive_.at(alive_idx_.aIdx(player_idx)).getStateIndepId(stage);
-}
-
-uint64_t RoundCards::getStateDepId(Stage stage, int player_idx) const {
-    throwOnBadPlayer(player_idx);
-    return per_alive_.at(alive_idx_.aIdx(player_idx)).getStateDepId(stage);
+    return per_alive_.at(alive_idx_.aIdx(player_idx)).getClusterMapKey(stage);
 }
 
 const Hand& RoundCards::getPlayerHand(int player_idx) const {

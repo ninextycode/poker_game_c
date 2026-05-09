@@ -148,7 +148,9 @@ std::vector<double> CardsView::getEquity(const std::vector<int>& pot_players) co
 
     bool success = calculator.start(ranges, card_mask, 0, true);
     if (!success) {
-        throw std::runtime_error("Failed to start equity calculation");
+        throw std::runtime_error(
+            "CardsView::getEquity: Failed to start equity calculation"
+        );
     }
 
     calculator.wait();

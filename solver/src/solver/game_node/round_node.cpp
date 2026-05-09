@@ -267,7 +267,9 @@ RoundNode::RoundNode(
         computeChanceProbabilities();
     }
     if (node_type_ == Type::Terminal) {
-        computeUtilities();
+        // computeUtilities();
+        // do not compute utilities by default
+        // TODO - review the effects
     }
 }
 

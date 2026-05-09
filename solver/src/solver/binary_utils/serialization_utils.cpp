@@ -25,7 +25,7 @@ constexpr uint32_t kHollowTreeFileVersion = 1;
 
 }  // namespace
 
-vector<byte> SerializationUtils::serializeInfoSetMetaPayload(const InfoSetMeta& meta) {
+vector<byte> SerializationUtils::serializeInfoSetMetaPayload(const StrategyKeyMeta& meta) {
     vector<byte> out;
     vector<byte> is_bytes = meta.info_set.toBytes();
     if (is_bytes.size() > static_cast<size_t>(numeric_limits<uint32_t>::max())) {
@@ -38,7 +38,7 @@ vector<byte> SerializationUtils::serializeInfoSetMetaPayload(const InfoSetMeta& 
     return out;
 }
 
-InfoSetMeta SerializationUtils::deserializeInfoSetMetaPayload(const vector<byte>& buf) {
+StrategyKeyMeta SerializationUtils::deserializeInfoSetMetaPayload(const vector<byte>& buf) {
     size_t idx = 0;
     const uint32_t is_len = BinaryUtils::read<uint32_t>(buf, idx);
     if (idx + is_len > buf.size()) {
@@ -55,7 +55,7 @@ InfoSetMeta SerializationUtils::deserializeInfoSetMetaPayload(const vector<byte>
     if (idx != buf.size()) {
         throw invalid_argument("serialization_utils: deserialize InfoSetMeta: trailing bytes");
     }
-    InfoSetMeta meta(std::move(info_set), std::move(actions));
+    StrategyKeyMeta meta(std::move(info_set), std::move(actions));
     meta.visit_count = static_cast<size_t>(visits);
     return meta;
 }
@@ -326,8 +326,10 @@ uint64_t SerializationUtils::writeMixedNodesTreeToFile(
         out.write(reinterpret_cast<const char*>(&buf_size), sizeof(buf_size));
         out.write(reinterpret_cast<const char*>(buf.data()), buf_size);
 
-        if (!node->isTerminal()) {
-            for (const auto& child : node->getChildren()) {
+        if (!node->hasChildren()) {
+            shared_ptr<mixed_cards::NodeWithChildren> node_with_children =
+                static_pointer_cast<mixed_cards::NodeWithChildren>(node);
+            for (const auto& child : node_with_children->getChildren()) {
                 q.push(child);
             }
         }

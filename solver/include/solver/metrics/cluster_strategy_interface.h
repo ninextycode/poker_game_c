@@ -15,7 +15,7 @@ class ClusterStrategyInterface : public StrategyInterface<CI> {
 public:
     using SKey = StrategyKey<ClusterCardsKey, HashActionKey>;
     ClusterStrategyInterface(
-        InfoSetRegretMap<SKey>&& strategy_map,
+        StrategyRegretMap<SKey>&& strategy_map,
         shared_ptr<CardsClusterMap> cards_cluster_map
     );
 
@@ -28,7 +28,7 @@ public:
     ) override;
 
 private:
-    InfoSetRegretMap<SKey> strategy_map_;
+    StrategyRegretMap<SKey> strategy_map_;
     shared_ptr<CardsClusterMap> cards_cluster_map_;
 };
 

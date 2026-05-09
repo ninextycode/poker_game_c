@@ -200,7 +200,7 @@ CanonicalFormCards::RelabeledHandsAndBoard CanonicalFormCards::handsAndBoardToCa
         }
     }
 
-    return RelabeledHandsAndBoard{canonical_rh, canonical_board};
+    return RelabeledHandsAndBoard{canonical_rh, canonical_board, smallest_form_id};
 }
 
 
@@ -227,7 +227,7 @@ CanonicalFormCards::RelabeledHandsAndBoard CanonicalFormCards::handsAndBoardToCa
         int relabel_idx = best_hand_relabel_idxs[0];
         vector<RelabeledHand> best_rh = relabelSuitsInHands(hands_in, suit_relabels[relabel_idx]);
         vector<uint8_t> best_board = {};
-        return RelabeledHandsAndBoard{best_rh, best_board};
+        return RelabeledHandsAndBoard{best_rh, best_board, smallest_hands_form_id};
     }
 
     int cc_size = community_cards.size();
@@ -285,7 +285,14 @@ CanonicalFormCards::RelabeledHandsAndBoard CanonicalFormCards::handsAndBoardToCa
         hands_in, suit_relabels[best_board_relabel_idx]
     );
 
-    return RelabeledHandsAndBoard{best_rh, best_board};
+    uint64_t best_form_id = 
+        smallest_hands_form_id * pow52(community_cards.size()) + best_board_id;
+
+    return RelabeledHandsAndBoard{
+        best_rh,
+        best_board,
+        best_form_id
+    };
 }
 
 
@@ -462,6 +469,15 @@ uint64_t CanonicalFormCards::getCardsFormId(const uint8_t* cards, size_t size) {
         form_id += uint64_t(cards[i]);
     }
     return form_id;
+}
+
+vector<uint8_t> CanonicalFormCards::getCardsById(uint64_t id, size_t size) {
+    vector<uint8_t> cards(size);
+    for (size_t i = 0; i < size; i++) {
+        cards[size - 1 - i] = uint8_t(id % 52);
+        id /= 52;
+    }
+    return cards;
 }
 
 uint64_t CanonicalFormCards::getCardsFormId(const uint8_t* cards, size_t size, const array<uint8_t, 4>& suit_relabel) {

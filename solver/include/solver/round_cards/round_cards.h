@@ -65,8 +65,7 @@ class RoundCards {
 
         static constexpr uint64_t NOT_SET_ID = PlayerRoundCards::NOT_SET_ID;
 
-        uint64_t getStateIndepId(Stage stage, int player_idx) const;
-        uint64_t getStateDepId(Stage stage, int player_idx) const;
+        uint64_t getClusterMapKey(Stage stage, int player_idx) const;
 
     private:
         AlivePlayersIdx alive_idx_;

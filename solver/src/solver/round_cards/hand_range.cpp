@@ -72,154 +72,6 @@ bool HandRange::isUniform() const {
 }
 
 
-HandRange::IterateJointHands::IterateJointHands(
-    const vector<HandRange>& ranges,
-    const vector<uint8_t>& dead_cards
-) : 
-    ranges_(ranges),
-    dead_mask_()
-{
-    dead_mask_.fill(false);
-    for (uint8_t c : dead_cards) { dead_mask_[c] = true; }
-
-    const size_t n = ranges_.size();
-    if (n == 0) {
-        throw logic_error("HandRange::IterateJointHands: no ranges");
-    }
-
-    indices_.assign(n, 0);
-    bool found = false;
-    // try to find an initial index
-    for (size_t j = 0; j < 1326; ++j) {
-        indices_[0] = j;
-        if (fillIndicesAfterAdvance(1)) {
-            found = true;
-            break;
-        }
-    }
-
-    if (!found) {
-        throw logic_error("HandRange::IterateJointHands: could not find an inital index");
-    }
-}
-
-vector<Hand> HandRange::IterateJointHands::getHands() const {
-    if (!hasValue()) {
-        throw logic_error("HandRange::IterateJointHands::getHands: no value");
-    }
-    return *hands_;
-}
-
-double HandRange::IterateJointHands::getWeightProduct() const {
-    if (!hasValue()) {
-        throw logic_error("HandRange::IterateJointHands::getWeightProduct: no value");
-    }
-    return *weight_product_;
-}
-
-bool HandRange::IterateJointHands::hasValue() const {
-    return hands_.has_value() && weight_product_.has_value();
-}
-
-
-bool HandRange::IterateJointHands::advance() {
-    if (!hasValue()) { return false; }
-
-    // choose the smallest possible index to advance
-    const size_t n = ranges_.size();
-    for (int p = static_cast<int>(n) - 1; p >= 0; --p) {
-        uint64_t used = 0;
-        // we try to advance index p, all previous indices are used to label the cards in use
-        for (size_t i = 0; i < static_cast<size_t>(p); ++i) {
-            const Hand& h = HandRange::getHandByIndex(indices_[i]);
-            used |= (uint64_t{1} << h[0]) | (uint64_t{1} << h[1]);
-        }
-
-        for (size_t j = indices_[static_cast<size_t>(p)] + 1; j < 1326; ++j) {
-            const double w = ranges_[static_cast<size_t>(p)].getWeightByIndex(j);
-            if (w <= 0.0) { continue; }
-            const Hand& h = HandRange::getHandByIndex(j);
-            
-            if (dead_mask_[h[0]] || dead_mask_[h[1]]) { continue; }
-
-            const uint64_t b0 = uint64_t{1} << h[0];
-            const uint64_t b1 = uint64_t{1} << h[1];
-            if ((used & b0) != uint64_t{} || (used & b1) != uint64_t{}) {
-                continue;
-            }
-
-            // successful advance for index at position p
-            indices_[static_cast<size_t>(p)] = j;
-
-            // try to fill the indices after the advanced index
-            // if successful, return true
-            // if not successful, continue to the next index
-            if (fillIndicesAfterAdvance(static_cast<size_t>(p) + 1)) {
-                return true;
-            }
-        }
-    }
-
-    // if the loop ends without finding a valid index, return false
-    hands_.reset();
-    weight_product_.reset();
-    return false;
-}
-
-
-bool HandRange::IterateJointHands::fillIndicesAfterAdvance(size_t advance_idx) {
-    // we just advanced the index at position advance_idx
-    const size_t n = ranges_.size();
-    uint64_t used = 0;
-    // label all the hands at indices before it as used
-    for (size_t i = 0; i < advance_idx; ++i) {
-        const Hand& h = HandRange::getHandByIndex(indices_[i]);
-        used |= (uint64_t{1} << h[0]) | (uint64_t{1} << h[1]);
-    }
-
-    // pick the smallest possible index for positions after advance_idx
-    for (size_t i = advance_idx; i < n; ++i) {
-        bool placed = false;
-        for (size_t j = 0; j < 1326; ++j) {
-            const double w = ranges_[i].getWeightByIndex(j);
-            if (w <= 0.0) { continue; }
-            const Hand& h = HandRange::getHandByIndex(j);
-            if (dead_mask_[h[0]] || dead_mask_[h[1]]) { continue; }
-
-            const uint64_t b0 = uint64_t{1} << h[0];
-            const uint64_t b1 = uint64_t{1} << h[1];
-            if ((used & b0) != uint64_t{} || (used & b1) != uint64_t{}) {
-                continue;
-            }
-
-            // successful placement for index at position i
-            indices_[i] = j;
-            placed = true;
-            used |= b0 | b1;
-            break;
-        }
-
-        if (!placed) { return false; }
-    }
-
-    return rebuildData();
-}
-
-bool HandRange::IterateJointHands::rebuildData() {
-    // build the hands and weight product pointed at by the iterator
-    double prod = 1.0;
-    vector<Hand> hs;
-    hs.reserve(indices_.size());
-    for (size_t i = 0; i < indices_.size(); ++i) {
-        const size_t ix = indices_[i];
-        prod *= ranges_[i].getWeightByIndex(ix);
-        hs.push_back(HandRange::getHandByIndex(ix));
-    }
-    hands_ = std::move(hs);
-    weight_product_ = prod;
-    return true;
-}
-
 // -----------------------------------------------------------------------------
 // HandRange
 // -----------------------------------------------------------------------------
@@ -438,7 +290,7 @@ json HandRange::getWeightsAsJson() const {
                     weights[abbrev_pair_key(r_high)] = probability_weights_->at(idxs[0]);
                 } else {
                     for (const size_t idx : idxs) {
-                        const Hand h = getHandByIndex(idx);
+                        const Hand h = Hand::from1326Index(idx);
                         weights[h.toShortString()] = probability_weights_->at(idx);
                     }
                 }
@@ -452,7 +304,7 @@ json HandRange::getWeightsAsJson() const {
                     weights[abbrev_suited_key(hi, lo)] = probability_weights_->at(s_idxs[0]);
                 } else {
                     for (const size_t idx : s_idxs) {
-                        const Hand h = getHandByIndex(idx);
+                        const Hand h = Hand::from1326Index(idx);
                         weights[h.toShortString()] = probability_weights_->at(idx);
                     }
                 }
@@ -462,7 +314,7 @@ json HandRange::getWeightsAsJson() const {
                     weights[abbrev_offsuit_key(hi, lo)] = probability_weights_->at(o_idxs[0]);
                 } else {
                     for (const size_t idx : o_idxs) {
-                        const Hand h = getHandByIndex(idx);
+                        const Hand h = Hand::from1326Index(idx);
                         weights[h.toShortString()] = probability_weights_->at(idx);
                     }
                 }
@@ -519,17 +371,13 @@ double HandRange::getWeight(uint8_t rank1, uint8_t rank2, bool suited) const {
     return getMeanWeight(idxs);
 }
 
-Hand HandRange::getHandByIndex(size_t index) {
-    return HandRange::index_to_hand_[index];
-}
-
 double HandRange::getWeightByIndex(size_t index) const {
     if (isUniform()) { return 1.0; }
     return probability_weights_->at(index);
 }
 
 array<Hand, 1326> HandRange::getHandsByIndices() {
-    return index_to_hand_;
+    return hand_table::k_from1326_index_table;
 }
 
 array<double, 1326> HandRange::getProbabilities(const vector<uint8_t>& dead_cards) const {
@@ -547,14 +395,15 @@ array<double, 1326> HandRange::getProbabilities(const vector<uint8_t>& dead_card
 
     double total_weight = 0.0;
     for (size_t index = 0; index < 1326; ++index) {
-        if (dead_cards_mask[index_to_hand_[index][0]] || dead_cards_mask[index_to_hand_[index][1]]) {
+        const Hand& h = hand_table::k_from1326_index_table[index];
+        if (dead_cards_mask[h[0]] || dead_cards_mask[h[1]]) {
             continue;
         }
         total_weight += getWeightByIndex(index);
     }
 
     for (size_t index = 0; index < 1326; ++index) {
-        const Hand candidate = HandRange::getHandByIndex(index);
+        const Hand candidate = Hand::from1326Index(index);
         if (dead_cards_mask[candidate[0]] || dead_cards_mask[candidate[1]]) {
             continue;
         }
@@ -575,7 +424,7 @@ array<bool, 1326> HandRange::getAliveHandsMask(const vector<uint8_t>& dead_cards
     }
 
     for (size_t index = 0; index < 1326; ++index) {
-        const Hand candidate = HandRange::getHandByIndex(index);
+        const Hand candidate = Hand::from1326Index(index);
         if (
             getWeightByIndex(index) <= 0.0
             || dead_cards_mask[candidate[0]]
@@ -586,51 +435,4 @@ array<bool, 1326> HandRange::getAliveHandsMask(const vector<uint8_t>& dead_cards
         alive_hands_mask[index] = true;
     }
     return alive_hands_mask;
-}
-
-HandRange::JointProbabilityMap HandRange::getJointProbability(
-    const vector<HandRange>& ranges,
-    const vector<uint8_t>& dead_cards
-) {
-    JointProbabilityMap raw;
-    if (ranges.empty()) {
-        return raw;
-    }
-    IterateJointHands it(ranges, dead_cards);
-    while (it.hasValue()) {
-        raw[it.getHands()] += it.getWeightProduct();
-        it.advance();
-    }
-
-    double sum = 0.0;
-    for (const auto& entry : raw) {
-        sum += entry.second;
-    }
-    if (sum <= 0.0) {
-        throw logic_error("HandRange::getJointProbability: zero weight");
-    }
-
-    for (auto& entry : raw) {
-        entry.second /= sum;
-    }
-    return raw;
-}
-
-uint64_t HandRange::countJointSupport(const vector<HandRange>& ranges, const vector<uint8_t>& dead_cards) {
-    if (ranges.empty()) {
-        return 0;
-    }
-    try {
-        IterateJointHands it(ranges, dead_cards);
-        uint64_t n = 0;
-        while (it.hasValue()) {
-            ++n;
-            if (!it.advance()) {
-                break;
-            }
-        }
-        return n;
-    } catch (const logic_error&) {
-        return 0;
-    }
 }

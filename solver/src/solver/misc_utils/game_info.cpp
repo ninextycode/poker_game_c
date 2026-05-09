@@ -2,11 +2,13 @@
 
 #include "hand_data/stage.h"
 
+#include <algorithm>
 #include <array>
 #include <fstream>
 #include <optional>
 #include <set>
 #include <stdexcept>
+#include <unordered_map>
 #include <variant>
 
 #include <nlohmann/json.hpp>
@@ -176,13 +178,14 @@ void validate_all_cards_disjoint(const GameInfo& g) {
     if (g.river_card != Card::NOT_SET) {
         mark(g.river_card);
     }
-    for (const auto& slot : g.hand_data) {
-        if (const auto* fr = get_if<PlayerHandFrozen>(&slot.hand)) {
-            if (fr->hole[0] == fr->hole[1]) {
+    for (const auto& [_, entry] : g.hand_data) {
+        if (const auto* hole = get_if<Hand>(&entry)) {
+            const Hand h = hole->sorted();
+            if (h[0] == h[1]) {
                 throw runtime_error("GameInfo: frozen_hand requires two distinct cards");
             }
-            mark(fr->hole[0]);
-            mark(fr->hole[1]);
+            mark(h[0]);
+            mark(h[1]);
         }
     }
 }
@@ -272,16 +275,10 @@ void validate_for_roundtrip(const GameInfo& g) {
     if (g.river_card != Card::NOT_SET && g.turn_card == Card::NOT_SET) {
         throw runtime_error("GameInfo: board.river requires board.turn");
     }
-    set<int> hand_seats;
-    for (const auto& slot : g.hand_data) {
-        if (slot.player_index < 0 || slot.player_index >= g.num_players) {
+    for (const auto& [seat, _] : g.hand_data) {
+        if (seat < 0 || seat >= g.num_players) {
             throw runtime_error(
-                "GameInfo: hand_data player_index out of range for num_players=" + to_string(g.num_players)
-            );
-        }
-        if (!hand_seats.insert(slot.player_index).second) {
-            throw runtime_error(
-                "GameInfo: duplicate hand_data player_index " + to_string(slot.player_index)
+                "GameInfo: hand_data seat out of range for num_players=" + to_string(g.num_players)
             );
         }
     }
@@ -291,15 +288,11 @@ void validate_for_roundtrip(const GameInfo& g) {
 PlayerHandEntry hand_entry_from_json(const json& o, const path& json_parent) {
     const string kind = o.at("kind").get<string>();
     if (kind == k_kind_range) {
-        PlayerHandRange r;
         const string rel = o.at("range_file").get<string>();
-        r.range = HandRange::deserialize(json_parent / path(rel));
-        return PlayerHandEntry(std::move(r));
+        return PlayerHandEntry(HandRange::deserialize(json_parent / path(rel)));
     }
     if (kind == k_kind_frozen) {
-        PlayerHandFrozen f;
-        f.hole = frozen_hand_from_json(o.at("cards"));
-        return PlayerHandEntry(std::move(f));
+        return PlayerHandEntry(frozen_hand_from_json(o.at("cards")));
     }
     throw runtime_error("GameInfo: unknown hand_data.kind \"" + kind + "\"");
 }
@@ -308,7 +301,7 @@ void deserialize_hand_data_array(
     const json& hd,
     int num_players,
     const path& json_parent,
-    vector<PlayerHandSlot>& out
+    unordered_map<int, PlayerHandEntry>& out
 ) {
     out.clear();
     if (!hd.is_array()) {
@@ -333,12 +326,14 @@ void deserialize_hand_data_array(
                     );
                 }
             }
-            out.push_back(PlayerHandSlot{seat, hand_entry_from_json(hd[i], json_parent)});
+            const PlayerHandEntry entry = hand_entry_from_json(hd[i], json_parent);
+            if (!out.emplace(seat, entry).second) {
+                throw runtime_error("GameInfo: duplicate hand_data seat " + to_string(seat));
+            }
         }
         return;
     }
 
-    set<int> used_seat;
     for (size_t k = 0; k < hd.size(); ++k) {
         if (!hd[k].is_object()) {
             throw runtime_error("GameInfo: sparse hand_data[" + to_string(k) + "] must be a JSON object");
@@ -350,10 +345,10 @@ void deserialize_hand_data_array(
         if (pi < 0 || pi >= num_players) {
             throw runtime_error("GameInfo: hand_data player_index out of range");
         }
-        if (!used_seat.insert(pi).second) {
+        const PlayerHandEntry entry = hand_entry_from_json(hd[k], json_parent);
+        if (!out.emplace(pi, entry).second) {
             throw runtime_error("GameInfo: duplicate hand_data player_index " + to_string(pi));
         }
-        out.push_back(PlayerHandSlot{pi, hand_entry_from_json(hd[k], json_parent)});
     }
 }
 
@@ -386,16 +381,16 @@ GameInfo deserialize_from_json(const json& j, const path& json_parent) {
     return g;
 }
 
-json hand_slot_to_json(const PlayerHandSlot& slot) {
+json hand_data_element_to_json(int player_index, const PlayerHandEntry& entry) {
     json o;
-    o["player_index"] = slot.player_index;
-    if (holds_alternative<PlayerHandRange>(slot.hand)) {
+    o["player_index"] = player_index;
+    if (holds_alternative<HandRange>(entry)) {
         o["kind"] = k_kind_range;
-        o["range_file"] = range_bin_filename(slot.player_index);
+        o["range_file"] = range_bin_filename(player_index);
         return o;
     }
     o["kind"] = k_kind_frozen;
-    o["cards"] = frozen_hand_to_json(get<PlayerHandFrozen>(slot.hand).hole);
+    o["cards"] = frozen_hand_to_json(get<Hand>(entry));
     return o;
 }
 
@@ -445,12 +440,20 @@ void GameInfo::serialize(const fs::path& dir, bool overwrite) const {
     j["board"] = board;
     j["voluntary_action_history"] = round_actions_to_json(voluntary_action_history);
 
+    vector<int> hand_seats;
+    hand_seats.reserve(hand_data.size());
+    for (const auto& [seat, _] : hand_data) {
+        hand_seats.push_back(seat);
+    }
+    sort(hand_seats.begin(), hand_seats.end());
+
     json hd = json::array();
-    for (const auto& slot : hand_data) {
-        if (const auto* pr = get_if<PlayerHandRange>(&slot.hand)) {
-            pr->range.serialize(dir / range_bin_filename(slot.player_index));
+    for (int seat : hand_seats) {
+        const PlayerHandEntry& entry = hand_data.at(seat);
+        if (const auto* pr = get_if<HandRange>(&entry)) {
+            pr->serialize(dir / range_bin_filename(seat));
         }
-        hd.push_back(hand_slot_to_json(slot));
+        hd.push_back(hand_data_element_to_json(seat, entry));
     }
     j["hand_data"] = hd;
 

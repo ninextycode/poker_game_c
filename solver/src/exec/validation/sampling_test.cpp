@@ -36,10 +36,7 @@ namespace {
 
 /** Same indexing as `HandRange::handToIndex` / `getHandByIndex`. */
 size_t handTo1326Index(const Hand& h) {
-    const uint8_t high = max(h[0], h[1]);
-    const uint8_t low = min(h[0], h[1]);
-    return static_cast<size_t>(low) * static_cast<size_t>(103u - low) / 2u
-        + (static_cast<size_t>(high) - static_cast<size_t>(low) - 1u);
+    return h.to1326Index();
 }
 
 bool handTouchesFlop(const Hand& hand, const array<uint8_t, 3>& flop) {
@@ -51,26 +48,6 @@ bool handsOverlap(const Hand& a, const Hand& b) {
     return a[0] == b[0] || a[0] == b[1] || a[1] == b[0] || a[1] == b[1];
 }
 
-/**
- * Preflop 13×13 matrix (169 cells): diagonal = pairs; for ranks r_hi > r_lo, suited at (r_hi, r_lo),
- * offsuit at (r_lo, r_hi). Flat index row-major: row * 13 + col.
- */
-int canonical13x13FromHand(const Hand& h) {
-    const uint8_t r0 = static_cast<uint8_t>(h[0] / 4);
-    const uint8_t r1 = static_cast<uint8_t>(h[1] / 4);
-    if (r0 == r1) {
-        return static_cast<int>(r0) * 13 + static_cast<int>(r0);
-    }
-    const uint8_t s0 = static_cast<uint8_t>(h[0] % 4);
-    const uint8_t s1 = static_cast<uint8_t>(h[1] % 4);
-    const uint8_t rh = max(r0, r1);
-    const uint8_t rl = min(r0, r1);
-    if (s0 == s1) {
-        return static_cast<int>(rh) * 13 + static_cast<int>(rl);
-    }
-    return static_cast<int>(rl) * 13 + static_cast<int>(rh);
-}
-
 int canonical13x13FromPreflopKey(const string& c) {
     if (c.size() < 2) {
         return -1;
@@ -78,15 +55,10 @@ int canonical13x13FromPreflopKey(const string& c) {
     const uint8_t r0 = Card::charToRank(c[0]);
     const uint8_t r1 = Card::charToRank(c[1]);
     if (r0 == r1) {
-        return static_cast<int>(r0) * 13 + static_cast<int>(r0);
+        return Hand::to169Index(r0, r1, false);
     }
     const bool suited = c.size() > 2 && c[2] == 's';
-    const uint8_t rh = max(r0, r1);
-    const uint8_t rl = min(r0, r1);
-    if (suited) {
-        return static_cast<int>(rh) * 13 + static_cast<int>(rl);
-    }
-    return static_cast<int>(rl) * 13 + static_cast<int>(rh);
+    return Hand::to169Index(r0, r1, suited);
 }
 
 array<bool, 169> nonzeroBucketsFromPreflopMap(const unordered_map<string, double>& m) {
@@ -123,7 +95,7 @@ bool hasDisjointOpponentCombo(
     const array<uint8_t, 3>& flop
 ) {
     for (size_t j = 0; j < 1326; ++j) {
-        const Hand h1 = HandRange::getHandByIndex(j);
+        const Hand h1 = Hand::from1326Index(j);
         if (handTouchesFlop(h1, flop)) {
             continue;
         }
@@ -172,7 +144,7 @@ int main(int argc, char** argv) {
     size_t need_btn = 0;
 
     for (size_t i = 0; i < 1326; ++i) {
-        const Hand h = HandRange::getHandByIndex(i);
+        const Hand h = Hand::from1326Index(i);
 
         if (!handTouchesFlop(h, flop_arr) && range_mp.getWeightByIndex(i) > 0.0
             && hasDisjointOpponentCombo(h, range_btn, flop_arr)) {
@@ -192,14 +164,14 @@ int main(int argc, char** argv) {
     size_t need_bucket_btn = 0;
     for (size_t i = 0; i < 1326; ++i) {
         if (must_see_mp[i]) {
-            const size_t b = static_cast<size_t>(canonical13x13FromHand(HandRange::getHandByIndex(i)));
+            const size_t b = Hand::from1326Index(i).to169Index();
             if (!must_see_bucket_mp[b]) {
                 must_see_bucket_mp[b] = true;
                 ++need_bucket_mp;
             }
         }
         if (must_see_btn[i]) {
-            const size_t b = static_cast<size_t>(canonical13x13FromHand(HandRange::getHandByIndex(i)));
+            const size_t b = Hand::from1326Index(i).to169Index();
             if (!must_see_bucket_btn[b]) {
                 must_see_bucket_btn[b] = true;
                 ++need_bucket_btn;
@@ -246,8 +218,8 @@ int main(int argc, char** argv) {
             }
             const size_t ia = handTo1326Index(a);
             const size_t ib = handTo1326Index(b);
-            const size_t ba = static_cast<size_t>(canonical13x13FromHand(a));
-            const size_t bb = static_cast<size_t>(canonical13x13FromHand(b));
+            const size_t ba = a.to169Index();
+            const size_t bb = b.to169Index();
 
             if (range_mp.getWeightByIndex(ia) <= 0.0) {
                 ++out_of_support_mp;

@@ -30,17 +30,31 @@ public:
     virtual bool isTerminal() const { return false; }
     virtual bool isDecision() const { return false; }
     virtual bool isChance() const { return false; }
+    virtual bool hasChildren() const { return false; }
+    
+    /*
+    virtual const vector<shared_ptr<MixedCardsRoundNode>>& getChildren() const { 
+        return k_empty_children_; 
+    }
+    virtual const vector<int>& getLegalActions() const { 
+        return k_empty_actions_; 
+    }
 
     virtual shared_ptr<MixedCardsRoundNode> getChildByAction(int action) const = 0;
     virtual shared_ptr<MixedCardsRoundNode> getChildByIndex(size_t idx) const = 0;
-    virtual const vector<shared_ptr<MixedCardsRoundNode>>& getChildren() const = 0;
-    virtual const vector<int>& getLegalActions() const = 0;
 
     virtual void setChildren(vector<int> actions, vector<shared_ptr<MixedCardsRoundNode>> children) = 0;
     virtual void addChild(int action, shared_ptr<MixedCardsRoundNode> child) = 0;
-
+    */
+    
     virtual vector<byte> serialize() const = 0;
     virtual uint8_t getTypeTag() const = 0;
+
+    /** This node only: sizeof-derived, owned vector heaps, child vector slots; not descendant objects. */
+    virtual uint64_t inMemorySizeNoChildren() const = 0;
+
+    /** Full subtree including this node (excludes shared_ptr targets). */
+    virtual uint64_t inMemorySizeWithChildren() const { return inMemorySizeNoChildren(); }
 
     uint64_t getMemoryAddressId() const {
         return reinterpret_cast<uint64_t>(this);
@@ -51,6 +65,10 @@ public:
         const vector<byte>& buf,
         shared_ptr<CardsData> cards_data
     );
+
+private:
+    static const vector<shared_ptr<MixedCardsRoundNode>> k_empty_children_;
+    static const vector<int> k_empty_actions_;
 };
 
 
@@ -65,8 +83,35 @@ struct MixedCardsDeserializeData {
     );
 };
 
+class NodeWithChildren : public MixedCardsRoundNode {
+public:
+    bool hasChildren() const override { return true; }
+    
+    NodeWithChildren() = default;
+    ~NodeWithChildren() = default;
 
-class DecisionNode : public MixedCardsRoundNode {
+    const vector<shared_ptr<MixedCardsRoundNode>>& getChildren() const;
+    const vector<int>& getLegalActions() const;
+
+    void setChildren(
+        vector<int> children_actions,
+        vector<shared_ptr<MixedCardsRoundNode>> children
+    );
+    void addChild(int action, shared_ptr<MixedCardsRoundNode> child);
+    shared_ptr<MixedCardsRoundNode> getChildByAction(int action) const;
+    shared_ptr<MixedCardsRoundNode> getChildByIndex(size_t idx) const;
+
+    uint64_t inMemorySizeWithChildren() const override;
+
+protected:
+    uint64_t childrenVectorsHeapBytes() const;
+
+    vector<int> actions_;
+    vector<shared_ptr<MixedCardsRoundNode>> children_;
+};
+
+
+class DecisionNode : public NodeWithChildren {
 public:
     static constexpr uint8_t TYPE_TAG = 0;
 
@@ -84,15 +129,9 @@ public:
     const RoundActions& getActionHistory() const;
     const CardsDataView& getCardsDataView() const;
 
-    void setChildren(vector<int> children_actions, vector<shared_ptr<MixedCardsRoundNode>> children) override;
-    void addChild(int action, shared_ptr<MixedCardsRoundNode> child) override;
-
-    const vector<shared_ptr<MixedCardsRoundNode>>& getChildren() const override;
-    const vector<int>& getLegalActions() const override;
-    shared_ptr<MixedCardsRoundNode> getChildByAction(int action) const override;
-    shared_ptr<MixedCardsRoundNode> getChildByIndex(size_t idx) const override;
-
     uint8_t getTypeTag() const override { return TYPE_TAG; }
+
+    uint64_t inMemorySizeNoChildren() const override;
 
     vector<byte> serialize() const override;
     static MixedCardsDeserializeData deserialize(
@@ -105,27 +144,18 @@ private:
     int player_index_;
     RoundActions action_history_;
     CardsDataView cards_data_view_;
-    vector<int> children_actions_;
-    vector<shared_ptr<MixedCardsRoundNode>> children_;
 };
 
 
-class ChanceNode : public MixedCardsRoundNode {
+class ChanceNode : public NodeWithChildren {
 public:
     static constexpr uint8_t TYPE_TAG = 1;
 
     bool isChance() const override { return true; }
 
-    shared_ptr<MixedCardsRoundNode> getChildByAction(int action) const override;
-    shared_ptr<MixedCardsRoundNode> getChildByIndex(size_t idx) const override;
-    const vector<shared_ptr<MixedCardsRoundNode>>& getChildren() const override;
-    const vector<int>& getLegalActions() const override;
-
-    void addChild(int action, shared_ptr<MixedCardsRoundNode> child) override;
-
-    void setChildren(vector<int> actions, vector<shared_ptr<MixedCardsRoundNode>> children) override;
-
     uint8_t getTypeTag() const override { return TYPE_TAG; }
+
+    uint64_t inMemorySizeNoChildren() const override;
 
     vector<byte> serialize() const override;
     static MixedCardsDeserializeData deserialize(const vector<byte>& bytes);
@@ -135,9 +165,6 @@ public:
 
     // uniform probability for all children
     double getProbability() const { return children_.empty() ? 0.0 : 1.0 / children_.size(); }
-private:
-    vector<int> actions_;
-    vector<shared_ptr<MixedCardsRoundNode>> children_;
 };
 
 
@@ -150,16 +177,6 @@ public:
     ~TerminalNode() = default;
 
     virtual vector<double> getRoundEV() const = 0;
-
-    shared_ptr<MixedCardsRoundNode> getChildByAction(int action) const override;
-    shared_ptr<MixedCardsRoundNode> getChildByIndex(size_t idx) const override;
-    const vector<shared_ptr<MixedCardsRoundNode>>& getChildren() const override;
-    const vector<int>& getLegalActions() const override;
-    void setChildren(
-        vector<int> actions,
-        vector<shared_ptr<MixedCardsRoundNode>> children
-    ) override;
-    void addChild(int action, shared_ptr<MixedCardsRoundNode> child) override;
 
     vector<byte> serialize() const override = 0;
     uint8_t getTypeTag() const override = 0;
@@ -181,6 +198,8 @@ public:
     vector<double> getRoundEV() const override;
 
     uint8_t getTypeTag() const override { return TYPE_TAG; }
+
+    uint64_t inMemorySizeNoChildren() const override;
 
     vector<byte> serialize() const override;
     static MixedCardsDeserializeData deserialize(
@@ -210,6 +229,8 @@ public:
     vector<double> getRoundEV() const override;
 
     uint8_t getTypeTag() const override { return TYPE_TAG; }
+
+    uint64_t inMemorySizeNoChildren() const override;
 
     vector<byte> serialize() const override;
     static MixedCardsDeserializeData deserialize(const vector<byte>& bytes);

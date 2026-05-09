@@ -787,7 +787,7 @@ PYBIND11_MODULE(solver_py, m) {
                 if (!in) {
                     throw runtime_error("deserialize_infoset_regret_map: failed to open " + path);
                 }
-                return SerializationUtils::deserializeInfoSetRegretMap<ClusterInfosetKey>(in);
+                return SerializationUtils::deserializeStrategyRegretMap<ClusterInfosetKey>(in);
             },
             py::arg("path"),
             "Load a regret checkpoint (.bin) written by serialize_infoset_regret_map; returns dict[ClusterInfosetKey, RegretData]."

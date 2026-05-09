@@ -13,13 +13,11 @@ class PlayerStageCanonicalCards {
 public:
     PlayerStageCanonicalCards(const Hand& hand, const vector<uint8_t>& community_cards);
 
-    uint64_t getStageIndepId() const;
-    uint64_t getStageDepId() const;
+    uint64_t getClusterMapKey() const;
     const vector<uint8_t>& getStageIndepCanonicalCards() const;
     const vector<uint8_t>& getStageDepCanonicalCards() const;
 private:
-    uint64_t stage_indep_id_;
-    uint64_t stage_dep_id_;
+    uint64_t cluster_map_key_;
     vector<uint8_t> stage_indep_canonical_cards_;
     optional<vector<uint8_t>> stage_dep_canonical_cards_;
 };
@@ -46,8 +44,7 @@ class PlayerRoundCards {
 
         const vector<uint8_t>& getStageIndepCanonicalCards(Stage stage) const;
         const vector<uint8_t>& getStageDepCanonicalCards(Stage stage) const;
-        uint64_t getStateIndepId(Stage stage) const;
-        uint64_t getStateDepId(Stage stage) const;
+        uint64_t getClusterMapKey(Stage stage) const;
 
     private:
         Hand hand_;

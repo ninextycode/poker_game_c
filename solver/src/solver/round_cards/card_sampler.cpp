@@ -152,7 +152,7 @@ bool CardSampler::handUsesDeadCard(const Hand& hand, const array<bool, 52>& dead
 Hand CardSampler::sampleHand(const HandRange& range, const array<bool, 52>& dead) {
     double total = 0.0;
     for (size_t index = 0; index < 1326; ++index) {
-        const Hand candidate = HandRange::getHandByIndex(index);
+        const Hand candidate = Hand::from1326Index(index);
         if (handUsesDeadCard(candidate, dead)) {
             continue;
         }
@@ -166,7 +166,7 @@ Hand CardSampler::sampleHand(const HandRange& range, const array<bool, 52>& dead
 
     double pick = rng_.uniform01() * total;
     for (size_t index = 0; index < 1326; ++index) {
-        const Hand candidate = HandRange::getHandByIndex(index);
+        const Hand candidate = Hand::from1326Index(index);
         if (handUsesDeadCard(candidate, dead)) {
             continue;
         }
@@ -185,7 +185,7 @@ Hand CardSampler::sampleHand(const HandRange& range, const array<bool, 52>& dead
 Hand CardSampler::sampleUniformHand(const array<bool, 52>& dead) {
     int feasible_count = 0;
     for (size_t index = 0; index < 1326; ++index) {
-        const Hand candidate = HandRange::getHandByIndex(index);
+        const Hand candidate = Hand::from1326Index(index);
         if (!handUsesDeadCard(candidate, dead)) {
             ++feasible_count;
         }
@@ -202,7 +202,7 @@ Hand CardSampler::sampleUniformHand(const array<bool, 52>& dead) {
     }
 
     for (size_t index = 0; index < 1326; ++index) {
-        const Hand candidate = HandRange::getHandByIndex(index);
+        const Hand candidate = Hand::from1326Index(index);
         if (handUsesDeadCard(candidate, dead)) {
             continue;
         }

@@ -15,7 +15,7 @@ namespace fs = filesystem;
 TEST(HandRangeSerialize, RoundTripPreservesAll1326Weights) {
     HandRange original;
     for (size_t i = 0; i < 1326; ++i) {
-        const Hand h = HandRange::getHandByIndex(i);
+        const Hand h = Hand::from1326Index(i);
         original.setWeight(h[0], h[1], 1e-6 * static_cast<double>(i + 1));
     }
 

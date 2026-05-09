@@ -43,16 +43,14 @@ PlayerStageCanonicalCards::PlayerStageCanonicalCards(
     stage_indep_canonical_cards_ = CanonicalFormCards::cardsToCanonicalForm(
         cards, CanonicalFormCards::CanonicalFormType::STAGE_INDEPENDENT
     );
-    stage_indep_id_ = CardsClusterMap::cardsToKey(stage_indep_canonical_cards_.data(), stage);
+    cluster_map_key_ = CardsClusterMap::cardsToKey(stage_indep_canonical_cards_.data(), stage);
 
     if (stage == Stage::TURN || stage == Stage::RIVER) {
         stage_dep_canonical_cards_ = CanonicalFormCards::cardsToCanonicalForm(
             cards, CanonicalFormCards::CanonicalFormType::STAGE_DEPENDENT
         );
-        stage_dep_id_ = CardsClusterMap::cardsToKey(stage_dep_canonical_cards_->data(), stage);
     } else {
         stage_dep_canonical_cards_ = nullopt;
-        stage_dep_id_ = stage_indep_id_;
     }
 }
 
@@ -67,12 +65,8 @@ const vector<uint8_t>& PlayerStageCanonicalCards::getStageDepCanonicalCards() co
     return stage_indep_canonical_cards_;
 }
 
-uint64_t PlayerStageCanonicalCards::getStageIndepId() const {
-    return stage_indep_id_;
-}
-
-uint64_t PlayerStageCanonicalCards::getStageDepId() const {
-    return stage_dep_id_;
+uint64_t PlayerStageCanonicalCards::getClusterMapKey() const {
+    return cluster_map_key_;
 }
 
 PlayerRoundCards::PlayerRoundCards()
@@ -239,20 +233,11 @@ const vector<uint8_t>& PlayerRoundCards::getStageDepCanonicalCards(Stage stage) 
     return unset;
 }
 
-uint64_t PlayerRoundCards::getStateIndepId(Stage stage) const {
+uint64_t PlayerRoundCards::getClusterMapKey(Stage stage) const {
     const auto& slot = stage_canonical_cards_[static_cast<size_t>(stage)];
     if (slot.has_value()) {
-        return slot->getStageIndepId();
+        return slot->getClusterMapKey();
     } else {
-        throw logic_error("PlayerRoundCards::getStateIndepId: stage canonical not set");
-    }
-}
-
-uint64_t PlayerRoundCards::getStateDepId(Stage stage) const {
-    const auto& slot = stage_canonical_cards_[static_cast<size_t>(stage)];
-    if (slot.has_value()) {
-        return slot->getStageDepId();
-    } else {
-        throw logic_error("PlayerRoundCards::getStateDepId: stage canonical not set");
+        throw logic_error("PlayerRoundCards::getClusterMapKey: stage canonical not set");
     }
 }

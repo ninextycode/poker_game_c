@@ -9,31 +9,14 @@
 #include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <unordered_map>
 #include <variant>
 #include <vector>
 
 using namespace std;
 
-/// In-memory 1326 weights for one seat. On disk, weights live in `range_p{seat}.bin` next to `game_info.json`;
-/// JSON still carries a `range_file` string only to locate the file when deserializing (any relative name).
-struct PlayerHandRange {
-    HandRange range;
-};
-
-/// Fixed two-card hole for one seat (low–high).
-struct PlayerHandFrozen {
-    Hand hole{};
-};
-
-/// Per-seat hole: either a full 1326 weight table or a frozen hand.
-using PlayerHandEntry = std::variant<PlayerHandRange, PlayerHandFrozen>;
-
-/// One seat that carries modeled hole data (typically alive at the line). Dead seats are omitted from
-/// `GameInfo::hand_data` entirely.
-struct PlayerHandSlot {
-    int player_index;
-    PlayerHandEntry hand;
-};
+/// Per-seat hole: either a full 1326 weight table or a frozen two-card hand (`Hand`, low–high).
+using PlayerHandEntry = std::variant<HandRange, Hand>;
 
 /// Snapshot of game setup: stacks, blinds, board through river, per-player ranges or frozen hands,
 /// cluster-map path, and voluntary action history (from `RoundView::getVoluntaryActionHistory()`).
@@ -84,8 +67,8 @@ struct GameInfo {
     uint8_t turn_card = Card::NOT_SET;
     uint8_t river_card = Card::NOT_SET;
 
-    /// Only seats with range/frozen data (dead / inactive seats are omitted).
-    vector<PlayerHandSlot> hand_data;
+    /// Only seats with range/frozen data (dead / inactive seats are omitted). Key is seat / `player_index`.
+    unordered_map<int, PlayerHandEntry> hand_data;
     RoundActions voluntary_action_history = initialRoundActions();
 
     /// When set, serialized under `betting_rules` for tools that must rebuild the same legal-action grid.

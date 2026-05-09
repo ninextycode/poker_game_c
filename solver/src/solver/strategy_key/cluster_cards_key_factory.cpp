@@ -20,8 +20,8 @@ ClusterCardsKey ClusterCardsKeyFactory::createCardsKey(
 
     for (Stage s = Stage::PREFLOP; s < Stage::SHOWDOWN; s = Stage(s + 1)) {
         if (stage >= s) {
-            uint64_t key = round_cards.getStateIndepId(s, player_idx);
-            clusters.push_back(m.getClusterByKey(s, key));
+            uint64_t cluster_map_key = round_cards.getClusterMapKey(s, player_idx);
+            clusters.push_back(m.getClusterByKey(s, cluster_map_key));
         }
     }
     return ClusterCardsKey(std::move(clusters));

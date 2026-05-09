@@ -4,6 +4,7 @@
 #include "solver/minimal_node/minimal_tree_builder.h"
 #include "solver/round_cards/equity_calc.h"
 #include "solver/round_cards/hand_range.h"
+#include "solver/round_cards/joint_hand_range.h"
 #include "hand_data/card.h"
 
 #include <CLI/CLI.hpp>
@@ -590,7 +591,7 @@ int main(int argc, char** argv) {
             joint_ranges.push_back(sb_for_joint);
             joint_label = "BB x UTG x SB";
         }
-        const uint64_t joint_support = HandRange::countJointSupport(joint_ranges, joint_dead);
+        const uint64_t joint_support = countJointSupport(joint_ranges, joint_dead);
         cout << "Joint preflop distribution support (" << joint_label
              << ", disjoint; frozen board excluded from holes): "
              << joint_support << "\n";

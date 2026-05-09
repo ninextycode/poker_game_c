@@ -30,20 +30,22 @@ public:
     static vector<byte> serializeRegretData(const RegretData& regret);
     static RegretData deserializeRegretData(const vector<byte>& bytes);
 
-    static vector<byte> serializeInfoSetMetaPayload(const InfoSetMeta& meta);
-    static InfoSetMeta deserializeInfoSetMetaPayload(const vector<byte>& buf);
+    static vector<byte> serializeInfoSetMetaPayload(const StrategyKeyMeta& meta);
+    static StrategyKeyMeta deserializeInfoSetMetaPayload(const vector<byte>& buf);
 
     template <SerializableInfoSetKey IS>
-    static void serializeInfoSetMetaMap(const InfoSetMetaMap<IS>& infoset_meta, ofstream& out);
+    static void serializeStrategyMetaMap(const StrategyMetaMap<IS>& infoset_meta, ofstream& out);
 
     template <SerializableInfoSetKey IS>
-    static InfoSetMetaMap<IS> deserializeInfoSetMetaMap(ifstream& in);
+    static StrategyMetaMap<IS> deserializeStrategyMetaMap(ifstream& in);
 
     template <SerializableInfoSetKey IS>
-    static void serializeInfoSetRegretMap(const InfoSetRegretMap<IS>& regret_data, ofstream& out);
+    static void serializeStrategyRegretMap(
+        const StrategyRegretMap<IS>& regret_data, ofstream& out
+    );
 
     template <SerializableInfoSetKey IS>
-    static InfoSetRegretMap<IS> deserializeInfoSetRegretMap(ifstream& in);
+    static StrategyRegretMap<IS> deserializeStrategyRegretMap(ifstream& in);
 
     static uint64_t writeTreeToFile(
         const string& path,

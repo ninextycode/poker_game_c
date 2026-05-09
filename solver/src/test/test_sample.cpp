@@ -21,7 +21,7 @@ namespace {
 
 /** Same indexing as `HandRange::handToIndex` / `getHandByIndex`. */
 size_t handTo1326Index(const Hand& h) {
-    return HandRange::handToIndex(h[0], h[1]);
+    return h.to1326Index();
 }
 
 bool handTouchesFlop(const Hand& hand, const array<uint8_t, 3>& flop) {
@@ -31,26 +31,6 @@ bool handTouchesFlop(const Hand& hand, const array<uint8_t, 3>& flop) {
 
 bool handsOverlap(const Hand& a, const Hand& b) {
     return a[0] == b[0] || a[0] == b[1] || a[1] == b[0] || a[1] == b[1];
-}
-
-/**
- * Preflop 13×13 matrix (169 cells): diagonal = pairs; for ranks r_hi > r_lo, suited at (r_hi, r_lo),
- * offsuit at (r_lo, r_hi). Flat index row-major: row * 13 + col.
- */
-int canonical13x13FromHand(const Hand& h) {
-    const uint8_t r0 = static_cast<uint8_t>(h[0] / 4);
-    const uint8_t r1 = static_cast<uint8_t>(h[1] / 4);
-    if (r0 == r1) {
-        return static_cast<int>(r0) * 13 + static_cast<int>(r0);
-    }
-    const uint8_t s0 = static_cast<uint8_t>(h[0] % 4);
-    const uint8_t s1 = static_cast<uint8_t>(h[1] % 4);
-    const uint8_t rh = max(r0, r1);
-    const uint8_t rl = min(r0, r1);
-    if (s0 == s1) {
-        return static_cast<int>(rh) * 13 + static_cast<int>(rl);
-    }
-    return static_cast<int>(rl) * 13 + static_cast<int>(rh);
 }
 
 string canonical13x13Label(int idx) {
@@ -82,7 +62,7 @@ void computeSeat0MarginalProductReject(
     double z = 0.0;
 
     for (size_t i = 0; i < 1326; ++i) {
-        const Hand h0 = HandRange::getHandByIndex(i);
+        const Hand h0 = Hand::from1326Index(i);
         if (handTouchesFlop(h0, flop)) {
             continue;
         }
@@ -92,7 +72,7 @@ void computeSeat0MarginalProductReject(
         }
         double sum_w1 = 0.0;
         for (size_t j = 0; j < 1326; ++j) {
-            const Hand h1 = HandRange::getHandByIndex(j);
+            const Hand h1 = Hand::from1326Index(j);
             if (handTouchesFlop(h1, flop)) {
                 continue;
             }
@@ -129,7 +109,7 @@ void computeSeat1MarginalProductReject(
     double z = 0.0;
 
     for (size_t j = 0; j < 1326; ++j) {
-        const Hand h1 = HandRange::getHandByIndex(j);
+        const Hand h1 = Hand::from1326Index(j);
         if (handTouchesFlop(h1, flop)) {
             continue;
         }
@@ -139,7 +119,7 @@ void computeSeat1MarginalProductReject(
         }
         double sum_w0 = 0.0;
         for (size_t i = 0; i < 1326; ++i) {
-            const Hand h0 = HandRange::getHandByIndex(i);
+            const Hand h0 = Hand::from1326Index(i);
             if (handTouchesFlop(h0, flop)) {
                 continue;
             }
@@ -171,8 +151,8 @@ void marginal1326ToBuckets13x13(
 ) {
     buckets.fill(0.0);
     for (size_t i = 0; i < 1326; ++i) {
-        const Hand h = HandRange::getHandByIndex(i);
-        const int b = canonical13x13FromHand(h);
+        const Hand h = Hand::from1326Index(i);
+        const int b = h.to169Index();
         buckets[static_cast<size_t>(b)] += marginal[i];
     }
 }
@@ -379,8 +359,8 @@ TEST(CardSamplerPostflop, Canonical13x13BucketsWithPositiveMassAreSeen) {
         vector<uint8_t> community;
         sampler.sampleCards(hands, community);
         ASSERT_EQ(hands.size(), 2u);
-        ++seen_mp[static_cast<size_t>(canonical13x13FromHand(hands[0]))];
-        ++seen_btn[static_cast<size_t>(canonical13x13FromHand(hands[1]))];
+        ++seen_mp[hands[0].to169Index()];
+        ++seen_btn[hands[1].to169Index()];
     }
 
     for (int b = 0; b < 169; ++b) {

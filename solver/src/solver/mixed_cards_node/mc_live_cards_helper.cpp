@@ -103,7 +103,12 @@ uint8_t LiveCardsHelper::getTurn(uint8_t turn_live_index) const {
             "LiveCardsHelper::getTurn: turn_live_index must be set"
         );
     }
-    
+    if (turn_live_index >= getNumberOfTurns()) {
+        throw invalid_argument(
+            "LiveCardsHelper::getTurn: turn_live_index out of range"
+        );
+    }
+
     return turn_live_cards_[turn_live_index];
 }
 
@@ -123,6 +128,16 @@ uint8_t LiveCardsHelper::getRiver(
             "LiveCardsHelper::getRiver: river_live_index must be set"
         );
     }
+    if (turn_live_index >= getNumberOfTurns()) {
+        throw invalid_argument(
+            "LiveCardsHelper::getRiver: turn_live_index out of range"
+        );
+    }
+    if (river_live_index >= getNumberOfRivers()) {
+        throw invalid_argument(
+            "LiveCardsHelper::getRiver: river_live_index out of range"
+        );
+    }
 
     const vector<uint8_t>& river_live_cards =
         river_live_cards_by_turn_live_index_[turn_live_index];
@@ -139,6 +154,8 @@ size_t LiveCardsHelper::getRiverDataStoreIndex(
 
 
 void LiveCardsHelper::labelHandCardsDead(const Hand& hand, bool is_dead) {
+    if (hand == EMPTY_HAND) { return; }
+
     for (size_t i = 0; i < 2; ++i) {
         uint8_t card = hand[i];
         if (is_dead && postflop_dead_cards_[card]) {

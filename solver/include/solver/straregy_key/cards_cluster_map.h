@@ -41,6 +41,7 @@ struct ArrayHash {
 };
 
 /** Map: packed card key (see cardsToKey) -> cluster index. Serialized with gtl::BinaryOutputArchive / load via BinaryInputArchive. */
+// Key is a byte concatenation of canonical card bytes, base-256, NOT the canonical id
 using CardsToIntMap = gtl::flat_hash_map<uint64_t, uint32_t>;
 
 /** Previous map: array of K cards (uint8_t) -> cluster id (uint32_t). */

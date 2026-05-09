@@ -25,6 +25,13 @@ public:
 
 template <CardsKey CK>
 class CardsKeyStore {
+    /*
+        This class builds and stored the cards key for each player at each stage.
+        Cards key is an abstract template that needs to be build by an abstract factory.
+        
+        TODO: simplify the structure, drop support for non-"cluster" key,
+        TODO: this would allow to drop an abstraction layer
+    */
 public:
     CardsKeyStore(
         shared_ptr<const ICardsKeyFactory<CK>> factory

@@ -41,6 +41,7 @@ public:
     );
 
     static const EquityCalc& instance();
+    static const shared_ptr<EquityCalc>& instance_ptr();
 
     vector<double> calculateEquity(
         const vector<Hand>& hands,
@@ -99,7 +100,7 @@ private:
     ) const;
 
     inline static mutex singleton_mutex_{};
-    inline static unique_ptr<EquityCalc> singleton_{};
+    inline static shared_ptr<EquityCalc> singleton_{};
     // Parallel calls into the singleton that use EquityCalculator would interleave start/wait on it,
     // which its API forbids; thread_local avoids wrapping every enumeration in a process-wide lock
     inline static thread_local ompeval::EquityCalculator equity_calc_;
@@ -110,3 +111,4 @@ private:
     optional<EquityPrecomputeU16> flop_precomp_;
     optional<EquityPrecomputeU16> turn_precomp_;
 };
+

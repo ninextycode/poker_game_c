@@ -59,7 +59,7 @@ public:
 
     const vector<uint8_t>& getCanonicalHand(int player_index) const;
 
-    uint64_t getCanonicalHandId(int player_index) const;
+    uint64_t getPreflopClusterMapKey(int player_index) const;
 
     const vector<uint8_t>& getStageIndepCanonicalCards(
         int player_index,
@@ -73,13 +73,7 @@ public:
         uint8_t river_live_index = Card::NOT_SET
     ) const;
 
-    uint64_t getStateIndepId(
-        int player_index,
-        uint8_t turn_live_index = Card::NOT_SET,
-        uint8_t river_live_index = Card::NOT_SET
-    ) const;
-
-    uint64_t getStateDepId(
+    uint64_t getClusterMapKey(
         int player_index,
         uint8_t turn_live_index = Card::NOT_SET,
         uint8_t river_live_index = Card::NOT_SET
@@ -135,12 +129,15 @@ public:
     const vector<uint8_t>& getStageIndepCanonicalCards(Stage stage) const;
     const vector<uint8_t>& getStageDepCanonicalCards(Stage stage) const;
 
-    uint64_t getStageIndepCanonicalId(Stage stage) const;
-    uint64_t getStageDepCanonicalId(Stage stage) const;
-    
+    uint64_t getClusterMapKey(Stage stage) const;
+
 private:
     void raiseOnInvalidStage(Stage stage) const;
-    void raiseOnInvalidLiveIndex(Stage stage, uint8_t turn_live_index, uint8_t river_live_index) const;
+    void raiseOnInvalidLiveIndex(
+        Stage stage,
+        uint8_t turn_live_index,
+        uint8_t river_live_index
+    ) const;
 
     const CardsData& cards_data_;
     int player_index_;

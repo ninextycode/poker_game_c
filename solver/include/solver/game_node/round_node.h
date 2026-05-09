@@ -117,6 +117,8 @@ public:
 
     int getHandsDealCounter() const { return hands_deal_counter_; }
 
+    void computeUtilities();
+    
     static bool getSkipLegalActionCheck() { return skip_legal_action_check_; }
     static void setSkipLegalActionCheck(bool value) { skip_legal_action_check_ = value; }
 private:
@@ -145,7 +147,6 @@ private:
     void computeChanceProbabilities();
     void computeLegalActions();
     void computeSingleLegalAction();
-    void computeUtilities();
 
     static Type getType(const RoundView& round_view, int hands_deal_counter);
     static ActionType getActionType(

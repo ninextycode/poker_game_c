@@ -109,6 +109,14 @@ const EquityCalc& EquityCalc::instance() {
     return *singleton_;
 }
 
+const shared_ptr<EquityCalc>& EquityCalc::instance_ptr() {
+    lock_guard<mutex> lock(singleton_mutex_);
+    if (!singleton_) {
+        throw runtime_error("EquityCalc: not initialized");
+    }
+    return singleton_;
+}
+
 
 vector<double> EquityCalc::calculateEquityPreTurn(
     const vector<Hand>& hands,

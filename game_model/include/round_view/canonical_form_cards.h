@@ -50,6 +50,7 @@ public:
     struct RelabeledHandsAndBoard {
         vector<RelabeledHand> hands;
         vector<uint8_t> community_cards;
+        uint64_t form_id;
     };
 
     static RelabeledHandsAndBoard handsAndBoardToCanonical(
@@ -78,7 +79,14 @@ public:
         CanonicalFormType canonical_form_type = CanonicalFormType::STAGE_INDEPENDENT
     );
 
+    // Note - the existence of a card with id = 0 makes it so that
+    // the ID is unique only if the numver of cards is given
+    // otherwise, the id of a set of cards does not change if we 
+    // append a card with id = 0 to the front of the set
+    // ID = 0 being the 2 of spades
     static uint64_t getCardsFormId(const uint8_t* cards, size_t size);
+    /** Inverse of getCardsFormId for fixed `size` (same card order: index 0 is high base-52 digit). */
+    static vector<uint8_t> getCardsById(uint64_t id, size_t size);
 
     static uint64_t getCardsFormId(
         const uint8_t* cards, size_t size, const array<uint8_t, 4>& suit_relabel

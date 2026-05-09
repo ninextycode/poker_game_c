@@ -38,7 +38,7 @@ struct RegretMetrics {
 };
 
 RegretMetrics calculateRegretMetrics(
-    const InfoSetRegretMap<HollowMCCFR::SKey>& regret_data
+    const StrategyRegretMap<HollowMCCFR::SKey>& regret_data
 ) {
     RegretMetrics metrics{};
     metrics.num_infosets = regret_data.size();
@@ -105,7 +105,7 @@ ActionIdAsChipsMapper::BetSizeRules makeHuPokerRules() {
 void saveRegretDataBin(
     const filesystem::path& output_dir,
     int iter,
-    const InfoSetRegretMap<HollowMCCFR::SKey>& regret_data
+    const StrategyRegretMap<HollowMCCFR::SKey>& regret_data
 ) {
     ostringstream name;
     name << "regret_data_" << setfill('0') << setw(8) << iter << ".bin";
@@ -115,7 +115,7 @@ void saveRegretDataBin(
         cerr << "Failed to open " << path << " for writing\n";
         exit(1);
     }
-    SerializationUtils::serializeInfoSetRegretMap(regret_data, out);
+    SerializationUtils::serializeStrategyRegretMap(regret_data, out);
 }
 
 } // namespace

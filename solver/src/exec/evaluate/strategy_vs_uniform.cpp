@@ -118,8 +118,8 @@ void logTwoSampledHands(const vector<Hand>& hands) {
 vector<int> deadSeatIndices(const GameInfo& g) {
     unordered_map<int, bool> alive;
     alive.reserve(g.hand_data.size());
-    for (const auto& slot : g.hand_data) {
-        alive.emplace(slot.player_index, true);
+    for (const auto& [seat, _] : g.hand_data) {
+        alive.emplace(seat, true);
     }
     vector<int> dead;
     dead.reserve(static_cast<size_t>(max(0, g.num_players - static_cast<int>(alive.size()))));
@@ -136,12 +136,12 @@ CardSampler makeSamplerFromGameInfo(const GameInfo& g, uint64_t seed) {
     
     vector<optional<HandRange>> hand_ranges(n_players, nullopt);
 
-    for (const auto& slot : g.hand_data) {
-        if (const auto* range_entry = get_if<PlayerHandRange>(&slot.hand)) {
-            hand_ranges[slot.player_index] = range_entry->range;
+    for (const auto& [seat, entry] : g.hand_data) {
+        if (const auto* range_entry = get_if<HandRange>(&entry)) {
+            hand_ranges[seat] = *range_entry;
         }
 
-        if (holds_alternative<PlayerHandFrozen>(slot.hand)) {
+        if (holds_alternative<Hand>(entry)) {
             throw runtime_error("evaluate_strategies: frozen hand not supported");
         }
     }
@@ -163,10 +163,7 @@ tuple<shared_ptr<const RoundNode>, shared_ptr<mixed_cards::CardsData>> buildFrom
 ) {
     assertMetadataFlopOnlyRoot(g);
 
-    unordered_map<int, PlayerHandSlot> alive_player_hand_slots;
-    for (const auto& slot : g.hand_data) {
-        alive_player_hand_slots[slot.player_index] = slot;
-    }
+    unordered_map<int, PlayerHandEntry> alive_player_hand_slots = g.hand_data;
 
     vector<int> dead_players;
     for (int i = 0; i < g.num_players; ++i) {
@@ -220,9 +217,10 @@ tuple<shared_ptr<const RoundNode>, shared_ptr<mixed_cards::CardsData>> buildFrom
 vector<int> aliveSeatIndicesHandDataOrder(const GameInfo& g) {
     vector<int> seats;
     seats.reserve(g.hand_data.size());
-    for (const auto& slot : g.hand_data) {
-        seats.push_back(slot.player_index);
+    for (const auto& [seat, _] : g.hand_data) {
+        seats.push_back(seat);
     }
+    sort(seats.begin(), seats.end());
     return seats;
 }
 
@@ -428,7 +426,52 @@ struct CliOpts {
     uint64_t base_seed = 1;
     bool mp = false;
     int omp_threads = 0;
+    bool all = false;
 };
+
+optional<int> iterationFromRegretFileName(const string& name) {
+    const size_t pre_len = strlen(kRegretPrefix);
+    const size_t suf_len = strlen(kRegretSuffix);
+    if (name.size() < pre_len + 8 + suf_len) {
+        return nullopt;
+    }
+    if (name.compare(0, pre_len, kRegretPrefix) != 0) {
+        return nullopt;
+    }
+    if (name.compare(name.size() - suf_len, suf_len, kRegretSuffix) != 0) {
+        return nullopt;
+    }
+    const string iter_str = name.substr(pre_len, 8);
+    int iter = 0;
+    const char* const first = iter_str.data();
+    const char* const last = first + iter_str.size();
+    const auto parsed = std::from_chars(first, last, iter);
+    if (parsed.ptr != last || parsed.ec != std::errc{}) {
+        return nullopt;
+    }
+    return iter;
+}
+
+vector<pair<int, filesystem::path>> listRegretSnapshotsSorted(const filesystem::path& strategy_dir) {
+    error_code ec;
+    if (!filesystem::is_directory(strategy_dir, ec)) {
+        return {};
+    }
+    vector<pair<int, filesystem::path>> out;
+    for (const auto& ent : filesystem::directory_iterator(strategy_dir, ec)) {
+        if (ec) {
+            break;
+        }
+        const string name = ent.path().filename().string();
+        const optional<int> iter = iterationFromRegretFileName(name);
+        if (!iter) {
+            continue;
+        }
+        out.emplace_back(*iter, ent.path());
+    }
+    sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    return out;
+}
 
 int parseCli(int argc, char** argv, CliOpts& opts) {
     CLI::App app{
@@ -461,6 +504,12 @@ int parseCli(int argc, char** argv, CliOpts& opts) {
         "--mp",
         opts.mp,
         "Enable OpenMP parallel evaluation across independent samples (much less logging; requires OpenMP build)"
+    );
+    app.add_flag(
+        "--all",
+        opts.all,
+        "Evaluate all regret_data_*.bin checkpoints vs uniform opponents (same sampled deals for all); "
+        "suppress per-run logs and print absolute mean EV per seat per checkpoint at the end."
     );
     app.add_option(
            "--threads",
@@ -499,28 +548,8 @@ int run(const CliOpts& opts) {
         EquityCalc::initialize(nullopt, nullopt, nullopt);
     }
 
-    const optional<filesystem::path> regret_path = findLatestRegretSnapshot(strat_dir);
-    if (!regret_path) {
-        cerr << "No regret_data_*.bin snapshots under " << strat_dir << "\n";
-        return 1;
-    }
-
-    ifstream regret_in(*regret_path, ios::binary);
-    if (!regret_in) {
-        cerr << "Failed to open " << *regret_path << "\n";
-        return 1;
-    }
-    InfoSetRegretMap<HollowMCCFR::SKey> regret_map =
-        SerializationUtils::deserializeInfoSetRegretMap<HollowMCCFR::SKey>(regret_in);
-
     auto cluster_map = make_shared<CardsClusterMap>(
         CardsClusterMap::readCardsClusterMap(clusters_dir)
-    );
-
-    using CI = EvaluateStrategies::CI;
-    auto trained = make_shared<ClusterStrategyInterface<CI>>(
-        std::move(regret_map),
-        cluster_map
     );
 
     if (!meta.betting_rules.has_value()) {
@@ -540,153 +569,238 @@ int run(const CliOpts& opts) {
     logStartingStacksBbBeforeBlinds(starting_stack_bb);
 
     cout << "Bundle: " << bundle << "\n";
-    cout << "Latest strategy snapshot: " << *regret_path << "\n";
     cout << "Clusters (from bundle game_info.json): " << clusters_dir << "\n";
     cout << "Samples per seat estimate: " << opts.n_samples << "\n";
     cout << "Multiprocess/OpenMP: " << (opts.mp ? "on" : "off") << "\n";
-
-    vector<double> sum_value(static_cast<size_t>(meta.num_players), 0.0);
-    size_t strategy_hits_total = 0;
-    size_t strategy_misses_total = 0;
 
     const int N = opts.n_samples;
 
     const auto t0 = chrono::steady_clock::now();
 
-    if (!opts.mp) {
-        CardSampler sampler = makeSamplerFromGameInfo(meta, samplerSeedForRun(opts.base_seed, 0));
-        shared_ptr<mixed_cards::CardsData> cards_data;
-        shared_ptr<mixed_cards::MixedCardsRoundNode> mixed_root;
+    // Pre-sample all deals once so MP/SP can evaluate the exact same hands.
+    vector<vector<Hand>> presampled_hands;
+    presampled_hands.resize(static_cast<size_t>(N));
+    CardSampler sampler = makeSamplerFromGameInfo(meta, samplerSeedForRun(opts.base_seed, 0));
+    for (int run = 0; run < N; ++run) {
+        sampler.seed(samplerSeedForRun(opts.base_seed, run));
+        vector<uint8_t> community;
+        sampler.sampleCards(presampled_hands[static_cast<size_t>(run)], community);
+    }
 
-        for (int run = 0; run < N; ++run) {
-            const SeatEvalTotals batch = runOneEvaluateStrategiesSample(
-                run,
-                N,
-                opts.base_seed,
-                meta,
-                mapper,
-                trained,
-                sampler,
-                mixed_root,
-                cards_data,
-                opts.mc_tree_cache_file,
-                expected_game_header,
-                starting_stack_bb_int,
-                /*quiet=*/false
-            );
-            strategy_hits_total += batch.strategy_hits;
-            strategy_misses_total += batch.strategy_misses;
-            for (size_t s = 0; s < sum_value.size(); ++s) {
-                sum_value[s] += batch.seat_ev[s];
-            }
+    using CI = EvaluateStrategies::CI;
 
-            const auto now = chrono::steady_clock::now();
-            const double sec = chrono::duration<double>(now - t0).count();
-            const double pct = (100.0 * static_cast<double>(run + 1)) / static_cast<double>(N);
-            const ios::fmtflags saved = cout.flags();
-            cout << "[progress] run " << (run + 1) << "/" << N << " (" << fixed << setprecision(1) << pct
-                 << "%) elapsed_s=" << setprecision(3) << sec << " strategy_hits=" << strategy_hits_total
-                 << " strategy_misses=" << strategy_misses_total << "\n";
-            cout.flags(saved);
-            cout << flush;
+    optional<filesystem::path> single_regret_path;
+    vector<pair<int, filesystem::path>> checkpoints;
+    if (!opts.all) {
+        single_regret_path = findLatestRegretSnapshot(strat_dir);
+        if (!single_regret_path) {
+            cerr << "No regret_data_*.bin snapshots under " << strat_dir << "\n";
+            return 1;
         }
+        cout << "Latest strategy snapshot: " << *single_regret_path << "\n";
     } else {
-        if (!opts.mc_tree_cache_file) {
-            throw runtime_error("evaluate_strategies: --mp requires --mc-tree-cache (to load per-thread trees)");
+        checkpoints = listRegretSnapshotsSorted(strat_dir);
+        if (checkpoints.empty()) {
+            cerr << "No regret_data_*.bin snapshots under " << strat_dir << "\n";
+            return 1;
         }
-        if (opts.omp_threads > 0) {
-            omp_set_num_threads(opts.omp_threads);
+        cout << "Checkpoints: " << checkpoints.size() << " snapshots\n";
+    }
+
+    auto loadTrainedFromSnapshot = [&](const filesystem::path& p) {
+        ifstream regret_in(p, ios::binary);
+        if (!regret_in) {
+            throw runtime_error("Failed to open " + p.string());
         }
-
-        // Ensure a valid mixed tree cache exists (build it once if missing).
-        {
-            CardSampler warm_sampler = makeSamplerFromGameInfo(meta, samplerSeedForRun(opts.base_seed, 0));
-            shared_ptr<mixed_cards::CardsData> warm_cards_data;
-            shared_ptr<mixed_cards::MixedCardsRoundNode> warm_mixed_root;
-            (void)runOneEvaluateStrategiesSample(
-                /*run=*/0,
-                /*n_samples=*/N,
-                opts.base_seed,
-                meta,
-                mapper,
-                trained,
-                warm_sampler,
-                warm_mixed_root,
-                warm_cards_data,
-                opts.mc_tree_cache_file,
-                expected_game_header,
-                starting_stack_bb_int,
-                /*quiet=*/true
+        StrategyRegretMap<HollowMCCFR::SKey> regret_map =
+            SerializationUtils::deserializeStrategyRegretMap<HollowMCCFR::SKey>(
+                regret_in
             );
-        }
+        return make_shared<ClusterStrategyInterface<CI>>(std::move(regret_map), cluster_map);
+    };
 
-        const vector<int> dead_players = deadSeatIndices(meta);
-        const filesystem::path cache_path(*opts.mc_tree_cache_file);
+    auto evalOneTrained = [&](const shared_ptr<ClusterStrategyInterface<CI>>& trained) {
+        vector<double> sum_value(static_cast<size_t>(meta.num_players), 0.0);
+        size_t strategy_hits_total = 0;
+        size_t strategy_misses_total = 0;
 
-        mutex merge_mu;
-        int done = 0;
+        if (!opts.mp) {
+            shared_ptr<mixed_cards::CardsData> cards_data;
+            shared_ptr<mixed_cards::MixedCardsRoundNode> mixed_root;
 
-        #pragma omp parallel for schedule(dynamic)
-        for (int run = 0; run < N; ++run) {
-            CardSampler sampler = makeSamplerFromGameInfo(meta, samplerSeedForRun(opts.base_seed, run));
-            vector<Hand> sampled_hands;
-            vector<uint8_t> community;
-            sampler.sampleCards(sampled_hands, community);
+            for (int run = 0; run < N; ++run) {
+                const bool quiet = opts.all;
+                vector<Hand> sampled_hands = presampled_hands[static_cast<size_t>(run)];
 
-            auto cards_data = make_shared<mixed_cards::CardsData>(
-                meta.num_players,
-                dead_players,
-                *meta.flop_cards
-            );
-            cards_data->setAllHands(sampled_hands);
+                if (!quiet) {
+                    logTwoSampledHands(sampled_hands);
+                }
 
-            MixedCardsGameTreeData loaded = SerializationUtils::readMixedNodesTreeFromFile(
-                cache_path.string(),
-                cards_data
-            );
-            if (!(loaded.game_header == expected_game_header)) {
-                throw runtime_error(
-                    "evaluate_strategies: mixed tree cache GameHeader mismatch vs bundle (n_players, "
-                    "starting_stack_bb, or betting_rules differ)"
-                );
-            }
+                if (!mixed_root) {
+                    shared_ptr<const RoundNode> round_root;
+                    tie(round_root, cards_data) = buildFromSampledHands(
+                        meta, mapper, sampled_hands, /*log_players=*/!quiet
+                    );
+                    mixed_root = loadOrBuildMixedCardsTree(
+                        N,
+                        meta,
+                        round_root,
+                        cards_data,
+                        opts.mc_tree_cache_file,
+                        expected_game_header,
+                        starting_stack_bb_int
+                    );
+                } else {
+                    cards_data->setAllHands(sampled_hands);
+                }
 
-            const SeatEvalTotals batch = evaluateStrategiesForAllSeats(meta, loaded.root, trained);
-
-            {
-                lock_guard<mutex> lk(merge_mu);
+                const SeatEvalTotals batch = evaluateStrategiesForAllSeats(meta, mixed_root, trained);
                 strategy_hits_total += batch.strategy_hits;
                 strategy_misses_total += batch.strategy_misses;
                 for (size_t s = 0; s < sum_value.size(); ++s) {
                     sum_value[s] += batch.seat_ev[s];
                 }
-                ++done;
 
-                // throttled progress logging (only while holding the mutex; keeps output ordered)
-                const int every = max(1, N / 20);  // ~5% updates
-                if (done == N || (done % every) == 0) {
+                if (!opts.all) {
                     const auto now = chrono::steady_clock::now();
                     const double sec = chrono::duration<double>(now - t0).count();
-                    const double pct = (100.0 * static_cast<double>(done)) / static_cast<double>(N);
+                    const double pct = (100.0 * static_cast<double>(run + 1)) / static_cast<double>(N);
                     const ios::fmtflags saved = cout.flags();
-                    cout << "[progress] run " << done << "/" << N << " (" << fixed << setprecision(1) << pct
+                    cout << "[progress] run " << (run + 1) << "/" << N << " (" << fixed << setprecision(1) << pct
                          << "%) elapsed_s=" << setprecision(3) << sec << " strategy_hits=" << strategy_hits_total
                          << " strategy_misses=" << strategy_misses_total << "\n";
                     cout.flags(saved);
                     cout << flush;
                 }
             }
+        } else {
+            if (!opts.mc_tree_cache_file) {
+                throw runtime_error("evaluate_strategies: --mp requires --mc-tree-cache (to load per-thread trees)");
+            }
+            if (opts.omp_threads > 0) {
+                omp_set_num_threads(opts.omp_threads);
+            }
+
+            const vector<int> dead_players = deadSeatIndices(meta);
+            const filesystem::path cache_path(*opts.mc_tree_cache_file);
+
+            // Ensure a valid mixed tree cache exists (build it once if missing), using run 0.
+            {
+                shared_ptr<const RoundNode> round_root;
+                shared_ptr<mixed_cards::CardsData> cards_data;
+                tie(round_root, cards_data) = buildFromSampledHands(
+                    meta, mapper, presampled_hands[0], /*log_players=*/false
+                );
+                (void)loadOrBuildMixedCardsTree(
+                    N,
+                    meta,
+                    round_root,
+                    cards_data,
+                    opts.mc_tree_cache_file,
+                    expected_game_header,
+                    starting_stack_bb_int
+                );
+            }
+
+            mutex merge_mu;
+            int done = 0;
+
+            #pragma omp parallel for schedule(dynamic)
+            for (int run = 0; run < N; ++run) {
+                auto cards_data = make_shared<mixed_cards::CardsData>(
+                    meta.num_players,
+                    dead_players,
+                    *meta.flop_cards
+                );
+                cards_data->setAllHands(presampled_hands[static_cast<size_t>(run)]);
+
+                MixedCardsGameTreeData loaded = SerializationUtils::readMixedNodesTreeFromFile(
+                    cache_path.string(),
+                    cards_data
+                );
+                if (!(loaded.game_header == expected_game_header)) {
+                    throw runtime_error(
+                        "evaluate_strategies: mixed tree cache GameHeader mismatch vs bundle (n_players, "
+                        "starting_stack_bb, or betting_rules differ)"
+                    );
+                }
+
+                const SeatEvalTotals batch = evaluateStrategiesForAllSeats(meta, loaded.root, trained);
+
+                {
+                    lock_guard<mutex> lk(merge_mu);
+                    strategy_hits_total += batch.strategy_hits;
+                    strategy_misses_total += batch.strategy_misses;
+                    for (size_t s = 0; s < sum_value.size(); ++s) {
+                        sum_value[s] += batch.seat_ev[s];
+                    }
+                    ++done;
+
+                    if (!opts.all) {
+                        const int every = max(1, N / 20);
+                        if (done == N || (done % every) == 0) {
+                            const auto now = chrono::steady_clock::now();
+                            const double sec = chrono::duration<double>(now - t0).count();
+                            const double pct = (100.0 * static_cast<double>(done)) / static_cast<double>(N);
+                            const ios::fmtflags saved = cout.flags();
+                            cout << "[progress] run " << done << "/" << N << " (" << fixed << setprecision(1) << pct
+                                 << "%) elapsed_s=" << setprecision(3) << sec << " strategy_hits=" << strategy_hits_total
+                                 << " strategy_misses=" << strategy_misses_total << "\n";
+                            cout.flags(saved);
+                            cout << flush;
+                        }
+                    }
+                }
+            }
         }
+
+        SeatEvalTotals out;
+        out.seat_ev.assign(static_cast<size_t>(meta.num_players), 0.0);
+        for (int seat = 0; seat < meta.num_players; ++seat) {
+            out.seat_ev[static_cast<size_t>(seat)] =
+                sum_value[static_cast<size_t>(seat)] / static_cast<double>(N);
+        }
+        out.strategy_hits = strategy_hits_total;
+        out.strategy_misses = strategy_misses_total;
+        return out;
+    };
+
+    if (!opts.all) {
+        auto trained = loadTrainedFromSnapshot(*single_regret_path);
+        const SeatEvalTotals mean = evalOneTrained(trained);
+
+        cout << "\n=== Final mean EV (bb) per seat — advantage of the trained strategy over uniform strategy, for each seat ===\n";
+        for (int seat = 0; seat < meta.num_players; ++seat) {
+            cout << "  seat " << seat << ": " << mean.seat_ev[static_cast<size_t>(seat)] << "\n";
+        }
+        cout << "\n=== Strategy lookups (trained policy at decision nodes; miss → uniform over children) ===\n";
+        cout << "  hits: " << mean.strategy_hits << "\n";
+        cout << "  misses: " << mean.strategy_misses << "\n";
+        const auto t1 = chrono::steady_clock::now();
+        cout << "Total wall time: " << chrono::duration<double>(t1 - t0).count() << " s\n";
+        return 0;
     }
 
-    cout << "\n=== Final mean EV (bb) per seat — advantage of the trained strategy over uniform strategy, for each seat ===\n";
-    for (int seat = 0; seat < meta.num_players; ++seat) {
-        const double mean = sum_value[static_cast<size_t>(seat)] / static_cast<double>(N);
-        cout << "  seat " << seat << ": " << mean << "\n";
+    vector<pair<int, SeatEvalTotals>> results;
+    results.reserve(checkpoints.size());
+    for (const auto& [iter, path] : checkpoints) {
+        auto trained = loadTrainedFromSnapshot(path);
+        const SeatEvalTotals mean = evalOneTrained(trained);
+        results.emplace_back(iter, mean);
     }
-    cout << "\n=== Strategy lookups (trained policy at decision nodes; miss → uniform over children) ===\n";
-    cout << "  hits: " << strategy_hits_total << "\n";
-    cout << "  misses: " << strategy_misses_total << "\n";
+
+    cout << "\n=== Mean EV (bb) per seat vs uniform, by checkpoint ===\n";
+    for (const auto& [iter, mean] : results) {
+        cout << "iter " << iter << "  ev=[";
+        for (int seat = 0; seat < meta.num_players; ++seat) {
+            if (seat) {
+                cout << ", ";
+            }
+            cout << fixed << setprecision(6) << mean.seat_ev[static_cast<size_t>(seat)];
+        }
+        cout << "]  hits=" << mean.strategy_hits << " misses=" << mean.strategy_misses << "\n";
+    }
+
     const auto t1 = chrono::steady_clock::now();
     cout << "Total wall time: " << chrono::duration<double>(t1 - t0).count() << " s\n";
     return 0;

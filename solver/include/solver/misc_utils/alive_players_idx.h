@@ -22,6 +22,7 @@ public:
     const vector<int>& deadPlayers() const { return dead_players_; }
     const vector<bool>& aliveMask() const { return is_alive_; }
 
+    AlivePlayersIdx() = default;
 private:
     int n_players_;
     vector<int> dead_players_;

@@ -113,6 +113,9 @@ void CardsData::setAllHands(vector<Hand> hands) {
 }
 
 void CardsData::initPlayerEquityStores() {
+    alive_player_turn_equity_stores_.clear();
+    alive_player_river_equity_stores_.clear();
+
     player_flop_equity_store_.updateCards(getAllHands(), getFlop());
 
     for (uint8_t turn_live_idx = 0; turn_live_idx < getNumberOfTurns(); ++turn_live_idx) {
@@ -230,9 +233,9 @@ const vector<uint8_t>& CardsData::getCanonicalHand(int player_index) const {
     return player_preflop_canonical_cards_[a_idx].getStageIndepCanonicalCards();
 }
 
-uint64_t CardsData::getCanonicalHandId(int player_index) const {
+uint64_t CardsData::getPreflopClusterMapKey(int player_index) const {
     const int a_idx = alive_players_idx_.aIdx(player_index);
-    return player_preflop_canonical_cards_[a_idx].getStageIndepId();
+    return player_preflop_canonical_cards_[a_idx].getClusterMapKey();
 }
 
 const vector<uint8_t>& CardsData::getStageIndepCanonicalCards(
@@ -257,7 +260,7 @@ const vector<uint8_t>& CardsData::getStageDepCanonicalCards(
     return slot.getStageDepCanonicalCards();
 }
 
-uint64_t CardsData::getStateIndepId(
+uint64_t CardsData::getClusterMapKey(
     int player_index,
     uint8_t turn_live_index,
     uint8_t river_live_index
@@ -265,20 +268,8 @@ uint64_t CardsData::getStateIndepId(
     const PlayerStageCanonicalCards& slot = getCanonicalCardsData(
         player_index, turn_live_index, river_live_index
     );
-    return slot.getStageIndepId();
+    return slot.getClusterMapKey();
 }
-
-uint64_t CardsData::getStateDepId(
-    int player_index,
-    uint8_t turn_live_index,
-    uint8_t river_live_index
-) const {
-    const PlayerStageCanonicalCards& slot = getCanonicalCardsData(
-        player_index, turn_live_index, river_live_index
-    );
-    return slot.getStageDepId();
-}
-
 
 // --- CardsDataView ---------------------------------------------------------------------------
 
@@ -330,6 +321,16 @@ void CardsDataView::raiseOnInvalidLiveIndex(
             "CardsDataView::getCommunityCards: river_live_index and turn_live_index must be set if stage is RIVER"
         );
     }
+
+    const int n_turns = cards_data_.getNumberOfTurns();
+    const int n_rivers = cards_data_.getNumberOfRivers();
+
+    if (turn_live_index != Card::NOT_SET && turn_live_index >= static_cast<uint8_t>(n_turns)) {
+        throw invalid_argument("CardsDataView: turn_live_index out of range");
+    }
+    if (river_live_index != Card::NOT_SET && river_live_index >= static_cast<uint8_t>(n_rivers)) {
+        throw invalid_argument("CardsDataView: river_live_index out of range");
+    }
 }
 
 vector<uint8_t> CardsDataView::getCommunityCards(Stage stage) const {
@@ -361,7 +362,6 @@ int CardsDataView::getPlayerIndex() const {
 
 const vector<uint8_t>& CardsDataView::getStageIndepCanonicalCards(Stage stage) const {
     raiseOnInvalidStage(stage);
-    raiseOnInvalidLiveIndex(stage, turn_live_index_, river_live_index_);
 
     if (stage == Stage::PREFLOP) {
         return cards_data_.getCanonicalHand(player_index_);
@@ -384,7 +384,6 @@ const vector<uint8_t>& CardsDataView::getStageIndepCanonicalCards(Stage stage) c
 
 const vector<uint8_t>& CardsDataView::getStageDepCanonicalCards(Stage stage) const {
     raiseOnInvalidStage(stage);
-    raiseOnInvalidLiveIndex(stage, turn_live_index_, river_live_index_);
 
     if (stage == Stage::PREFLOP) {
         return cards_data_.getCanonicalHand(player_index_);
@@ -405,37 +404,19 @@ const vector<uint8_t>& CardsDataView::getStageDepCanonicalCards(Stage stage) con
     }
 }
 
-uint64_t CardsDataView::getStageIndepCanonicalId(Stage stage) const {
+uint64_t CardsDataView::getClusterMapKey(Stage stage) const {
     raiseOnInvalidStage(stage);
-    raiseOnInvalidLiveIndex(stage, turn_live_index_, river_live_index_);
 
     if (stage == Stage::PREFLOP) {
-        return cards_data_.getCanonicalHandId(player_index_);
+        return cards_data_.getPreflopClusterMapKey(player_index_);
     } else if (stage == Stage::FLOP) {
-        return cards_data_.getStateIndepId(player_index_, Card::NOT_SET, Card::NOT_SET);
+        return cards_data_.getClusterMapKey(player_index_, Card::NOT_SET, Card::NOT_SET);
     } else if (stage == Stage::TURN) {
-        return cards_data_.getStateIndepId(player_index_, turn_live_index_, Card::NOT_SET);
+        return cards_data_.getClusterMapKey(player_index_, turn_live_index_, Card::NOT_SET);
     } else if (stage == Stage::RIVER || stage == Stage::SHOWDOWN) {
-        return cards_data_.getStateIndepId(player_index_, turn_live_index_, river_live_index_);
+        return cards_data_.getClusterMapKey(player_index_, turn_live_index_, river_live_index_);
     } else {
-        throw invalid_argument("CardsDataView::getStageIndepCanonicalId: invalid stage");
-    }
-}
-
-uint64_t CardsDataView::getStageDepCanonicalId(Stage stage) const {
-    raiseOnInvalidStage(stage);
-    raiseOnInvalidLiveIndex(stage, turn_live_index_, river_live_index_);
-
-    if (stage == Stage::PREFLOP) {
-        return cards_data_.getCanonicalHandId(player_index_);
-    } else if (stage == Stage::FLOP) {
-        return cards_data_.getStateDepId(player_index_, Card::NOT_SET, Card::NOT_SET);
-    } else if (stage == Stage::TURN) {
-        return cards_data_.getStateDepId(player_index_, turn_live_index_, Card::NOT_SET);
-    } else if (stage == Stage::RIVER || stage == Stage::SHOWDOWN) {
-        return cards_data_.getStateDepId(player_index_, turn_live_index_, river_live_index_);
-    } else {
-        throw invalid_argument("CardsDataView::getStageDepCanonicalId: invalid stage");
+        throw invalid_argument("CardsDataView::getClusterMapKey: invalid stage");
     }
 }
 

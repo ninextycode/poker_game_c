@@ -12,7 +12,7 @@
 using namespace std;
 
 template <SerializableInfoSetKey IS>
-void SerializationUtils::serializeInfoSetRegretMap(const InfoSetRegretMap<IS>& regret_data, ofstream& out) {
+void SerializationUtils::serializeStrategyRegretMap(const StrategyRegretMap<IS>& regret_data, ofstream& out) {
     BinaryUtils::writeU64(out, regret_data.size());
     for (const auto& [key, val] : regret_data) {
         BinaryUtils::writeBlob(out, key.serialize());
@@ -21,13 +21,13 @@ void SerializationUtils::serializeInfoSetRegretMap(const InfoSetRegretMap<IS>& r
 }
 
 template <SerializableInfoSetKey IS>
-InfoSetRegretMap<IS> SerializationUtils::deserializeInfoSetRegretMap(ifstream& in) {
+StrategyRegretMap<IS> SerializationUtils::deserializeStrategyRegretMap(ifstream& in) {
     const uint64_t n = BinaryUtils::readU64(in);
     if (n > static_cast<uint64_t>(numeric_limits<size_t>::max())) {
         throw length_error("serialization_utils: deserializeInfoSetRegretMap: entry count too large");
     }
     const size_t count = static_cast<size_t>(n);
-    InfoSetRegretMap<IS> m;
+    StrategyRegretMap<IS> m;
     m.reserve(count);
     for (size_t i = 0; i < count; i++) {
         vector<byte> key_buf = BinaryUtils::readBlob(in);
@@ -43,7 +43,7 @@ InfoSetRegretMap<IS> SerializationUtils::deserializeInfoSetRegretMap(ifstream& i
 }
 
 template <SerializableInfoSetKey IS>
-void SerializationUtils::serializeInfoSetMetaMap(const InfoSetMetaMap<IS>& infoset_meta, ofstream& out) {
+void SerializationUtils::serializeStrategyMetaMap(const StrategyMetaMap<IS>& infoset_meta, ofstream& out) {
     BinaryUtils::writeU64(out, infoset_meta.size());
     for (const auto& [key, meta] : infoset_meta) {
         BinaryUtils::writeBlob(out, key.serialize());
@@ -52,19 +52,19 @@ void SerializationUtils::serializeInfoSetMetaMap(const InfoSetMetaMap<IS>& infos
 }
 
 template <SerializableInfoSetKey IS>
-InfoSetMetaMap<IS> SerializationUtils::deserializeInfoSetMetaMap(ifstream& in) {
+StrategyMetaMap<IS> SerializationUtils::deserializeStrategyMetaMap(ifstream& in) {
     const uint64_t n = BinaryUtils::readU64(in);
     if (n > static_cast<uint64_t>(numeric_limits<size_t>::max())) {
         throw length_error("serialization_utils: deserializeInfoSetMetaMap: entry count too large");
     }
     const size_t count = static_cast<size_t>(n);
-    InfoSetMetaMap<IS> m;
+    StrategyMetaMap<IS> m;
     m.reserve(count);
     for (size_t i = 0; i < count; i++) {
         vector<byte> key_buf = BinaryUtils::readBlob(in);
         vector<byte> val_buf = BinaryUtils::readBlob(in);
         IS key = IS::deserialize(key_buf);
-        InfoSetMeta meta = deserializeInfoSetMetaPayload(val_buf);
+        StrategyKeyMeta meta = deserializeInfoSetMetaPayload(val_buf);
         const auto [_, inserted] = m.try_emplace(std::move(key), std::move(meta));
         if (!inserted) {
             throw invalid_argument("serialization_utils: deserializeInfoSetMetaMap: duplicate key in stream");

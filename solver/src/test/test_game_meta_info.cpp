@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <fstream>
 #include <optional>
+#include <utility>
 #include <variant>
 
 #include <nlohmann/json.hpp>
@@ -22,8 +23,8 @@ namespace fs = filesystem;
 
 namespace {
 
-bool player_hand_slot_less(const PlayerHandSlot& a, const PlayerHandSlot& b) {
-    return a.player_index < b.player_index;
+bool hand_data_pair_less(const pair<int, PlayerHandEntry>& a, const pair<int, PlayerHandEntry>& b) {
+    return a.first < b.first;
 }
 
 void touch_file(const fs::path& p) {
@@ -55,26 +56,33 @@ void expect_meta_equivalent(const GameInfo& a, const GameInfo& b) {
         fs::weakly_canonical(b.cluster_maps_path, ec)
     );
 
-    vector<PlayerHandSlot> sa = a.hand_data;
-    vector<PlayerHandSlot> sb = b.hand_data;
-    sort(sa.begin(), sa.end(), player_hand_slot_less);
-    sort(sb.begin(), sb.end(), player_hand_slot_less);
+    vector<pair<int, PlayerHandEntry>> sa;
+    sa.reserve(a.hand_data.size());
+    for (const auto& kv : a.hand_data) {
+        sa.push_back(kv);
+    }
+    vector<pair<int, PlayerHandEntry>> sb;
+    sb.reserve(b.hand_data.size());
+    for (const auto& kv : b.hand_data) {
+        sb.push_back(kv);
+    }
+    sort(sa.begin(), sa.end(), hand_data_pair_less);
+    sort(sb.begin(), sb.end(), hand_data_pair_less);
     ASSERT_EQ(sa.size(), sb.size());
     for (size_t i = 0; i < sa.size(); ++i) {
-        EXPECT_EQ(sa[i].player_index, sb[i].player_index) << "i=" << i;
-        const PlayerHandEntry& va = sa[i].hand;
-        const PlayerHandEntry& vb = sb[i].hand;
-        ASSERT_EQ(va.index(), vb.index()) << "seat=" << sa[i].player_index;
-        if (holds_alternative<PlayerHandRange>(va)) {
-            const auto& ra = get<PlayerHandRange>(va);
-            const auto& rb = get<PlayerHandRange>(vb);
+        EXPECT_EQ(sa[i].first, sb[i].first) << "i=" << i;
+        const PlayerHandEntry& va = sa[i].second;
+        const PlayerHandEntry& vb = sb[i].second;
+        ASSERT_EQ(va.index(), vb.index()) << "seat=" << sa[i].first;
+        if (holds_alternative<HandRange>(va)) {
+            const auto& ra = get<HandRange>(va);
+            const auto& rb = get<HandRange>(vb);
             for (size_t k = 0; k < 1326; ++k) {
-                EXPECT_DOUBLE_EQ(ra.range.getWeightByIndex(k), rb.range.getWeightByIndex(k))
-                    << "seat=" << sa[i].player_index << " k=" << k;
+                EXPECT_DOUBLE_EQ(ra.getWeightByIndex(k), rb.getWeightByIndex(k))
+                    << "seat=" << sa[i].first << " k=" << k;
             }
         } else {
-            EXPECT_EQ(get<PlayerHandFrozen>(va).hole, get<PlayerHandFrozen>(vb).hole)
-                << "seat=" << sa[i].player_index;
+            EXPECT_EQ(get<Hand>(va).sorted(), get<Hand>(vb).sorted()) << "seat=" << sa[i].first;
         }
     }
 
@@ -114,19 +122,19 @@ TEST(GameMetaInfo, RoundTripDeserializeFromFolderAndFromJsonPath) {
     src.river_card = Card::NOT_SET;
 
     {
-        PlayerHandRange pr0;
-        const Hand h0 = HandRange::getHandByIndex(0);
-        pr0.range.setWeight(h0[0], h0[1], 2.5);
-        const Hand h100 = HandRange::getHandByIndex(100);
-        pr0.range.setWeight(h100[0], h100[1], 0.125);
-        PlayerHandRange pr1;
-        const Hand h10 = HandRange::getHandByIndex(10);
-        pr1.range.setWeight(h10[0], h10[1], 0.25);
-        const Hand h200 = HandRange::getHandByIndex(200);
-        pr1.range.setWeight(h200[0], h200[1], 3.0);
+        HandRange pr0;
+        const Hand h0 = Hand::from1326Index(0);
+        pr0.setWeight(h0[0], h0[1], 2.5);
+        const Hand h100 = Hand::from1326Index(100);
+        pr0.setWeight(h100[0], h100[1], 0.125);
+        HandRange pr1;
+        const Hand h10 = Hand::from1326Index(10);
+        pr1.setWeight(h10[0], h10[1], 0.25);
+        const Hand h200 = Hand::from1326Index(200);
+        pr1.setWeight(h200[0], h200[1], 3.0);
         src.hand_data = {
-            PlayerHandSlot{0, PlayerHandEntry(std::move(pr0))},
-            PlayerHandSlot{1, PlayerHandEntry(std::move(pr1))},
+            {0, PlayerHandEntry(std::move(pr0))},
+            {1, PlayerHandEntry(std::move(pr1))},
         };
     }
 
@@ -171,16 +179,14 @@ TEST(GameMetaInfo, MixedRangeAndFrozenHandRoundTrip) {
     src.river_card = Card::cardStringToIndex("9c");
 
     {
-        PlayerHandRange pr;
-        pr.range.setWeight(0, 1, 7.0);
+        HandRange pr;
+        pr.setWeight(0, 1, 7.0);
         src.hand_data = {
-            PlayerHandSlot{0, PlayerHandEntry(std::move(pr))},
-            PlayerHandSlot{
-                1,
-                PlayerHandEntry(PlayerHandFrozen{
-                    Hand(Card::cardStringToIndex("As"), Card::cardStringToIndex("Kh")).sorted()
-                })
-            },
+            {0, PlayerHandEntry(std::move(pr))},
+            {1,
+             PlayerHandEntry(
+                 Hand(Card::cardStringToIndex("As"), Card::cardStringToIndex("Kh")).sorted()
+             )},
         };
     }
 
@@ -207,9 +213,9 @@ TEST(GameMetaInfo, RoundTripSparseHandDataOneSeat) {
     src.big_blind_chips = 2;
     src.starting_stacks_chips = vector<int64_t>{100, 200, 300};
     {
-        PlayerHandRange pr;
-        pr.range.setWeight(5, 6, 11.0);
-        src.hand_data = {PlayerHandSlot{1, PlayerHandEntry(std::move(pr))}};
+        HandRange pr;
+        pr.setWeight(5, 6, 11.0);
+        src.hand_data = {{1, PlayerHandEntry(std::move(pr))}};
     }
 
     ASSERT_NO_THROW(src.serialize(bundle, false));
@@ -252,7 +258,7 @@ TEST(GameMetaInfo, SerializeRejectsTurnWithoutFullFlop) {
     src.flop_cards = nullopt;
     src.turn_card = 5;
     src.river_card = Card::NOT_SET;
-    src.hand_data = {PlayerHandSlot{0, PlayerHandEntry(PlayerHandRange{HandRange::createUnifromRange()})}};
+    src.hand_data = {{0, HandRange::createUnifromRange()}};
 
     EXPECT_THROW(src.serialize(bundle, false), runtime_error);
 }
@@ -275,7 +281,7 @@ TEST(GameMetaInfo, RoundTripPreflopOnlyEmptyBoard) {
     ASSERT_TRUE(
         !src.flop_cards.has_value() && src.turn_card == Card::NOT_SET && src.river_card == Card::NOT_SET
     );
-    src.hand_data = {PlayerHandSlot{0, PlayerHandEntry(PlayerHandRange{HandRange::createUnifromRange()})}};
+    src.hand_data = {{0, HandRange::createUnifromRange()}};
 
     ASSERT_NO_THROW(src.serialize(bundle, false));
     const GameInfo loaded = GameInfo::deserialize(bundle / "game_info.json");
@@ -295,7 +301,7 @@ TEST(GameMetaInfo, SerializeRequiresEmptyDirWhenOverwriteFalse) {
     src.small_blind_chips = 1;
     src.big_blind_chips = 2;
     src.starting_stacks_chips = int64_t{400};
-    src.hand_data = {PlayerHandSlot{0, PlayerHandEntry(PlayerHandRange{HandRange::createUnifromRange()})}};
+    src.hand_data = {{0, HandRange::createUnifromRange()}};
 
     EXPECT_THROW(src.serialize(bundle, false), runtime_error);
 }
@@ -410,7 +416,7 @@ TEST(GameMetaInfo, SerializeRejectsDuplicateCardOnBoard) {
     src.big_blind_chips = 2;
     src.starting_stacks_chips = int64_t{50};
     src.flop_cards = array<uint8_t, 3>{0, 0, 1};
-    src.hand_data = {PlayerHandSlot{0, PlayerHandEntry(PlayerHandRange{HandRange::createUnifromRange()})}};
+    src.hand_data = {{0, HandRange::createUnifromRange()}};
     EXPECT_THROW(src.serialize(bundle, false), runtime_error);
 }
 
@@ -431,12 +437,9 @@ TEST(GameMetaInfo, SerializeRejectsFrozenHoleOverlappingBoard) {
     src.big_blind_chips = 2;
     src.starting_stacks_chips = int64_t{50};
     src.flop_cards = array<uint8_t, 3>{c_as, Card::cardStringToIndex("Kd"), Card::cardStringToIndex("2c")};
-    src.hand_data = {PlayerHandSlot{
-        0,
-        PlayerHandEntry(PlayerHandFrozen{
-            Hand(c_as, Card::cardStringToIndex("Kh")).sorted()
-        })
-    }};
+    src.hand_data = {
+        {0, PlayerHandEntry(Hand(c_as, Card::cardStringToIndex("Kh")).sorted())},
+    };
     EXPECT_THROW(src.serialize(bundle, false), runtime_error);
 }
 
@@ -458,7 +461,7 @@ TEST(GameMetaInfo, SerializeRejectsRiverWithoutTurn) {
     src.flop_cards = array<uint8_t, 3>{0, 1, 2};
     src.turn_card = Card::NOT_SET;
     src.river_card = 10;
-    src.hand_data = {PlayerHandSlot{0, PlayerHandEntry(PlayerHandRange{HandRange::createUnifromRange()})}};
+    src.hand_data = {{0, HandRange::createUnifromRange()}};
     EXPECT_THROW(src.serialize(bundle, false), runtime_error);
 }
 
@@ -528,7 +531,7 @@ TEST(GameMetaInfo, SerializeOverwriteTruePreservesUnrelatedFiles) {
     src.small_blind_chips = 1;
     src.big_blind_chips = 2;
     src.starting_stacks_chips = int64_t{100};
-    src.hand_data = {PlayerHandSlot{0, PlayerHandEntry(PlayerHandRange{HandRange::createUnifromRange()})}};
+    src.hand_data = {{0, HandRange::createUnifromRange()}};
 
     ASSERT_NO_THROW(src.serialize(bundle, true));
     EXPECT_TRUE(fs::exists(bundle / "keep_me.txt"));
@@ -603,7 +606,7 @@ TEST(GameMetaInfo, RoundTripBoardIntsInJson) {
     src.big_blind_chips = 2;
     src.starting_stacks_chips = int64_t{100};
     src.flop_cards = array<uint8_t, 3>{0, 5, 10};
-    src.hand_data = {PlayerHandSlot{0, PlayerHandEntry(PlayerHandRange{HandRange::createUnifromRange()})}};
+    src.hand_data = {{0, HandRange::createUnifromRange()}};
     ASSERT_NO_THROW(src.serialize(bundle, false));
 
     const fs::path json_path = bundle / "game_info.json";
@@ -673,8 +676,8 @@ TEST(GameMetaInfo, BettingRulesRoundTrip) {
     src.river_card = Card::NOT_SET;
     src.voluntary_action_history[PREFLOP] = {4, 4};
     src.hand_data = {
-        PlayerHandSlot{0, PlayerHandEntry(PlayerHandRange{HandRange::createUnifromRange()})},
-        PlayerHandSlot{1, PlayerHandEntry(PlayerHandRange{HandRange::createUnifromRange()})},
+        {0, HandRange::createUnifromRange()},
+        {1, HandRange::createUnifromRange()},
     };
     src.betting_rules = makeTwoPlayerPostflopBetRules();
 
@@ -714,8 +717,8 @@ TEST(GameMetaInfo, BettingRulesWrongJsonIdThrows) {
     src.river_card = Card::NOT_SET;
     src.voluntary_action_history[PREFLOP] = {4, 4};
     src.hand_data = {
-        PlayerHandSlot{0, PlayerHandEntry(PlayerHandRange{HandRange::createUnifromRange()})},
-        PlayerHandSlot{1, PlayerHandEntry(PlayerHandRange{HandRange::createUnifromRange()})},
+        {0, HandRange::createUnifromRange()},
+        {1, HandRange::createUnifromRange()},
     };
     src.betting_rules = makeTwoPlayerPostflopBetRules();
     ASSERT_NO_THROW(src.serialize(bundle, false));

@@ -5,6 +5,7 @@
 #include "solver/mixed_cards_node/mc_cards_data.h"
 #include "solver/mixed_cards_node/mc_tree_builder.h"
 #include "solver/round_cards/equity_calc.h"
+#include "solver/round_cards/joint_hand_range.h"
 #include "hand_data/card.h"
 #include "hand_data/hand.h"
 #include "hand_data/stage.h"
@@ -69,8 +70,8 @@ GameInfo defaultMixedTreeGameInfo() {
         2 * bb,
     };
     g.hand_data = {
-        PlayerHandSlot{1, PlayerHandEntry(PlayerHandRange{HandRange::createUnifromRange()})},
-        PlayerHandSlot{2, PlayerHandEntry(PlayerHandRange{HandRange::createUnifromRange()})},
+        {1, HandRange::createUnifromRange()},
+        {2, HandRange::createUnifromRange()},
     };
     return g;
 }
@@ -86,7 +87,7 @@ struct Counts {
 
 
 vector<Hand> getFirstAliveHandSample(
-    unordered_map<int, PlayerHandSlot> alive_player_hand_slots,
+    unordered_map<int, PlayerHandEntry> alive_player_hand_slots,
     const array<uint8_t, 3>& flop
 ) {
     vector<uint8_t> dead_cards{flop[0], flop[1], flop[2]};
@@ -95,27 +96,25 @@ vector<Hand> getFirstAliveHandSample(
     vector<HandRange> ranged_ranges;
     vector<size_t> ranged_positions_in_alive;
 
-    for (const auto& [seat, slot] : alive_player_hand_slots) {
-        if (const auto* fr = get_if<PlayerHandFrozen>(&slot.hand)) {
-            const Hand h = fr->hole.sorted();
+    for (const auto& [seat, entry] : alive_player_hand_slots) {
+        if (const auto* hole = get_if<Hand>(&entry)) {
+            const Hand h = hole->sorted();
             alive_hands.push_back(h);
             dead_cards.push_back(h[0]);
             dead_cards.push_back(h[1]);
-        } else if (const auto* pr = get_if<PlayerHandRange>(&slot.hand)) {
-            ranged_ranges.push_back(pr->range);
+        } else if (const auto* pr = get_if<HandRange>(&entry)) {
+            ranged_ranges.push_back(*pr);
             ranged_positions_in_alive.push_back(alive_hands.size());
             alive_hands.push_back(EMPTY_HAND);
         } else {
-            throw runtime_error("mixed_cards_tree_build: unexpected hand slot variant");
+            throw runtime_error("mixed_cards_tree_build: unexpected hand_data variant");
         }
     }
 
     if (!ranged_ranges.empty()) {
-        const optional<vector<Hand>> first_joint =
-            firstNonzeroJointHandsViaMap(ranged_ranges, dead_cards);
-
-        for (size_t i = 0; i < first_joint->size(); ++i) {
-            alive_hands[ranged_positions_in_alive[i]] = (*first_joint)[i].sorted();
+        const vector<Hand> first_joint = firstNonzeroJointHandsViaMap(ranged_ranges, dead_cards);
+        for (size_t i = 0; i < first_joint.size(); ++i) {
+            alive_hands[ranged_positions_in_alive[i]] = first_joint[i].sorted();
         }
     }
 
@@ -126,7 +125,7 @@ vector<Hand> firstNonzeroJointHandsViaMap(
     const vector<HandRange>& ranges,
     const vector<uint8_t>& dead_cards
 ) {
-    const HandRange::JointProbabilityMap jp = HandRange::getJointProbability(ranges, dead_cards);
+    const JointProbabilityMap jp = getJointProbability(ranges, dead_cards);
 
     for (const auto& [hs, p] : jp) {
         if (p <= 0.0) {
@@ -213,13 +212,13 @@ tuple<shared_ptr<const RoundNode>, shared_ptr<mixed_cards::CardsData>> buildFrom
 ) {
     assertMetadataFlopOnlyRoot(g);
 
+    unordered_map<int, PlayerHandEntry> alive_player_hand_slots = g.hand_data;
     vector<int> alive_seats;
-    unordered_map<int, PlayerHandSlot> alive_player_hand_slots;
     alive_seats.reserve(g.hand_data.size());
-    for (const auto& slot : g.hand_data) {
-        alive_seats.push_back(slot.player_index);
-        alive_player_hand_slots[slot.player_index] = slot;
+    for (const auto& [seat, _] : g.hand_data) {
+        alive_seats.push_back(seat);
     }
+    sort(alive_seats.begin(), alive_seats.end());
 
     vector<int> dead_players;
     for (int i = 0; i < g.num_players; ++i) {
@@ -250,11 +249,11 @@ tuple<shared_ptr<const RoundNode>, shared_ptr<mixed_cards::CardsData>> buildFrom
         }
         Hand sampled_hand = sampled_hands[alive_idx];
 
-        const PlayerHandSlot& slot = alive_player_hand_slots.at(seat);
-        if (holds_alternative<PlayerHandFrozen>(slot.hand)) {
+        const PlayerHandEntry& entry = alive_player_hand_slots.at(seat);
+        if (holds_alternative<Hand>(entry)) {
             cout << "mixed_cards_tree_build: seat " << seat
                  << " alive (frozen_hand) sampled=" << sampled_hand.toString() << "\n";
-        } else if (holds_alternative<PlayerHandRange>(slot.hand)) {
+        } else if (holds_alternative<HandRange>(entry)) {
             cout << "mixed_cards_tree_build: seat " << seat
                  << " alive (range) sampled=" << sampled_hand.toString() << "\n";
         } else {

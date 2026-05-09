@@ -1,0 +1,3 @@
+"/media/maxim/T7 Shield/poker_data/strategy_data/"
+"/media/maxim/T7 Shield/poker_data/final_mph/"
+"/home/maxim/Programming/poker_bot/game_model_c/data/clusters/"

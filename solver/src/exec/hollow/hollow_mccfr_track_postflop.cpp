@@ -74,7 +74,7 @@ struct PostflopCliOptions {
     string flop_spec;
 };
 
-RegretMetrics calculateRegretMetrics(const InfoSetRegretMap<HollowMCCFR::SKey>& regret_data);
+RegretMetrics calculateRegretMetrics(const StrategyRegretMap<HollowMCCFR::SKey>& regret_data);
 
 optional<filesystem::path> findLatestRegretSnapshot(const filesystem::path& strategy_dir);
 
@@ -83,7 +83,7 @@ optional<int> iterationFromRegretFilePath(const filesystem::path& regret_file);
 void saveRegretDataBin(
     const filesystem::path& output_dir,
     int iter,
-    const InfoSetRegretMap<HollowMCCFR::SKey>& regret_data
+    const StrategyRegretMap<HollowMCCFR::SKey>& regret_data
 );
 
 int parsePostflopCli(int argc, char** argv, PostflopCliOptions& opts);
@@ -261,9 +261,11 @@ int main(int argc, char** argv) {
     const filesystem::path clusters_path(opts.clusters_dir);
     cout << "Loading cards cluster map from " << clusters_path << "\n";
     const auto cluster_map_t0 = chrono::steady_clock::now();
-    shared_ptr<const CardsClusterMap> cluster_mapper = make_shared<CardsClusterMap>(
-        CardsClusterMap::readCardsClusterMap(clusters_path)
-    );
+    shared_ptr<const CardsClusterMap> cluster_mapper = 
+        make_shared<CardsClusterMap>(
+            CardsClusterMap::readCardsClusterMap(clusters_path)
+        );
+        
     const auto cluster_map_t1 = chrono::steady_clock::now();
     double cluster_map_sec = chrono::duration<double>(cluster_map_t1 - cluster_map_t0).count();
     cout << "Cards cluster map loaded in " << fixed << setprecision(3) << cluster_map_sec
@@ -277,9 +279,10 @@ int main(int argc, char** argv) {
 
     shared_ptr<PlayerEquityStore> player_equity_store =
         make_shared<PlayerEquityStore>(Stage::FLOP, Stage::SHOWDOWN);
-    shared_ptr<ClusterCardsKeyStore> cards_key_store = make_shared<ClusterCardsKeyStore>(
-        make_shared<ClusterCardsKeyFactory>(cluster_mapper)
-    );
+    shared_ptr<ClusterCardsKeyStore> cards_key_store = 
+        make_shared<ClusterCardsKeyStore>(
+            make_shared<ClusterCardsKeyFactory>(cluster_mapper)
+        );
 
     HollowTreeBuilder builder;
     shared_ptr<HollowActionNode> hollow_root = builder.build(
@@ -357,7 +360,7 @@ int main(int argc, char** argv) {
             return 1;
         }
         cfr_store->regret_data_ =
-            SerializationUtils::deserializeInfoSetRegretMap<HollowMCCFR::SKey>(regret_in);
+            SerializationUtils::deserializeStrategyRegretMap<HollowMCCFR::SKey>(regret_in);
         cout << "Loaded regret checkpoint " << *regret_path << " (" << cfr_store->regret_data_.size()
              << " infosets); global iteration continues from " << (iter_base + 1) << "\n";
     }
@@ -708,8 +711,8 @@ GameInfo buildPostflopGameMetaBundle(
 
     HandRange bb_range = HandRange::createRangeFromWeights(makeBBCallCappedRangeWeights());
     HandRange utg_range = HandRange::createRangeFromWeights(makeUtgOpenRangeWeights());
-    meta.hand_data.push_back(PlayerHandSlot{1, PlayerHandEntry(PlayerHandRange{std::move(bb_range)})});
-    meta.hand_data.push_back(PlayerHandSlot{2, PlayerHandEntry(PlayerHandRange{std::move(utg_range)})});
+    meta.hand_data.emplace(1, PlayerHandEntry(std::move(bb_range)));
+    meta.hand_data.emplace(2, PlayerHandEntry(std::move(utg_range)));
     return meta;
 }
 
@@ -810,32 +813,40 @@ int validateCheckpointGameInfoMatchesRun(
         return 1;
     }
 
-    vector<PlayerHandSlot> exp_slots = expected.hand_data;
-    vector<PlayerHandSlot> got_slots = loaded.hand_data;
-    const auto by_seat = [](const PlayerHandSlot& u, const PlayerHandSlot& v) {
-        return u.player_index < v.player_index;
+    vector<pair<int, PlayerHandEntry>> exp_pairs;
+    exp_pairs.reserve(expected.hand_data.size());
+    for (const auto& kv : expected.hand_data) {
+        exp_pairs.push_back(kv);
+    }
+    vector<pair<int, PlayerHandEntry>> got_pairs;
+    got_pairs.reserve(loaded.hand_data.size());
+    for (const auto& kv : loaded.hand_data) {
+        got_pairs.push_back(kv);
+    }
+    const auto by_seat = [](const pair<int, PlayerHandEntry>& u, const pair<int, PlayerHandEntry>& v) {
+        return u.first < v.first;
     };
-    sort(exp_slots.begin(), exp_slots.end(), by_seat);
-    sort(got_slots.begin(), got_slots.end(), by_seat);
-    if (exp_slots.size() != got_slots.size()) {
+    sort(exp_pairs.begin(), exp_pairs.end(), by_seat);
+    sort(got_pairs.begin(), got_pairs.end(), by_seat);
+    if (exp_pairs.size() != got_pairs.size()) {
         cerr << "checkpoint game_info: hand_data length mismatch\n";
         return 1;
     }
     constexpr double kWtEps = 1e-9;
-    for (size_t i = 0; i < exp_slots.size(); ++i) {
-        if (exp_slots[i].player_index != got_slots[i].player_index) {
+    for (size_t i = 0; i < exp_pairs.size(); ++i) {
+        if (exp_pairs[i].first != got_pairs[i].first) {
             cerr << "checkpoint game_info: hand_data seat set mismatch\n";
             return 1;
         }
-        const auto* exp_r = get_if<PlayerHandRange>(&exp_slots[i].hand);
-        const auto* got_r = get_if<PlayerHandRange>(&got_slots[i].hand);
+        const auto* exp_r = get_if<HandRange>(&exp_pairs[i].second);
+        const auto* got_r = get_if<HandRange>(&got_pairs[i].second);
         if (!exp_r || !got_r) {
             cerr << "checkpoint game_info: hand_data must be range entries for seats in this trainer\n";
             return 1;
         }
-        if (!handRangeWeightsMatch(exp_r->range, got_r->range, kWtEps)) {
-            cerr << "checkpoint game_info: range weights mismatch for player_index "
-                 << exp_slots[i].player_index << " (BB/UTG maps must match)\n";
+        if (!handRangeWeightsMatch(*exp_r, *got_r, kWtEps)) {
+            cerr << "checkpoint game_info: range weights mismatch for player_index " << exp_pairs[i].first
+                 << " (BB/UTG maps must match)\n";
             return 1;
         }
     }
@@ -956,7 +967,7 @@ optional<int> iterationFromRegretFilePath(const filesystem::path& regret_file) {
 void saveRegretDataBin(
     const filesystem::path& output_dir,
     int iter,
-    const InfoSetRegretMap<HollowMCCFR::SKey>& regret_data
+    const StrategyRegretMap<HollowMCCFR::SKey>& regret_data
 ) {
     ostringstream name;
     name << "regret_data_" << setfill('0') << setw(8) << iter << ".bin";
@@ -966,10 +977,10 @@ void saveRegretDataBin(
         cerr << "Failed to open " << path << " for writing\n";
         exit(1);
     }
-    SerializationUtils::serializeInfoSetRegretMap(regret_data, out);
+    SerializationUtils::serializeStrategyRegretMap(regret_data, out);
 }
 
-RegretMetrics calculateRegretMetrics(const InfoSetRegretMap<HollowMCCFR::SKey>& regret_data) {
+RegretMetrics calculateRegretMetrics(const StrategyRegretMap<HollowMCCFR::SKey>& regret_data) {
     RegretMetrics metrics{};
     metrics.num_infosets = regret_data.size();
 

@@ -62,12 +62,6 @@ private:
         uint8_t river_live_index = Card::NOT_SET
     );
 
-    struct ExpandWork {
-        shared_ptr<const RoundNode> node;
-        uint8_t turn_live = Card::NOT_SET;
-        uint8_t river_live = Card::NOT_SET;
-    };
-
     struct PendingNode {
         shared_ptr<const RoundNode> round_node;
         shared_ptr<MixedCardsRoundNode> mixed_cards_round_node;

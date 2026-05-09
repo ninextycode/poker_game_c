@@ -1,0 +1,4 @@
+CompileFlags:
+  CompilationDatabase: build
+  Compiler: /usr/bin/g++-14
+  BuiltinHeaders: QueryDriver
