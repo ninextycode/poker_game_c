@@ -189,20 +189,6 @@ tuple<shared_ptr<const RoundNode>, shared_ptr<mixed_cards::CardsData>> buildFrom
     return {std::move(cur), std::move(cards_data)};
 }
 
-uint64_t splitMix64Scalar(uint64_t z) {
-    z += UINT64_C(0x9e3779b97f4a7c15);
-    z = (z ^ (z >> 30)) * UINT64_C(0xbf58476d1ce4e5b9);
-    z = (z ^ (z >> 27)) * UINT64_C(0x94d049bb133111eb);
-    return z ^ (z >> 31);
-}
-
-uint64_t samplerSeedForRun(uint64_t base_seed, int run) {
-    const uint64_t run_u = static_cast<uint64_t>(run);
-    const uint64_t tagged =
-        base_seed ^ UINT64_C(0x243f6a8885a308d3) ^ (run_u << 32) ^ (run_u * UINT64_C(0xd6e8feb86659fd93));
-    return splitMix64Scalar(tagged);
-}
-
 shared_ptr<mixed_cards::MixedCardsRoundNode> loadOrBuildMixedCardsTree(
     int n_samples,
     const GameInfo& meta,
@@ -271,7 +257,7 @@ struct SeatEvalTotals {
 SeatEvalTotals evaluateWithPolicies(
     int n_players,
     const shared_ptr<mixed_cards::MixedCardsRoundNode>& mixed_root,
-    unordered_map<int, shared_ptr<StrategyInterface<EvaluateStrategies::CI>>> policies
+    unordered_map<int, shared_ptr<StrategyInterface>> policies
 ) {
     EvaluateStrategies eval(n_players, mixed_root, std::move(policies));
     SeatEvalTotals out;
@@ -284,9 +270,8 @@ SeatEvalTotals evaluateWithPolicies(
 SeatEvalTotals evaluateStrategiesForAllSeats(
     const GameInfo& meta,
     const shared_ptr<mixed_cards::MixedCardsRoundNode>& mixed_root,
-    const shared_ptr<ClusterStrategyInterface<EvaluateStrategies::CI>>& trained
+    const shared_ptr<ClusterStrategyInterface>& trained
 ) {
-    using CI = EvaluateStrategies::CI;
     const vector<int> alive_seats = aliveSeatIndicesHandDataOrder(meta);
     const int n_players = meta.num_players;
 
@@ -294,7 +279,7 @@ SeatEvalTotals evaluateStrategiesForAllSeats(
     out.seat_ev.assign(static_cast<size_t>(n_players), 0.0);
 
     for (const int strategy_seat : alive_seats) {
-        unordered_map<int, shared_ptr<StrategyInterface<CI>>> policies;
+        unordered_map<int, shared_ptr<StrategyInterface>> policies;
         policies.reserve(static_cast<size_t>(n_players));
         for (int p = 0; p < n_players; ++p) {
             policies.emplace(p, nullptr);
@@ -413,7 +398,7 @@ SeatEvalTotals evalCheckpointOnPresampledDeals(
     int starting_stack_bb_int,
     const vector<vector<Hand>>& presampled_hands,
     const vector<int>& dead_players,
-    const shared_ptr<ClusterStrategyInterface<EvaluateStrategies::CI>>& trained
+    const shared_ptr<ClusterStrategyInterface>& trained
 ) {
     const int N = static_cast<int>(presampled_hands.size());
     vector<double> sum_value(static_cast<size_t>(meta.num_players), 0.0);
@@ -531,10 +516,9 @@ SeatAdvantageTotals evalCheckpointPairSeatAdvantagesOnPresampledDeals(
     int starting_stack_bb_int,
     const vector<vector<Hand>>& presampled_hands,
     const vector<int>& dead_players,
-    const shared_ptr<ClusterStrategyInterface<EvaluateStrategies::CI>>& prev_checkpoint,
-    const shared_ptr<ClusterStrategyInterface<EvaluateStrategies::CI>>& cur_checkpoint
+    const shared_ptr<ClusterStrategyInterface>& prev_checkpoint,
+    const shared_ptr<ClusterStrategyInterface>& cur_checkpoint
 ) {
-    using CI = EvaluateStrategies::CI;
     const int N = static_cast<int>(presampled_hands.size());
     const int n_players = meta.num_players;
     const vector<int> alive_seats = aliveSeatIndicesHandDataOrder(meta);
@@ -542,7 +526,7 @@ SeatAdvantageTotals evalCheckpointPairSeatAdvantagesOnPresampledDeals(
     vector<double> sum_adv(static_cast<size_t>(n_players), 0.0);
 
     auto makeAllPrevPolicies = [&]() {
-        unordered_map<int, shared_ptr<StrategyInterface<CI>>> policies;
+        unordered_map<int, shared_ptr<StrategyInterface>> policies;
         policies.reserve(static_cast<size_t>(n_players));
         for (int p = 0; p < n_players; ++p) {
             policies.emplace(p, prev_checkpoint);
@@ -685,7 +669,7 @@ int run(const CliOpts& opts) {
     const filesystem::path clusters_dir = meta.cluster_maps_path;
 
     if (opts.equity_data_dir) {
-        EquityCalc::initializeFromEquityDataRoot(
+        EquityCalc::initializeDataRoot(
             filesystem::path(*opts.equity_data_dir),
             opts.no_turn_eq
         );
@@ -749,8 +733,7 @@ int run(const CliOpts& opts) {
         StrategyRegretMap<HollowMCCFR::SKey> regret_map =
             SerializationUtils::deserializeStrategyRegretMap<HollowMCCFR::SKey>(regret_in);
 
-        using CI = EvaluateStrategies::CI;
-        auto trained = make_shared<ClusterStrategyInterface<CI>>(
+        auto trained = make_shared<ClusterStrategyInterface>(
             std::move(regret_map),
             cluster_map
         );
@@ -770,7 +753,7 @@ int run(const CliOpts& opts) {
         StrategyRegretMap<HollowMCCFR::SKey> prev_regret =
             SerializationUtils::deserializeStrategyRegretMap<HollowMCCFR::SKey>(prev_in);
 
-        auto prev_trained = make_shared<ClusterStrategyInterface<CI>>(
+        auto prev_trained = make_shared<ClusterStrategyInterface>(
             std::move(prev_regret),
             cluster_map
         );

@@ -12,10 +12,10 @@
 
 using namespace std;
 
-template <typename IS>
-concept SerializableInfoSetKey = requires(const IS& k, const vector<byte>& b) {
+template <typename K>
+concept SerializableKey = requires(const K& k, const vector<byte>& b) {
     { k.serialize() } -> same_as<vector<byte>>;
-    { IS::deserialize(b) } -> same_as<IS>;
+    { K::deserialize(b) } -> same_as<K>;
 };
 
 
@@ -29,23 +29,27 @@ class SerializationUtils {
 public:
     static vector<byte> serializeRegretData(const RegretData& regret);
     static RegretData deserializeRegretData(const vector<byte>& bytes);
+    
+    static vector<byte> serializeStrategyMetaPayload(const StrategyKeyMeta& meta);
+    static StrategyKeyMeta deserializeStrategyMetaPayload(const vector<byte>& buf);
 
-    static vector<byte> serializeInfoSetMetaPayload(const StrategyKeyMeta& meta);
-    static StrategyKeyMeta deserializeInfoSetMetaPayload(const vector<byte>& buf);
+    template <SerializableKey K>
+    static void serializeStrategyMetaMap(const StrategyMetaMap<K>& strategy_meta, ofstream& out);
 
-    template <SerializableInfoSetKey IS>
-    static void serializeStrategyMetaMap(const StrategyMetaMap<IS>& infoset_meta, ofstream& out);
+    template <SerializableKey K>
+    static StrategyMetaMap<K> deserializeStrategyMetaMap(ifstream& in);
 
-    template <SerializableInfoSetKey IS>
-    static StrategyMetaMap<IS> deserializeStrategyMetaMap(ifstream& in);
-
-    template <SerializableInfoSetKey IS>
+    template <SerializableKey K>
     static void serializeStrategyRegretMap(
-        const StrategyRegretMap<IS>& regret_data, ofstream& out
+        const StrategyRegretMap<K>& regret_data, ofstream& out
     );
 
-    template <SerializableInfoSetKey IS>
-    static StrategyRegretMap<IS> deserializeStrategyRegretMap(ifstream& in);
+    template <SerializableKey K>
+    static StrategyRegretMap<K> deserializeStrategyRegretMap(ifstream& in);
+
+    template <SerializableKey K>
+    static CumulativeStrategyMap<K> deserializeCumulativeStrategyMap(ifstream& in);
+
 
     static uint64_t writeTreeToFile(
         const string& path,

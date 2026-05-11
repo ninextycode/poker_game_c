@@ -309,9 +309,8 @@ struct SeatEvalTotals {
 SeatEvalTotals evaluateStrategiesForAllSeats(
     const GameInfo& meta,
     const shared_ptr<mixed_cards::MixedCardsRoundNode>& mixed_root,
-    const shared_ptr<ClusterStrategyInterface<EvaluateStrategies::CI>>& trained
+    const shared_ptr<ClusterStrategyInterface>& trained
 ) {
-    using CI = EvaluateStrategies::CI;
     const vector<int> alive_seats = aliveSeatIndicesHandDataOrder(meta);
     const int n_players = meta.num_players;
 
@@ -319,7 +318,7 @@ SeatEvalTotals evaluateStrategiesForAllSeats(
     out.seat_ev.assign(static_cast<size_t>(n_players), 0.0);
 
     for (const int strategy_seat : alive_seats) {
-        unordered_map<int, shared_ptr<StrategyInterface<CI>>> policies;
+        unordered_map<int, shared_ptr<StrategyInterface>> policies;
         policies.reserve(static_cast<size_t>(n_players));
         for (int p = 0; p < n_players; ++p) {
             policies.emplace(p, nullptr);
@@ -341,7 +340,7 @@ SeatEvalTotals runOneEvaluateStrategiesSample(
     uint64_t base_seed,
     const GameInfo& meta,
     const shared_ptr<ActionIdAsChipsMapper>& mapper,
-    const shared_ptr<ClusterStrategyInterface<EvaluateStrategies::CI>>& trained,
+    const shared_ptr<ClusterStrategyInterface>& trained,
     CardSampler& sampler,
     shared_ptr<mixed_cards::MixedCardsRoundNode>& mixed_root,
     shared_ptr<mixed_cards::CardsData>& cards_data,
@@ -540,7 +539,7 @@ int run(const CliOpts& opts) {
     const filesystem::path clusters_dir = meta.cluster_maps_path;
 
     if (opts.equity_data_dir) {
-        EquityCalc::initializeFromEquityDataRoot(
+        EquityCalc::initializeDataRoot(
             filesystem::path(*opts.equity_data_dir),
             opts.no_turn_eq
         );
@@ -587,8 +586,6 @@ int run(const CliOpts& opts) {
         sampler.sampleCards(presampled_hands[static_cast<size_t>(run)], community);
     }
 
-    using CI = EvaluateStrategies::CI;
-
     optional<filesystem::path> single_regret_path;
     vector<pair<int, filesystem::path>> checkpoints;
     if (!opts.all) {
@@ -616,10 +613,10 @@ int run(const CliOpts& opts) {
             SerializationUtils::deserializeStrategyRegretMap<HollowMCCFR::SKey>(
                 regret_in
             );
-        return make_shared<ClusterStrategyInterface<CI>>(std::move(regret_map), cluster_map);
+        return make_shared<ClusterStrategyInterface>(std::move(regret_map), cluster_map);
     };
 
-    auto evalOneTrained = [&](const shared_ptr<ClusterStrategyInterface<CI>>& trained) {
+    auto evalOneTrained = [&](const shared_ptr<ClusterStrategyInterface>& trained) {
         vector<double> sum_value(static_cast<size_t>(meta.num_players), 0.0);
         size_t strategy_hits_total = 0;
         size_t strategy_misses_total = 0;

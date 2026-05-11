@@ -323,7 +323,7 @@ int parseCli(int argc, char** argv, CliOpts& opts) {
 
 int main_unsafe(const CliOpts& cli) {
     if (cli.equity_data_dir) {
-        EquityCalc::initializeFromEquityDataRoot(filesystem::path(*cli.equity_data_dir));
+        EquityCalc::initializeDataRoot(filesystem::path(*cli.equity_data_dir));
     } else {
         EquityCalc::initialize(nullopt, nullopt, nullopt);
     }

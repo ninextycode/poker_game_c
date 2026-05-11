@@ -46,6 +46,11 @@ public:
         uint8_t river_live_index
     ) const;
 
+    vector<uint8_t> getCommunityCards(
+        uint8_t turn_live_index = Card::NOT_SET,
+        uint8_t river_live_index = Card::NOT_SET
+    ) const;
+
 private:
     void assertNoDuplicateCards() const;
     void labelHandCardsDead(const Hand& hand, bool is_dead);

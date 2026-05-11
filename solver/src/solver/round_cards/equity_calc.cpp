@@ -61,7 +61,7 @@ void EquityCalc::initialize(
     ));
 }
 
-void EquityCalc::initializeFromEquityDataRoot(const filesystem::path& root, bool skip_turn) {
+void EquityCalc::initializeDataRoot(const filesystem::path& root, bool skip_turn) {
     error_code ec;
     const filesystem::path abs = filesystem::absolute(root, ec);
     if (ec) {

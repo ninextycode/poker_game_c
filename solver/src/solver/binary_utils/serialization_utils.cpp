@@ -25,7 +25,7 @@ constexpr uint32_t kHollowTreeFileVersion = 1;
 
 }  // namespace
 
-vector<byte> SerializationUtils::serializeInfoSetMetaPayload(const StrategyKeyMeta& meta) {
+vector<byte> SerializationUtils::serializeStrategyMetaPayload(const StrategyKeyMeta& meta) {
     vector<byte> out;
     vector<byte> is_bytes = meta.info_set.toBytes();
     if (is_bytes.size() > static_cast<size_t>(numeric_limits<uint32_t>::max())) {
@@ -38,11 +38,11 @@ vector<byte> SerializationUtils::serializeInfoSetMetaPayload(const StrategyKeyMe
     return out;
 }
 
-StrategyKeyMeta SerializationUtils::deserializeInfoSetMetaPayload(const vector<byte>& buf) {
+StrategyKeyMeta SerializationUtils::deserializeStrategyMetaPayload(const vector<byte>& buf) {
     size_t idx = 0;
     const uint32_t is_len = BinaryUtils::read<uint32_t>(buf, idx);
     if (idx + is_len > buf.size()) {
-        throw invalid_argument("serialization_utils: deserialize InfoSetMeta: truncated info_set bytes");
+        throw invalid_argument("serialization_utils: deserialize StrategyMeta: truncated info_set bytes");
     }
     vector<byte> is_sub(
         buf.begin() + static_cast<ptrdiff_t>(idx),
@@ -53,7 +53,7 @@ StrategyKeyMeta SerializationUtils::deserializeInfoSetMetaPayload(const vector<b
     vector<int> actions = BinaryUtils::readVec<int>(buf, idx);
     const uint64_t visits = BinaryUtils::read<uint64_t>(buf, idx);
     if (idx != buf.size()) {
-        throw invalid_argument("serialization_utils: deserialize InfoSetMeta: trailing bytes");
+        throw invalid_argument("serialization_utils: deserialize StrategyMeta: trailing bytes");
     }
     StrategyKeyMeta meta(std::move(info_set), std::move(actions));
     meta.visit_count = static_cast<size_t>(visits);

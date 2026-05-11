@@ -24,6 +24,8 @@ Class to store cards data for the case where we fix a single exploiter whith a s
 and other players have hand ranges
 */
 
+/*
+outdated
 
 class RangeCardsData {
     // here we do not store the mapping between the original player index (seat)
@@ -212,7 +214,7 @@ public:
 
     uint64_t getClusterMapKey(const Hand& hand, Stage stage) const;
 };
-
+*/
 
 
 class ClusterCardsKeyMap {
@@ -274,9 +276,10 @@ public:
     ) = 0;
 };
 
+
 class TwoPlayerEquityMap : public IEquityMap {
 public:
-    TwoPlayerEquityMap();
+    TwoPlayerEquityMap() = default;
 
     double calculateEquityFirstPlayer(
         const Hand& first_player,

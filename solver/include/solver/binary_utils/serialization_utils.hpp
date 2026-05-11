@@ -11,8 +11,8 @@
 
 using namespace std;
 
-template <SerializableInfoSetKey IS>
-void SerializationUtils::serializeStrategyRegretMap(const StrategyRegretMap<IS>& regret_data, ofstream& out) {
+template <SerializableKey K>
+void SerializationUtils::serializeStrategyRegretMap(const StrategyRegretMap<K>& regret_data, ofstream& out) {
     BinaryUtils::writeU64(out, regret_data.size());
     for (const auto& [key, val] : regret_data) {
         BinaryUtils::writeBlob(out, key.serialize());
@@ -20,54 +20,80 @@ void SerializationUtils::serializeStrategyRegretMap(const StrategyRegretMap<IS>&
     }
 }
 
-template <SerializableInfoSetKey IS>
-StrategyRegretMap<IS> SerializationUtils::deserializeStrategyRegretMap(ifstream& in) {
+template <SerializableKey K>
+StrategyRegretMap<K> SerializationUtils::deserializeStrategyRegretMap(ifstream& in) {
     const uint64_t n = BinaryUtils::readU64(in);
-    if (n > static_cast<uint64_t>(numeric_limits<size_t>::max())) {
-        throw length_error("serialization_utils: deserializeInfoSetRegretMap: entry count too large");
-    }
-    const size_t count = static_cast<size_t>(n);
-    StrategyRegretMap<IS> m;
-    m.reserve(count);
-    for (size_t i = 0; i < count; i++) {
+
+    StrategyRegretMap<K> m;
+    m.reserve(n);
+
+    for (size_t i = 0; i < n; i++) {
         vector<byte> key_buf = BinaryUtils::readBlob(in);
         vector<byte> val_buf = BinaryUtils::readBlob(in);
-        IS key = IS::deserialize(key_buf);
+        K key = K::deserialize(key_buf);
         RegretData val = deserializeRegretData(val_buf);
         const auto [_, inserted] = m.try_emplace(std::move(key), std::move(val));
         if (!inserted) {
-            throw invalid_argument("serialization_utils: deserializeInfoSetRegretMap: duplicate key in stream");
+            throw invalid_argument(
+                "serialization_utils: deserializeStrategyRegretMap: duplicate key in stream"
+            );
         }
     }
     return m;
 }
 
-template <SerializableInfoSetKey IS>
-void SerializationUtils::serializeStrategyMetaMap(const StrategyMetaMap<IS>& infoset_meta, ofstream& out) {
-    BinaryUtils::writeU64(out, infoset_meta.size());
-    for (const auto& [key, meta] : infoset_meta) {
+template <SerializableKey K>
+CumulativeStrategyMap<K> SerializationUtils::deserializeCumulativeStrategyMap(ifstream& in) {
+    const uint64_t n = BinaryUtils::readU64(in);
+    
+    CumulativeStrategyMap<K> m;
+    m.reserve(n);
+
+    for (size_t i = 0; i < n; i++) {
+        vector<byte> key_buf = BinaryUtils::readBlob(in);
+        vector<byte> val_buf = BinaryUtils::readBlob(in);
+        K key = K::deserialize(key_buf);
+        RegretData regret_data = deserializeRegretData(val_buf);
+        vector<double> cumulative_strategy = regret_data.getCumulativeStrategy();
+
+        const auto [_, inserted] = m.try_emplace(std::move(key), std::move(cumulative_strategy));
+        if (!inserted) {
+            throw invalid_argument(
+                "serialization_utils: deserializeCumulativeStrategyMap: duplicate key in stream"
+            );
+        }
+    }
+
+    return m;
+}
+
+
+
+template <SerializableKey K>
+void SerializationUtils::serializeStrategyMetaMap(const StrategyMetaMap<K>& strategy_meta, ofstream& out) {
+    BinaryUtils::writeU64(out, strategy_meta.size());
+    for (const auto& [key, meta] : strategy_meta) {
         BinaryUtils::writeBlob(out, key.serialize());
-        BinaryUtils::writeBlob(out, serializeInfoSetMetaPayload(meta));
+        BinaryUtils::writeBlob(out, serializeStrategyMetaPayload(meta));
     }
 }
 
-template <SerializableInfoSetKey IS>
-StrategyMetaMap<IS> SerializationUtils::deserializeStrategyMetaMap(ifstream& in) {
+template <SerializableKey K>
+StrategyMetaMap<K> SerializationUtils::deserializeStrategyMetaMap(ifstream& in) {
     const uint64_t n = BinaryUtils::readU64(in);
-    if (n > static_cast<uint64_t>(numeric_limits<size_t>::max())) {
-        throw length_error("serialization_utils: deserializeInfoSetMetaMap: entry count too large");
-    }
-    const size_t count = static_cast<size_t>(n);
-    StrategyMetaMap<IS> m;
-    m.reserve(count);
-    for (size_t i = 0; i < count; i++) {
+
+    StrategyMetaMap<K> m;
+    m.reserve(n);
+    for (size_t i = 0; i < n; i++) {
         vector<byte> key_buf = BinaryUtils::readBlob(in);
         vector<byte> val_buf = BinaryUtils::readBlob(in);
-        IS key = IS::deserialize(key_buf);
-        StrategyKeyMeta meta = deserializeInfoSetMetaPayload(val_buf);
+        K key = K::deserialize(key_buf);
+        StrategyKeyMeta meta = deserializeStrategyMetaPayload(val_buf);
         const auto [_, inserted] = m.try_emplace(std::move(key), std::move(meta));
         if (!inserted) {
-            throw invalid_argument("serialization_utils: deserializeInfoSetMetaMap: duplicate key in stream");
+            throw invalid_argument(
+                "serialization_utils: deserializeStrategyMetaMap: duplicate key in stream"
+            );
         }
     }
     return m;

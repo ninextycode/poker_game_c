@@ -78,6 +78,15 @@ uint8_t CardsData::getCardByLiveIndex(
     return live_cards_helper_.getCardByLiveIndex(turn_live_index, river_live_index);
 }
 
+vector<uint8_t> CardsData::getCommunityCards(
+    uint8_t turn_live_index,
+    uint8_t river_live_index
+) const {
+    return live_cards_helper_.getCommunityCards(
+        turn_live_index, river_live_index
+    );
+}
+
 uint8_t CardsData::getTurn(uint8_t turn_live_index) const {
     return live_cards_helper_.getTurn(turn_live_index);
 }

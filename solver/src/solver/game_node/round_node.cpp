@@ -296,15 +296,27 @@ RoundNode::ActionType RoundNode::getActionType() const {
 }
 
 vector<double> RoundNode::getTerminalUtilitiesBB() const {
+    const vector<double>& terminal_utilities_chips = getTerminalUtilitiesChips();
     vector<double> terminal_utilities_bb;
-    terminal_utilities_bb.reserve(terminal_utilities_chips_.size());
-    for (double utility : terminal_utilities_chips_) {
+    terminal_utilities_bb.reserve(terminal_utilities_chips.size());
+    for (double utility : terminal_utilities_chips) {
         terminal_utilities_bb.push_back(round_.view().chipsToBB(utility));
     }
     return terminal_utilities_bb;
 }
 
 const vector<double>& RoundNode::getTerminalUtilitiesChips() const {
+    if (node_type_ != Type::Terminal) {
+        throw logic_error("RoundNode::getTerminalUtilitiesChips requires a terminal node");
+    } else {
+        if (terminal_utilities_chips_.empty()) {
+            throw logic_error(
+                "RoundNode::getTerminalUtilitiesChips: "
+                "terminal utilities not computed, call computeUtilities() first"
+            );
+        }
+    }
+
     return terminal_utilities_chips_;
 }
 

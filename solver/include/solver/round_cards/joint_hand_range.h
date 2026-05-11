@@ -86,6 +86,8 @@ public:
         vector<int> player_idxs
     ) const;
 
+    HandRangeData getHandRangeData();
+
     JointHandRange() = default;
 private:
     static constexpr uint16_t k_invalid_u16 = numeric_limits<uint16_t>::max();
@@ -94,8 +96,10 @@ private:
     shared_ptr<const Meta> meta_;
 
     // mutable data
-    array<bool, 52> alive_cards_mask_;
+    // TODO use only one store for the dead cards
+    // array<bool, 52> alive_cards_mask_;
     vector<uint8_t> dead_cards_;
+
     xt::xarray<double> probabilities_;
 
     vector<size_t> handsToDataIndex(const vector<Hand>& hands) const;

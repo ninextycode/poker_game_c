@@ -48,6 +48,12 @@ public:
         uint8_t turn_live_index,
         uint8_t river_live_index = Card::NOT_SET
     ) const;
+
+    vector<uint8_t> getCommunityCards(
+        uint8_t turn_live_index = Card::NOT_SET,
+        uint8_t river_live_index = Card::NOT_SET
+    ) const;
+
     uint8_t getTurn(uint8_t turn_live_index) const;
     uint8_t getRiver(uint8_t turn_live_index, uint8_t river_live_index) const;
 

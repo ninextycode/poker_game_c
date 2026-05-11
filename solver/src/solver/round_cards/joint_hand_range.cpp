@@ -273,7 +273,6 @@ JointHandRange::JointHandRange(
     vector<uint8_t> dead_cards
 ) :
     meta_(nullptr),
-    alive_cards_mask_(),
     dead_cards_(std::move(dead_cards)),
     probabilities_()
 {
@@ -291,9 +290,6 @@ JointHandRange::JointHandRange(
     }
 
     alive_players_idx = AlivePlayersIdx(ranges.size(), dead_players);
-
-    alive_cards_mask_.fill(true);
-    for (uint8_t c : dead_cards_) { alive_cards_mask_[c] = false; }
 
     if (ranges.empty()) {
         throw invalid_argument("JointHandRange: empty ranges");
@@ -475,7 +471,6 @@ void JointHandRange::updateGivenDeadCard(uint8_t card_idx) {
     }
 
     dead_cards_.push_back(card_idx);
-    alive_cards_mask_[card_idx] = false;
 
     for (int pl = 0; pl < meta_->alive_players_idx_.nAlive(); ++pl) {
         const vector<Hand>& data_idx_to_hand = meta_->data_idx_to_hand_[pl];
@@ -501,13 +496,17 @@ array<double, 52> JointHandRange::getDeckProbabilities() const {
     array<double, 52> deck_probabilities{};
     deck_probabilities.fill(0.0);
 
+    array<bool, 52> alive_cards_mask;
+    alive_cards_mask.fill(true);
+    for (uint8_t c : dead_cards_) { alive_cards_mask[c] = false; }
+
     // we consider all possible joint range situations
     // we consider the next deck card distribution for the situation
     // and then we produce a weighted average of the next deck card distributions
     for (const vector<size_t>& data_idxs : meta_->alive_data_idxs_) {
         double situation_prob = probabilities_[data_idxs];
 
-        array<bool, 52> situation_alive_mask = alive_cards_mask_;
+        array<bool, 52> situation_alive_mask = alive_cards_mask;
         for (int pl = 0; pl < meta_->alive_players_idx_.nAlive(); ++pl) {
             const size_t pl_data_idx = data_idxs[pl];
             const vector<Hand>& data_idx_to_hand = meta_->data_idx_to_hand_[pl];
@@ -536,6 +535,8 @@ array<double, 52> JointHandRange::getDeckProbabilities() const {
 JointHandRange::HandRangeData JointHandRange::getHandRangeData(
     vector<int> player_idxs
 ) const {
+    // TODO if loop over the whole flat data is efficent enough / consider alternatives
+
     HandRangeData hand_range_data;
     hand_range_data.player_idxs = player_idxs;
 
@@ -576,4 +577,35 @@ JointHandRange::HandRangeData JointHandRange::getHandRangeData(
     }
     
     return hand_range_data;
+}
+
+
+JointHandRange::HandRangeData JointHandRange::getHandRangeData() {
+    // TODO if loop over the whole flat data is efficent enough / consider alternatives
+    
+    // use all players, no need to marginalize
+    HandRangeData hand_range_data;
+    hand_range_data.player_idxs = meta_->alive_players_idx_.alivePlayers();;
+
+    // iterate over flat data, convert flat index to hands, record hands and the probability
+    for (size_t i = 0; i < probabilities_.size(); ++i) {
+        double probability = probabilities_.flat(i);
+        // some hands may have probability 0, filter them here
+        if (probability == 0.0) { continue; }
+
+        vector<Hand> hands;
+        vector<size_t> data_idxs = row_major_linear_to_coords(i, probabilities_);
+        for (size_t pl_alive_idx : hand_range_data.player_idxs) {
+            size_t data_pl_idx = data_idxs[pl_alive_idx];
+            const vector<Hand>& data_idx_to_hand = meta_->data_idx_to_hand_[pl_alive_idx];
+            Hand h = data_idx_to_hand[data_pl_idx];
+            hands.push_back(h);
+        }
+        hand_range_data.joint_hands.push_back(std::move(hands));
+        hand_range_data.probabilities.push_back(probability);
+    }
+
+    return hand_range_data;
+
+
 }

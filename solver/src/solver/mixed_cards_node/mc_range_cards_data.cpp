@@ -59,6 +59,8 @@ vector<uint32_t> cardsToObservedClusters(
 
 } // namespace
 
+/* 
+
 RangeCardsData::RangeCardsData(
     vector<RangeMask> range_masks,
     array<uint8_t, 3> flop
@@ -686,6 +688,8 @@ uint64_t RangeCardsDataView::getClusterMapKey(const Hand& hand, Stage stage) con
         throw invalid_argument("RangeCardsDataView::getClusterMapKey: invalid stage");
     }
 }
+
+*/
 
 // --- ClusterCardsKeyMap ----------------------------------------------------------------------
 

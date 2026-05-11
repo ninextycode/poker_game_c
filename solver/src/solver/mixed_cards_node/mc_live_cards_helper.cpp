@@ -153,6 +153,20 @@ size_t LiveCardsHelper::getRiverDataStoreIndex(
 }
 
 
+vector<uint8_t> LiveCardsHelper::getCommunityCards(
+    uint8_t turn_live_index,
+    uint8_t river_live_index
+) const {
+    vector<uint8_t> community_cards = frozen_flop_cards_;
+    if (turn_live_index != Card::NOT_SET) {
+        community_cards.push_back(getTurn(turn_live_index));
+    }
+    if (river_live_index != Card::NOT_SET) {
+        community_cards.push_back(getRiver(turn_live_index, river_live_index));
+    }
+    return community_cards;
+}
+
 void LiveCardsHelper::labelHandCardsDead(const Hand& hand, bool is_dead) {
     if (hand == EMPTY_HAND) { return; }
 

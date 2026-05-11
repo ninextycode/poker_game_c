@@ -1,5 +1,6 @@
 #include "solver/misc_utils/alive_players_idx.h"
 
+#include <algorithm>
 #include <stdexcept>
 
 using namespace std;
@@ -11,6 +12,8 @@ AlivePlayersIdx::AlivePlayersIdx(int n_players, vector<int> dead_players)
       is_alive_(n_players_, true),
       player_idx_to_alive_idx_()
 {
+    std::sort(dead_players_.begin(), dead_players_.end());
+
     if (n_players <= 0) {
         throw invalid_argument("AlivePlayersIdx: n_players must be greater than 0");
     }

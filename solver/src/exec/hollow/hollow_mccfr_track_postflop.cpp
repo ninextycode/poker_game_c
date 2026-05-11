@@ -272,7 +272,7 @@ int main(int argc, char** argv) {
          << " s\n";
 
     if (opts.equity_data_dir) {
-        EquityCalc::initializeFromEquityDataRoot(filesystem::path(*opts.equity_data_dir));
+        EquityCalc::initializeDataRoot(filesystem::path(*opts.equity_data_dir));
     } else {
         EquityCalc::initialize(nullopt, nullopt, nullopt);
     }
