@@ -7,11 +7,11 @@
 #include "round_view/round_infoset.h"
 #include "solver/game_node/action_id_as_chips_rules.h"
 #include "solver/game_node/round_node.h"
-#include "solver/binary_utils/serialization_utils.h"
+#include "solver/serialization/serialization_utils.h"
 #include "solver/straregy_key/cards_cluster_map.h"
-#include "solver/straregy_key/cluster_cards_key.h"
+#include "solver/straregy_key/cards_cluster_key.h"
 #include "solver/straregy_key/cluster_cards_key_factory.h"
-#include "solver/straregy_key/hash_action_key.h"
+#include "solver/straregy_key/action_hash_key.h"
 #include "solver/straregy_key/strategy_key.h"
 #include "solver/round_cards/card_sampler.h"
 #include "solver/round_cards/hand_range.h"
@@ -35,7 +35,7 @@ namespace py = pybind11;
 
 using namespace std;
 
-using ClusterInfosetKey = StrategyKey<ClusterCardsKey, HashActionKey>;
+using ClusterInfosetKey = StrategyKey<CardsClusterKey, ActionHashKey>;
 
 namespace {
 
@@ -60,9 +60,9 @@ string roundActionsToString(const RoundActions& streets) {
     return oss.str();
 }
 
-string clusterCardsKeyToString(const ClusterCardsKey& k) {
+string clusterCardsKeyToString(const CardsClusterKey& k) {
     ostringstream oss;
-    oss << "ClusterCardsKey(hash=" << k.getHash() << ", clusters=[";
+    oss << "CardsClusterKey(hash=" << k.getHash() << ", clusters=[";
     const vector<uint32_t>& clusters = k.getClustersOnObservedStages();
     for (size_t i = 0; i < clusters.size(); ++i) {
         if (i > 0) {
@@ -74,7 +74,7 @@ string clusterCardsKeyToString(const ClusterCardsKey& k) {
     return oss.str();
 }
 
-string hashActionKeyToString(const HashActionKey& k) {
+string hashActionKeyToString(const ActionHashKey& k) {
     ostringstream oss;
     oss << "HashActionKey(hash=" << k.getHash() << ", action_history=" << roundActionsToString(k.getActionHistory())
         << ")";
@@ -320,25 +320,25 @@ PYBIND11_MODULE(solver_py, m) {
             "RoundInfoSet stores only canonical cards + action history."
         );
 
-    py::class_<ClusterCardsKey>(m, "ClusterCardsKey")
+    py::class_<CardsClusterKey>(m, "CardsClusterKey")
         .def(py::init<vector<uint32_t>>(), py::arg("clusters_on_observed_stages"))
         .def(
             "get_hash",
-            [](const ClusterCardsKey& k) { return static_cast<size_t>(k.getHash()); }
+            [](const CardsClusterKey& k) { return static_cast<size_t>(k.getHash()); }
         )
         .def(
             "__hash__",
-            [](const ClusterCardsKey& k) { return static_cast<size_t>(k.getHash()); }
+            [](const CardsClusterKey& k) { return static_cast<size_t>(k.getHash()); }
         )
         .def(
             "__eq__",
-            [](const ClusterCardsKey& a, const ClusterCardsKey& b) { return a == b; }
+            [](const CardsClusterKey& a, const CardsClusterKey& b) { return a == b; }
         )
-        .def("__str__", [](const ClusterCardsKey& k) { return clusterCardsKeyToString(k); })
-        .def("__repr__", [](const ClusterCardsKey& k) { return clusterCardsKeyToString(k); })
+        .def("__str__", [](const CardsClusterKey& k) { return clusterCardsKeyToString(k); })
+        .def("__repr__", [](const CardsClusterKey& k) { return clusterCardsKeyToString(k); })
         .def(
             "get_clusters_on_observed_stages",
-            [](const ClusterCardsKey& k) {
+            [](const CardsClusterKey& k) {
                 const vector<uint32_t>& v = k.getClustersOnObservedStages();
                 return vector<uint32_t>(v.begin(), v.end());
             },
@@ -346,14 +346,14 @@ PYBIND11_MODULE(solver_py, m) {
         )
         .def(
             "serialize",
-            [](const ClusterCardsKey& k) { return py_bytes_from_byte_vec(k.serialize()); }
+            [](const CardsClusterKey& k) { return py_bytes_from_byte_vec(k.serialize()); }
         )
         .def_static(
             "deserialize",
-            [](py::bytes b) { return ClusterCardsKey::deserialize(byte_vec_from_py_bytes(b)); }
+            [](py::bytes b) { return CardsClusterKey::deserialize(byte_vec_from_py_bytes(b)); }
         );
 
-    py::class_<HashActionKey>(m, "HashActionKey")
+    py::class_<ActionHashKey>(m, "HashActionKey")
         .def(py::init<const RoundActions&>(), py::arg("round_actions"))
         .def_static(
             "from_round_actions",
@@ -365,26 +365,26 @@ PYBIND11_MODULE(solver_py, m) {
                 for (int i = 0; i < 4; ++i) {
                     a[static_cast<size_t>(i)] = streets[static_cast<size_t>(i)];
                 }
-                return HashActionKey::fromRoundActions(a);
+                return ActionHashKey::fromRoundActions(a);
             }
         )
         .def(
             "get_hash",
-            [](const HashActionKey& k) { return static_cast<size_t>(k.getHash()); }
+            [](const ActionHashKey& k) { return static_cast<size_t>(k.getHash()); }
         )
         .def(
             "__hash__",
-            [](const HashActionKey& k) { return static_cast<size_t>(k.getHash()); }
+            [](const ActionHashKey& k) { return static_cast<size_t>(k.getHash()); }
         )
         .def(
             "__eq__",
-            [](const HashActionKey& a, const HashActionKey& b) { return a == b; }
+            [](const ActionHashKey& a, const ActionHashKey& b) { return a == b; }
         )
-        .def("__str__", [](const HashActionKey& k) { return hashActionKeyToString(k); })
-        .def("__repr__", [](const HashActionKey& k) { return hashActionKeyToString(k); })
+        .def("__str__", [](const ActionHashKey& k) { return hashActionKeyToString(k); })
+        .def("__repr__", [](const ActionHashKey& k) { return hashActionKeyToString(k); })
         .def(
             "get_action_history",
-            [](const HashActionKey& h) {
+            [](const ActionHashKey& h) {
                 const RoundActions& r = h.getActionHistory();
                 vector<vector<int>> out;
                 out.reserve(4);
@@ -396,17 +396,17 @@ PYBIND11_MODULE(solver_py, m) {
         )
         .def(
             "serialize",
-            [](const HashActionKey& k) { return py_bytes_from_byte_vec(k.serialize()); }
+            [](const ActionHashKey& k) { return py_bytes_from_byte_vec(k.serialize()); }
         )
         .def_static(
             "deserialize",
-            [](py::bytes b) { return HashActionKey::deserialize(byte_vec_from_py_bytes(b)); }
+            [](py::bytes b) { return ActionHashKey::deserialize(byte_vec_from_py_bytes(b)); }
         );
 
     py::class_<ClusterInfosetKey>(m, "ClusterInfosetKey")
-        .def(py::init<const ClusterCardsKey&, const HashActionKey&>(), py::arg("cards_key"), py::arg("action_key"))
-        .def("cards_key", [](const ClusterInfosetKey& k) -> const ClusterCardsKey& { return k.cardsKey(); })
-        .def("action_key", [](const ClusterInfosetKey& k) -> const HashActionKey& { return k.actionKey(); })
+        .def(py::init<const CardsClusterKey&, const ActionHashKey&>(), py::arg("cards_key"), py::arg("action_key"))
+        .def("cards_key", [](const ClusterInfosetKey& k) -> const CardsClusterKey& { return k.cardsKey(); })
+        .def("action_key", [](const ClusterInfosetKey& k) -> const ActionHashKey& { return k.actionKey(); })
         .def(
             "get_hash",
             [](const ClusterInfosetKey& k) { return static_cast<size_t>(k.getHash()); }

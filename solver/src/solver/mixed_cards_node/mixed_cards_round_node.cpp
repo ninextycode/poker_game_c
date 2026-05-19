@@ -1,6 +1,6 @@
 #include "solver/mixed_cards_node/mixed_cards_round_node.h"
 #include "solver/mixed_cards_node/mixed_nodes_utils.h"
-#include "solver/binary_utils/binary_utils.h"
+#include "solver/serialization/binary_utils.h"
 #include <algorithm>
 #include <iterator>
 #include <ranges>
@@ -9,42 +9,26 @@
 
 namespace mixed_cards {
 
-uint64_t NodeWithChildren::childrenVectorsHeapBytes() const {
-    uint64_t s = 0;
-    s += static_cast<uint64_t>(actions_.capacity()) * sizeof(int);
-    s += static_cast<uint64_t>(children_.capacity()) * sizeof(shared_ptr<MixedCardsRoundNode>);
-    return s;
-}
+// --- MixedCardsRoundNode ---------------------------------------------------------------------
 
-uint64_t NodeWithChildren::inMemorySizeWithChildren() const {
-    uint64_t s = inMemorySizeNoChildren();
-    for (const auto& ch : children_) {
-        if (ch) {
-            s += ch->inMemorySizeWithChildren();
-        }
-    }
-    return s;
-}
-
-MixedCardsDeserializeData MixedCardsRoundNode::deserialize(
-    const vector<byte>& buf,
-    shared_ptr<CardsData> cards_data
-) {
+MixedCardsDeserializeData MixedCardsRoundNode::deserialize(const vector<byte>& buf) {
     uint8_t type_tag = static_cast<uint8_t>(buf[0]);
     if (type_tag == DecisionNode::TYPE_TAG) {
-        return DecisionNode::deserialize(buf, std::move(cards_data));
+        return DecisionNode::deserialize(buf);
     }
     if (type_tag == ChanceNode::TYPE_TAG) {
         return ChanceNode::deserialize(buf);
     }
     if (type_tag == TerminalNodeEquity::TYPE_TAG) {
-        return TerminalNodeEquity::deserialize(buf, std::move(cards_data));
+        return TerminalNodeEquity::deserialize(buf);
     }
     if (type_tag == TerminalNodeFold::TYPE_TAG) {
         return TerminalNodeFold::deserialize(buf);
     }
     throw logic_error("Invalid type tag for MixedCardsRoundNode: " + to_string(type_tag));
 }
+
+// --- MixedCardsDeserializeData ---------------------------------------------------------------
 
 void MixedCardsDeserializeData::mergeChildren(
     unordered_map<uint64_t, MixedCardsDeserializeData>& nodes
@@ -69,6 +53,8 @@ void MixedCardsDeserializeData::mergeChildren(
     }
 }
 
+// --- NodeWithChildren ------------------------------------------------------------------------
+
 const vector<shared_ptr<MixedCardsRoundNode>>& NodeWithChildren::getChildren() const {
     return children_;
 }
@@ -79,7 +65,8 @@ const vector<int>& NodeWithChildren::getLegalActions() const {
 
 void NodeWithChildren::setChildren(
     vector<int> children_actions,
-    vector<shared_ptr<MixedCardsRoundNode>> children) {
+    vector<shared_ptr<MixedCardsRoundNode>> children
+) {
     if (children_actions.size() != children.size()) {
         throw logic_error("NodeWithChildren: actions and children size mismatch");
     }
@@ -108,16 +95,37 @@ shared_ptr<MixedCardsRoundNode> NodeWithChildren::getChildByIndex(size_t idx) co
     return children_.at(idx);
 }
 
+uint64_t NodeWithChildren::childrenVectorsHeapBytes() const {
+    uint64_t s = 0;
+    s += static_cast<uint64_t>(actions_.capacity()) * sizeof(int);
+    s += static_cast<uint64_t>(children_.capacity()) * sizeof(shared_ptr<MixedCardsRoundNode>);
+    return s;
+}
+
+uint64_t NodeWithChildren::inMemorySizeWithChildren() const {
+    uint64_t s = inMemorySizeNoChildren();
+    for (const auto& ch : children_) {
+        if (ch) {
+            s += ch->inMemorySizeWithChildren();
+        }
+    }
+    return s;
+}
+
+// --- DecisionNode ----------------------------------------------------------------------------
+
 DecisionNode::DecisionNode(
-    Stage stage, 
+    Stage stage,
     int player_index,
     RoundActions action_history,
-    CardsDataView cards_data_view
+    uint8_t turn_live_index,
+    uint8_t river_live_index
 ) :
     stage_(stage),
     player_index_(player_index),
-    action_history_(action_history),
-    cards_data_view_(cards_data_view)
+    action_history_(std::move(action_history)),
+    turn_live_index_(turn_live_index),
+    river_live_index_(river_live_index)
 {
 }
 
@@ -133,8 +141,16 @@ const RoundActions& DecisionNode::getActionHistory() const {
     return action_history_;
 }
 
-const CardsDataView& DecisionNode::getCardsDataView() const {
-    return cards_data_view_;
+uint8_t DecisionNode::getTurnLiveIndex() const {
+    return turn_live_index_;
+}
+
+uint8_t DecisionNode::getRiverLiveIndex() const {
+    return river_live_index_;
+}
+
+vector<uint8_t> DecisionNode::getCommunityCards(const LiveCardsHelper& live_cards_helper) const {
+    return live_cards_helper.getCommunityCards(turn_live_index_, river_live_index_);
 }
 
 uint64_t DecisionNode::inMemorySizeNoChildren() const {
@@ -151,8 +167,8 @@ vector<byte> DecisionNode::serialize() const {
     BinaryUtils::append<uint8_t>(buf, static_cast<uint8_t>(stage_));
     BinaryUtils::append<int>(buf, player_index_);
     BinaryUtils::appendRoundActions(buf, action_history_);
-    BinaryUtils::append<uint8_t>(buf, cards_data_view_.getTurnLiveIndex());
-    BinaryUtils::append<uint8_t>(buf, cards_data_view_.getRiverLiveIndex());
+    BinaryUtils::append<uint8_t>(buf, turn_live_index_);
+    BinaryUtils::append<uint8_t>(buf, river_live_index_);
 
     BinaryUtils::append<int>(buf, static_cast<int>(children_.size()));
     for (size_t i = 0; i < children_.size(); i++) {
@@ -162,10 +178,7 @@ vector<byte> DecisionNode::serialize() const {
     return buf;
 }
 
-MixedCardsDeserializeData DecisionNode::deserialize(
-    const vector<byte>& bytes,
-    shared_ptr<CardsData> cards_data
-) {
+MixedCardsDeserializeData DecisionNode::deserialize(const vector<byte>& bytes) {
     size_t idx = 0;
     uint8_t tag = BinaryUtils::read<uint8_t>(bytes, idx);
     if (tag != TYPE_TAG) {
@@ -188,24 +201,39 @@ MixedCardsDeserializeData DecisionNode::deserialize(
         children_ids.push_back(BinaryUtils::read<uint64_t>(bytes, idx));
     }
 
-    if (!cards_data) {
-        throw logic_error("DecisionNode::deserialize requires non-null cards_data");
-    }
-    CardsDataView view(
-        *cards_data,
-        player_index,
+    auto node = make_shared<DecisionNode>(
         stage,
+        player_index,
+        std::move(action_history),
         turn_live,
         river_live
     );
-    auto node = make_shared<DecisionNode>(stage, player_index, std::move(action_history), std::move(view));
-    return MixedCardsDeserializeData{original_id, node, std::move(children_actions), std::move(children_ids)};
+    return MixedCardsDeserializeData{
+        original_id,
+        node,
+        std::move(children_actions),
+        std::move(children_ids)
+    };
+}
+
+// --- ChanceNode --------------------------------------------------------------------------------
+
+ChanceNode::ChanceNode(
+    uint8_t turn_live_index
+) :
+    turn_live_index_(turn_live_index)
+{
+}
+
+uint64_t ChanceNode::inMemorySizeNoChildren() const {
+    return sizeof(ChanceNode) + childrenVectorsHeapBytes();
 }
 
 vector<byte> ChanceNode::serialize() const {
     vector<byte> buf;
     BinaryUtils::append<uint8_t>(buf, TYPE_TAG);
     BinaryUtils::append<uint64_t>(buf, getMemoryAddressId());
+    BinaryUtils::append<uint8_t>(buf, turn_live_index_);
     const int n = static_cast<int>(actions_.size());
     BinaryUtils::append<int>(buf, n);
     for (int i = 0; i < n; ++i) {
@@ -224,6 +252,7 @@ MixedCardsDeserializeData ChanceNode::deserialize(const vector<byte>& bytes) {
         throw logic_error("Invalid type tag for ChanceNode: " + to_string(tag));
     }
     uint64_t original_id = BinaryUtils::read<uint64_t>(bytes, idx);
+    uint8_t turn_live_index = BinaryUtils::read<uint8_t>(bytes, idx);
     int n = BinaryUtils::read<int>(bytes, idx);
     vector<int> actions(static_cast<size_t>(n));
     for (int i = 0; i < n; ++i) {
@@ -234,7 +263,7 @@ MixedCardsDeserializeData ChanceNode::deserialize(const vector<byte>& bytes) {
         child_ids[static_cast<size_t>(i)] = BinaryUtils::read<uint64_t>(bytes, idx);
     }
     vector<shared_ptr<MixedCardsRoundNode>> placeholders(static_cast<size_t>(n));
-    auto node = make_shared<ChanceNode>();
+    auto node = make_shared<ChanceNode>(turn_live_index);
     node->setChildren(std::move(actions), std::move(placeholders));
     return MixedCardsDeserializeData{original_id, node, node->getLegalActions(), std::move(child_ids)};
 }
@@ -249,10 +278,65 @@ void ChanceNode::setChildAtIndexForDeserialize(size_t index, shared_ptr<MixedCar
     children_[index] = std::move(child);
 }
 
-uint64_t ChanceNode::inMemorySizeNoChildren() const {
-    return sizeof(ChanceNode) + childrenVectorsHeapBytes();
+
+vector<uint8_t> ChanceNode::getChildrenCards(
+    const LiveCardsHelper& live_cards_helper
+) const {
+    vector<uint8_t> children_cards;
+    
+    uint8_t turn_live_index = turn_live_index_;
+    uint8_t river_live_index = Card::NOT_SET;
+    bool actions_are_river = (turn_live_index_ != Card::NOT_SET);
+
+    const vector<int>& legal_actions = getLegalActions();
+    for (int live_index : legal_actions) {
+        if (actions_are_river) {
+            river_live_index = live_index;
+        } else {
+            turn_live_index = live_index;
+        }
+        uint8_t card = live_cards_helper.getCardByLiveIndex(
+            turn_live_index, river_live_index
+        );
+        children_cards.push_back(card);
+    }
+    return children_cards;
 }
 
+vector<double> ChanceNode::getChildrenProbabilities(
+    const LiveCardsHelper& live_cards_helper,
+    const JointHandRange& range_info
+) const {
+    // convert each child to card
+    array<double, 52> deck_probabilities = range_info.getDeckProbabilities();
+    vector<double> children_probabilities;
+
+    vector<uint8_t> children_cards = getChildrenCards(live_cards_helper);
+    for (uint8_t card : children_cards) {
+        double probability = deck_probabilities[card];
+        children_probabilities.push_back(probability);
+    }
+    return children_probabilities;
+}
+
+vector<pair<uint8_t, double>> ChanceNode::getChildrenCardsProbs(
+    const LiveCardsHelper& live_cards_helper,
+    const JointHandRange& range_info
+) const {
+    vector<pair<uint8_t, double>> children_cards_probs;
+    array<double, 52> deck_probabilities = range_info.getDeckProbabilities();
+    vector<uint8_t> children_cards = getChildrenCards(live_cards_helper);
+
+    for (size_t i = 0; i < children_cards.size(); ++i) {
+        uint8_t card = children_cards[i];
+        double probability = deck_probabilities[card];
+        children_cards_probs.push_back(make_pair(card, probability));
+    }
+    return children_cards_probs;
+}
+
+
+// --- TerminalNodeFold ------------------------------------------------------------------------
 
 TerminalNodeFold::TerminalNodeFold(
     const vector<Pot<double>>& contested_pots_bb,
@@ -278,6 +362,14 @@ TerminalNodeFold::TerminalNodeFold(
     }
 }
 
+TerminalNodeFold::TerminalNodeFold(
+    vector<double> equity_bb
+):
+    TerminalNode(),
+    equity_(std::move(equity_bb))
+{
+}
+
 vector<double> TerminalNodeFold::getRoundEV() const {
     return equity_;
 }
@@ -286,10 +378,6 @@ uint64_t TerminalNodeFold::inMemorySizeNoChildren() const {
     return sizeof(TerminalNodeFold)
         + static_cast<uint64_t>(equity_.capacity()) * sizeof(double);
 }
-
-TerminalNodeFold::TerminalNodeFold(vector<double> equity_bb)
-    : TerminalNode(),
-      equity_(std::move(equity_bb)) {}
 
 vector<byte> TerminalNodeFold::serialize() const {
     vector<byte> buf;
@@ -318,25 +406,25 @@ MixedCardsDeserializeData TerminalNodeFold::deserialize(const vector<byte>& byte
     return MixedCardsDeserializeData{original_id, node, {}, {}};
 }
 
+// --- TerminalNodeEquity ----------------------------------------------------------------------
+
 TerminalNodeEquity::TerminalNodeEquity(
-    const vector<Pot<double>>& contested_pots_bb,
+    const vector<Pot<double>>& contested_pots_bb_raw,
     const vector<double>& player_bets_bb,
-    shared_ptr<CardsData> cards_data,
     uint8_t turn_live_index,
     uint8_t river_live_index
 ) :
     TerminalNode(),
-    cards_data_(cards_data),
+    contested_pots_bb_(),
+    negative_bets_bb_(player_bets_bb.size()),
     turn_live_index_(turn_live_index),
-    river_live_index_(river_live_index),
-    contested_pots_bb_(), // to be initialized
-    negative_bets_bb_(player_bets_bb.size())
+    river_live_index_(river_live_index)
 {
     for (size_t i = 0; i < player_bets_bb.size(); ++i) {
         negative_bets_bb_[i] = -player_bets_bb[i];
     }
 
-    for (const Pot<double>& pot : contested_pots_bb) {
+    for (const Pot<double>& pot : contested_pots_bb_raw) {
         if (pot.players.size() == 0) {
             throw logic_error("Pot has no players");
         } else if (pot.players.size() == 1) {
@@ -349,25 +437,35 @@ TerminalNodeEquity::TerminalNodeEquity(
     }
 }
 
-vector<double> TerminalNodeEquity::getRoundEV() const {
-    vector<double> round_ev(negative_bets_bb_.size(), 0.0);
-    // pots should already be filtered to always include at least 2 opponents
+vector<double> TerminalNodeEquity::getRoundEV(
+    const vector<Hand>& seat_hands,
+    const LiveCardsHelper& live_cards_helper,
+    const IEquityMap& equity_map
+) const {
+    vector<double> round_ev = negative_bets_bb_;
+    const vector<uint8_t> community =
+        live_cards_helper.getCommunityCards(turn_live_index_, river_live_index_);
 
     for (const Pot<double>& pot : contested_pots_bb_) {
         const vector<int>& players = pot.players;
-
         vector<Hand> hands;
-        for (int player : players) {
-            hands.push_back(cards_data_->getHand(player));
+        for (int player_idx : players) {
+            const Hand& hand = seat_hands[player_idx];
+            if (hand == EMPTY_HAND) {
+                throw logic_error(
+                    "TerminalNodeEquity::getRoundEV: "
+                    "seat hand is empty for a player in a pot"
+                );
+            }
+            hands.push_back(hand);
         }
-        
-        vector<double> pot_equity = cards_data_->getEquity(players, turn_live_index_, river_live_index_);
-        
+
+        vector<double> eq = equity_map.calculateEquity(hands, community);
+
         for (size_t i = 0; i < players.size(); ++i) {
-            round_ev[players[i]] += pot_equity[i] * pot.amount;
+            round_ev[players[i]] += eq[i] * pot.amount;
         }
     }
-
 
     return round_ev;
 }
@@ -404,10 +502,7 @@ vector<byte> TerminalNodeEquity::serialize() const {
     return buf;
 }
 
-MixedCardsDeserializeData TerminalNodeEquity::deserialize(
-    const vector<byte>& bytes,
-    shared_ptr<CardsData> cards_data
-) {
+MixedCardsDeserializeData TerminalNodeEquity::deserialize(const vector<byte>& bytes) {
     size_t idx = 0;
     uint8_t tag = BinaryUtils::read<uint8_t>(bytes, idx);
     if (tag != TYPE_TAG) {
@@ -426,7 +521,7 @@ MixedCardsDeserializeData TerminalNodeEquity::deserialize(
             players.push_back(BinaryUtils::read<int>(bytes, idx));
         }
         double amount_bb = BinaryUtils::read<double>(bytes, idx);
-        contested_pots_bb.emplace_back(players, amount_bb);
+        contested_pots_bb.emplace_back(std::move(players), amount_bb);
     }
 
     int num_bets = BinaryUtils::read<int>(bytes, idx);
@@ -435,13 +530,9 @@ MixedCardsDeserializeData TerminalNodeEquity::deserialize(
         player_bets_bb.push_back(BinaryUtils::read<double>(bytes, idx));
     }
 
-    if (!cards_data) {
-        throw logic_error("TerminalNodeEquity::deserialize requires non-null cards_data");
-    }
     auto node = make_shared<TerminalNodeEquity>(
-        contested_pots_bb,
-        player_bets_bb,
-        std::move(cards_data),
+        std::move(contested_pots_bb),
+        std::move(player_bets_bb),
         turn_live,
         river_live
     );

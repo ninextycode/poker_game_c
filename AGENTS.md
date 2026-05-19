@@ -6,3 +6,5 @@ Run cmake build with `--config Release`.
 Avoid unnecessary `static_cast` when it hurts readability.
 Do not write `data[static_cast<size_t>(idx)]` 
 Prefer a simple `data[i]` when conversion can be performed implicitly 
+
+Never attemp to edit files using a terminal command (like "sed", but also others) without an explicit request

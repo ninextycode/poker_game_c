@@ -3,7 +3,7 @@
 #include "solver/mccfr/cfr_data.h"
 #include "solver/hollow_node/hollow_round_node.h"
 #include "solver/mixed_cards_node/mixed_cards_round_node.h"
-#include "solver/binary_utils/game_header.h"
+#include "solver/serialization/game_header.h"
 #include <concepts>
 #include <cstdint>
 #include <fstream>
@@ -81,10 +81,7 @@ public:
         const shared_ptr<mixed_cards::MixedCardsRoundNode>& root = nullptr
     );
 
-    static MixedCardsGameTreeData readMixedNodesTreeFromFile(
-        const string& path,
-        shared_ptr<mixed_cards::CardsData> cards_data
-    );
+    static MixedCardsGameTreeData readMixedNodesTreeFromFile(const string& path);
 };
 
-#include "solver/binary_utils/serialization_utils.hpp"
+#include "solver/serialization/serialization_utils.hpp"

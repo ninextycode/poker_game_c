@@ -37,5 +37,21 @@ struct MT19937_64 {
     double uniform01() { return (gen() >> 11) * 0x1.0p-53; }
 };
 
+/** SplitMix64-style finalizer (same constants as SplitMix64::uniform01 intermediate steps). */
+inline uint64_t split_mix64_scalar(uint64_t z) {
+    z += UINT64_C(0x9e3779b97f4a7c15);
+    z = (z ^ (z >> 30)) * UINT64_C(0xbf58476d1ce4e5b9);
+    z = (z ^ (z >> 27)) * UINT64_C(0x94d049bb133111eb);
+    return z ^ (z >> 31);
+}
+
+/** Deterministic per-run seed (e.g. CardSampler) from a user base seed and run index. */
+inline uint64_t sampler_seed_for_run(uint64_t base_seed, int run) {
+    const uint64_t run_u = static_cast<uint64_t>(run);
+    const uint64_t tagged =
+        base_seed ^ UINT64_C(0x243f6a8885a308d3) ^ (run_u << 32) ^ (run_u * UINT64_C(0xd6e8feb86659fd93));
+    return split_mix64_scalar(tagged);
+}
+
 } // namespace rng
     

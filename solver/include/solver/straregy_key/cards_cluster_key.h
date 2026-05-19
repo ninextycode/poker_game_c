@@ -10,12 +10,12 @@ using namespace std;
 
 class CardsClusterMap;
 
-class ClusterCardsKey {
+class CardsClusterKey {
 public:
-    ClusterCardsKey(vector<uint32_t> clusters_on_observed_stages);
+    CardsClusterKey(vector<uint32_t> clusters_on_observed_stages);
 
     size_t getHash() const;
-    bool operator==(const ClusterCardsKey& other) const;
+    bool operator==(const CardsClusterKey& other) const;
 
     /** Cluster id per observed street (length 1–4: preflop … river). */
     const vector<uint32_t>& getClustersOnObservedStages() const { 
@@ -23,10 +23,10 @@ public:
     }
 
     vector<byte> serialize() const;
-    static ClusterCardsKey deserialize(const vector<byte>& bytes);
+    static CardsClusterKey deserialize(const vector<byte>& bytes);
 
 private:
     vector<uint32_t> clusters_on_observed_stages_;
 };
 
-static_assert(CardsKey<ClusterCardsKey>, "ClusterCardsKey must be a CardsKey");
+static_assert(CardsKey<CardsClusterKey>, "CardsClusterKey must be a CardsKey");

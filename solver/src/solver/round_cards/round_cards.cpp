@@ -192,7 +192,7 @@ void RoundCards::updateCards(
 
     community_cards_.assign(community_cards.begin(), community_cards.end());
 
-    for (int i = 0; i < alive_idx_.nAlive(); ++i) {
+    for (size_t i = 0; i < alive_idx_.nAlive(); ++i) {
         PlayerRoundCards& slot = per_alive_[i];
         slot.updateCards(hands[i], community_cards_);
     }

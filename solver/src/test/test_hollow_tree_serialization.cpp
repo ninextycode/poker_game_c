@@ -2,7 +2,7 @@
 #include "solver/hollow_node/hollow_round_node.h"
 #include "solver/hollow_node/hollow_tree_builder.h"
 #include "solver/game_node/round_node.h"
-#include "solver/binary_utils/serialization_utils.h"
+#include "solver/serialization/serialization_utils.h"
 
 #include <atomic>
 #include <cstdint>

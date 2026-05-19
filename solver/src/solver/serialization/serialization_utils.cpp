@@ -1,6 +1,6 @@
-#include "solver/binary_utils/serialization_utils.h"
+#include "solver/serialization/serialization_utils.h"
 #include "abstract/regret_data/regret_data.h"
-#include "solver/binary_utils/binary_utils.h"
+#include "solver/serialization/binary_utils.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -18,7 +18,7 @@ using namespace std;
 namespace {
 
 constexpr char kMixedTreeFileMagic[8] = {'M', 'C', 'X', 'M', 'I', 'X', 'E', 'D'};
-constexpr uint32_t kMixedTreeFileVersion = 2;
+constexpr uint32_t kMixedTreeFileVersion = 7;
 
 constexpr char kHollowTreeFileMagic[8] = {'H', 'O', 'L', 'L', 'O', 'W', 'T', '1'};
 constexpr uint32_t kHollowTreeFileVersion = 1;
@@ -326,7 +326,7 @@ uint64_t SerializationUtils::writeMixedNodesTreeToFile(
         out.write(reinterpret_cast<const char*>(&buf_size), sizeof(buf_size));
         out.write(reinterpret_cast<const char*>(buf.data()), buf_size);
 
-        if (!node->hasChildren()) {
+        if (node->hasChildren()) {
             shared_ptr<mixed_cards::NodeWithChildren> node_with_children =
                 static_pointer_cast<mixed_cards::NodeWithChildren>(node);
             for (const auto& child : node_with_children->getChildren()) {
@@ -340,10 +340,7 @@ uint64_t SerializationUtils::writeMixedNodesTreeToFile(
     return num_nodes;
 }
 
-MixedCardsGameTreeData SerializationUtils::readMixedNodesTreeFromFile(
-    const string& path,
-    shared_ptr<mixed_cards::CardsData> cards_data
-) {
+MixedCardsGameTreeData SerializationUtils::readMixedNodesTreeFromFile(const string& path) {
     ifstream in(path, ios::binary);
     if (!in) {
         throw runtime_error("Cannot open mixed_cards tree file for reading: " + path);
@@ -395,7 +392,7 @@ MixedCardsGameTreeData SerializationUtils::readMixedNodesTreeFromFile(
         in.read(reinterpret_cast<char*>(buf.data()), buf_size);
 
         mixed_cards::MixedCardsDeserializeData data =
-            mixed_cards::MixedCardsRoundNode::deserialize(buf, cards_data);
+            mixed_cards::MixedCardsRoundNode::deserialize(buf);
 
         if (i == 0) {
             root_id = data.original_id_;

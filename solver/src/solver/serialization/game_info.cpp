@@ -1,6 +1,7 @@
-#include "solver/misc_utils/game_info.h"
+#include "solver/serialization/game_info.h"
 
 #include "hand_data/stage.h"
+#include "solver/game_node/round_node.h"
 
 #include <algorithm>
 #include <array>
@@ -495,8 +496,69 @@ GameInfo GameInfo::deserialize(const fs::path& json_path_or_dir) {
     const int ver = j.at("schema_version").get<int>();
     if (ver != 6) {
         throw runtime_error(
-            "GameInfo::deserialize: only schema_version 6 is supported (got " + to_string(ver) + ")"
+            "GameInfo::deserialize: only schema_version 6 is supported "
+            "(got " + to_string(ver) + ")"
         );
     }
     return deserialize_from_json(j, json_parent);
+}
+
+
+double game_info_utils::blindValueDeadPlayers(const GameInfo& g) {
+    double value_bb = 0.0;
+    if (!g.hand_data.contains(0)) {
+        value_bb += double(g.small_blind_chips) / double(g.big_blind_chips);
+    }
+    if (!g.hand_data.contains(1)) {
+        value_bb += 1.0;
+    }
+    return value_bb;
+}
+
+
+double game_info_utils::getStartingStackBb(const GameInfo& g) {
+    if (g.big_blind_chips <= 0) {
+        throw runtime_error("strategy_vs_uniform: big_blind_chips must be positive");
+    }
+    if (const int64_t* s = get_if<int64_t>(&g.starting_stacks_chips)) {
+        return double(*s) / double(g.big_blind_chips);
+    }
+    if (const auto* stacks = get_if<vector<int64_t>>(&g.starting_stacks_chips)) {
+        if (int(stacks->size()) != g.num_players) {
+            throw runtime_error("strategy_vs_uniform: starting_stacks_chips length mismatch");
+        }
+        const int64_t s0 = stacks->front();
+        for (int64_t v : *stacks) {
+            if (v != s0) {
+                throw runtime_error("strategy_vs_uniform: uniform starting stacks required");
+            }
+        }
+        return double(s0) / double(g.big_blind_chips);
+    }
+    throw runtime_error("strategy_vs_uniform: starting_stacks_chips is missing");
+}
+
+
+shared_ptr<const RoundNode> game_info_utils::buildRootRoundNode(
+    const GameInfo& g,
+    const shared_ptr<ActionIdAsChipsMapper>& mapper,
+    vector<Hand> hands
+) {
+    const double stack_bb = getStartingStackBb(g);
+    const vector<int>& preflop = g.voluntary_action_history[PREFLOP];
+
+    if (hands.empty()) {
+        hands = vector<Hand>(g.num_players, EMPTY_HAND);
+    }
+
+    shared_ptr<const RoundNode> cur = RoundNode::applyInitialActions(
+        stack_bb,
+        g.num_players,
+        mapper,
+        std::move(hands),
+        preflop,
+        *g.flop_cards
+    );
+
+    return cur;
 }

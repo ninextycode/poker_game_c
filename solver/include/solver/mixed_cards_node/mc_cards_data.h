@@ -3,7 +3,7 @@
 #include "hand_data/card.h"
 #include "hand_data/hand.h"
 #include "hand_data/stage.h"
-#include "solver/misc_utils/alive_players_idx.h"
+#include "solver/misc_utils/live_players_idx.h"
 #include "solver/mixed_cards_node/mc_live_cards_helper.h"
 #include "solver/round_cards/player_round_cards.h"
 #include "solver/shared_data/player_equity_store.h"
@@ -34,7 +34,7 @@ public:
     void setAliveHands(vector<Hand> hands);
 
     const Hand& getHand(int player_index) const;
-    const Hand& getAliveHand(int alive_idx) const;
+    const Hand& getAliveHand(size_t alive_idx) const;
     vector<Hand> getAllHands() const;
 
     const vector<uint8_t>& getFlop() const;
@@ -98,7 +98,7 @@ private:
     vector<Hand> sampled_hands_;
 
     int n_players_;
-    AlivePlayersIdx alive_players_idx_;
+    LivePlayersIdx alive_players_idx_;
 
     LiveCardsHelper live_cards_helper_;
 

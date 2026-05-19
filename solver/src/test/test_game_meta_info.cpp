@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 
-#include "solver/misc_utils/game_info.h"
+#include "solver/serialization/game_info.h"
 #include "solver/exec/bet_rules.h"
 
 #include "hand_data/card.h"

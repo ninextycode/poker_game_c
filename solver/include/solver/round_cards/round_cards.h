@@ -2,7 +2,7 @@
 
 #include "hand_data/hand.h"
 #include "hand_data/stage.h"
-#include "solver/misc_utils/alive_players_idx.h"
+#include "solver/misc_utils/live_players_idx.h"
 #include "solver/round_cards/player_round_cards.h"
 #include <array>
 #include <cstdint>
@@ -68,7 +68,7 @@ class RoundCards {
         uint64_t getClusterMapKey(Stage stage, int player_idx) const;
 
     private:
-        AlivePlayersIdx alive_idx_;
+        LivePlayersIdx alive_idx_;
         vector<PlayerRoundCards> per_alive_;
         vector<uint8_t> community_cards_;
 

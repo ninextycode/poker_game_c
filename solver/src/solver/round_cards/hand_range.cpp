@@ -1,6 +1,6 @@
 #include "solver/round_cards/hand_range.h"
 
-#include "solver/binary_utils/binary_utils.h"
+#include "solver/serialization/binary_utils.h"
 
 #include <algorithm>
 #include <cstdint>

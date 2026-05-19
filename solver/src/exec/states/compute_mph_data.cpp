@@ -1,6 +1,6 @@
 #include "hand_data/hand.h"
 #include "round_view/canonical_form_cards.h"
-#include "solver/binary_utils/binary_utils.h"
+#include "solver/serialization/binary_utils.h"
 
 #include <CLI/CLI.hpp>
 

@@ -1,5 +1,5 @@
 #include "solver/hollow_node/hollow_round_node.h"
-#include "solver/binary_utils/binary_utils.h"
+#include "solver/serialization/binary_utils.h"
 #include <algorithm>
 #include <stdexcept>
 #include <unordered_map>
@@ -32,7 +32,7 @@ HollowActionNode::HollowActionNode(
 ) : 
     current_stage_(current_stage),
     current_player_idx_(current_player_idx),
-    action_key_(HashActionKey::fromRoundActions(action_history)),
+    action_key_(ActionHashKey::fromRoundActions(action_history)),
     cards_key_store_(cards_key_store),
     children_actions_(),
     children_()
@@ -64,13 +64,13 @@ void HollowActionNode::addChild(int action, shared_ptr<HollowRoundNode> child) {
 
 
 HollowActionNode::SKey HollowActionNode::getInfoSetKey() const {
-    ClusterCardsKey cards_key = cards_key_store_->getCardsKey(current_stage_, current_player_idx_);
+    CardsClusterKey cards_key = cards_key_store_->getCardsKey(current_stage_, current_player_idx_);
     
     return SKey(cards_key, action_key_);
 }
 
 
-const HashActionKey& HollowActionNode::getActionKey() const {
+const ActionHashKey& HollowActionNode::getActionKey() const {
     return action_key_;
 }
 

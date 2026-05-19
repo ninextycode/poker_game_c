@@ -26,7 +26,7 @@ CardsData::CardsData(
     alive_player_turn_canonical_cards_(),
     alive_player_river_canonical_cards_()
 {
-    for (int i = 0; i < alive_players_idx_.nAlive(); ++i) {
+    for (size_t i = 0; i < alive_players_idx_.nAlive(); ++i) {
         sampled_hands_.push_back(EMPTY_HAND);
     }
 }
@@ -36,7 +36,7 @@ const Hand& CardsData::getHand(int player_index) const {
     return sampled_hands_[alive_players_idx_.aIdx(player_index)];
 }
 
-const Hand& CardsData::getAliveHand(int alive_idx) const {
+const Hand& CardsData::getAliveHand(size_t alive_idx) const {
     return sampled_hands_[alive_idx];
 }
 
@@ -153,7 +153,7 @@ void CardsData::initRoundCardsStores() {
     alive_player_turn_canonical_cards_.clear();
     alive_player_river_canonical_cards_.clear();
 
-    for (int alive_idx = 0; alive_idx < alive_players_idx_.nAlive(); ++alive_idx) {
+    for (size_t alive_idx = 0; alive_idx < alive_players_idx_.nAlive(); ++alive_idx) {
         player_preflop_canonical_cards_.push_back(
             PlayerStageCanonicalCards(getAliveHand(alive_idx), {})
         );
@@ -167,7 +167,7 @@ void CardsData::initRoundCardsStores() {
 
         vector<uint8_t> turn_community_cards(getFlop());
         turn_community_cards.push_back(getTurn(turn_live_idx));
-        for (int alive_idx = 0; alive_idx < alive_players_idx_.nAlive(); ++alive_idx) {
+        for (size_t alive_idx = 0; alive_idx < alive_players_idx_.nAlive(); ++alive_idx) {
             alive_players_turn_canonical_cards.push_back(
                 PlayerStageCanonicalCards(getAliveHand(alive_idx), turn_community_cards)
             );
@@ -178,7 +178,7 @@ void CardsData::initRoundCardsStores() {
             vector<PlayerStageCanonicalCards> alive_players_river_canonical_cards;
             vector<uint8_t> river_community_cards(turn_community_cards);
             river_community_cards.push_back(getRiver(turn_live_idx, river_live_idx));
-            for (int alive_idx = 0; alive_idx < alive_players_idx_.nAlive(); ++alive_idx) {
+            for (size_t alive_idx = 0; alive_idx < alive_players_idx_.nAlive(); ++alive_idx) {
                 alive_players_river_canonical_cards.push_back(
                     PlayerStageCanonicalCards(getAliveHand(alive_idx), river_community_cards)
                 );

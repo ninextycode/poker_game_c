@@ -1,5 +1,5 @@
 #include "solver/minimal_node/minimal_round_node.h"
-#include "solver/binary_utils/binary_utils.h"
+#include "solver/serialization/binary_utils.h"
 #include <algorithm>
 #include <ranges>
 #include <stdexcept>

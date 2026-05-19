@@ -1,7 +1,7 @@
 #pragma once
 
 #include "solver/straregy_key/cards_key.h"
-#include "solver/straregy_key/cluster_cards_key.h"
+#include "solver/straregy_key/cards_cluster_key.h"
 #include "solver/round_cards/round_cards.h"
 #include "hand_data/stage.h"
 #include <concepts>
@@ -52,7 +52,7 @@ public:
                 }
                 CK key = factory_->createCardsKey(round_cards, stage, player_idx);
                 // Must overwrite each deal: try_emplace only inserts once and would freeze
-                // the first sampled cards' ClusterCardsKey for all later iterations.
+                // the first sampled cards' CardsClusterKey for all later iterations.
                 stage_to_player_cards_key_map_[stage].insert_or_assign(player_idx, std::move(key));
             }
         }
@@ -66,4 +66,4 @@ private:
 };
 
 
-using ClusterCardsKeyStore = CardsKeyStore<ClusterCardsKey>;
+using ClusterCardsKeyStore = CardsKeyStore<CardsClusterKey>;

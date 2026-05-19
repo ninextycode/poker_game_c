@@ -1,7 +1,7 @@
 #pragma once
 
 #include "solver/straregy_key/strategy_key.h"
-#include "solver/binary_utils/binary_utils.h"
+#include "solver/serialization/binary_utils.h"
 
 #include <cstddef>
 #include <cstdint>

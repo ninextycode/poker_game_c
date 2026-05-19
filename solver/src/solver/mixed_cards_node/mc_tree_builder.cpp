@@ -7,7 +7,6 @@
 #include <chrono>
 #include <stdexcept>
 #include <utility>
-#include <iostream>
 
 using namespace std;
 
@@ -33,7 +32,10 @@ shared_ptr<MixedCardsRoundNode> TreeBuilder::makeMixedCardsNode(
                 river_live_index
             );
         case GameNode::Type::Chance:
-            return makeChanceNode();
+            return makeChanceNode(
+                turn_live_index,
+                river_live_index
+            );
         default:
             throw logic_error("Unexpected RoundNode type");
     }
@@ -53,7 +55,6 @@ shared_ptr<MixedCardsRoundNode> TreeBuilder::makeTerminalNode(
         t = make_shared<TerminalNodeEquity>(
             rv.getPotsBB(),
             rv.getPlayerBetsBBTotal(),
-            cards_data_,
             turn_live_index,
             river_live_index
         );
@@ -71,18 +72,19 @@ shared_ptr<MixedCardsRoundNode> TreeBuilder::makeDecisionNode(
         rv.getCurrentStage(),
         rv.getCurrentPlayerIdx(),
         rv.getVoluntaryActionHistory(),
-        CardsDataView(
-            *cards_data_,
-            rv.getCurrentPlayerIdx(),
-            rv.getCurrentStage(),
-            turn_live_index,
-            river_live_index
-        )
+        turn_live_index,
+        river_live_index
     );
 }
 
-shared_ptr<MixedCardsRoundNode> TreeBuilder::makeChanceNode() {
-    return make_shared<ChanceNode>();
+shared_ptr<MixedCardsRoundNode> TreeBuilder::makeChanceNode(
+    uint8_t turn_live_index,
+    uint8_t river_live_index
+) {
+    if (river_live_index != Card::NOT_SET) {
+        throw logic_error("River live index cannot be set for chance node");
+    }
+    return make_shared<ChanceNode>(turn_live_index);
 }
 
 
@@ -104,16 +106,13 @@ void TreeBuilder::reportProgressIfNeeded(bool force) {
 }
 
 shared_ptr<MixedCardsRoundNode> TreeBuilder::build(
+    int n_alive_players,
     shared_ptr<const RoundNode> root_node,
-    shared_ptr<CardsData> cards_data,
     ProgressCallback progress_callback,
     uint64_t progress_callback_freq
 ) {
     if (!root_node) {
         throw invalid_argument("Root node cannot be null");
-    }
-    if (!cards_data) {
-        throw invalid_argument("Cards data cannot be null");
     }
 
     // Root = first decision on the flop: no voluntary actions recorded on FLOP yet (mirrors
@@ -130,7 +129,6 @@ shared_ptr<MixedCardsRoundNode> TreeBuilder::build(
         );
     }
 
-    cards_data_ = std::move(cards_data);
     progress_callback_ = std::move(progress_callback);
     progress_callback_freq_ = progress_callback_freq == 0 ? 1 : progress_callback_freq;
 
@@ -173,18 +171,7 @@ shared_ptr<MixedCardsRoundNode> TreeBuilder::build(
         }
     
         shared_ptr<MixedCardsRoundNode> stack_top_node = stack_top.mixed_cards_round_node;
-        // cout << "stack size: " << pending_nodes_stack_.size();
-        // cout << " round_node=" << static_cast<const void*>(stack_top.round_node.get());
-        // cout << " mixed_cards_round_node=" << static_cast<const void*>(stack_top.mixed_cards_round_node.get());
-        // cout << " stack top stage: " << std::to_string(
-        //     static_cast<int>(stack_top_round_node->getRoundView().getCurrentStage())
-        // );
-        // cout << " stack top action type: " << RoundNode::actionTypeToString(stack_top_round_node->getActionType());
-        // cout << " children: ";
-        // cout << stack_top.completed_children.size();
-        // cout << "/";
-        // cout << stack_top.legal_actions.size();
-        // cout << endl;
+       
 
         if (stack_top.completed_children.size() == stack_top.legal_actions.size()) {
             // if PendingNode has finished building child nodes,
@@ -220,26 +207,24 @@ shared_ptr<MixedCardsRoundNode> TreeBuilder::build(
         } else {
             // else keep processing children through actions
             int next_action_idx = stack_top.completed_children.size();
-            int next_action = stack_top.legal_actions[next_action_idx];
+            int next_tree_action = stack_top.legal_actions[next_action_idx];
+            int next_round_node_action = next_tree_action;
             uint8_t child_turn_live_index = stack_top.turn_live_idx;
             uint8_t child_river_live_index = stack_top.river_live_idx;
             
             // for the parent node being a chance node, 
-            // we need to move the action from "live index" domain to "card" domain
+            // we have a single chance action to feed the underlying round node
+            // as we dont use round nodes for computations and it does not affect the tree
             if (stack_top_round_node->getType() == GameNode::Type::Chance) {
-                int live_card_idx = next_action;
+                next_round_node_action = stack_top_round_node->getLegalActions()[0];
 
                 // use getActionType instead of getCurrentStage to get the stage
                 // the Stage changes only after the card is dealt
                 RoundNode::ActionType action_type = stack_top_round_node->getActionType();
                 if (action_type == RoundNode::ActionType::DEAL_TURN) {
-                    next_action = cards_data_->getTurn(live_card_idx);
-                    child_turn_live_index = live_card_idx;
+                    child_turn_live_index = next_tree_action;
                 } else if (action_type == RoundNode::ActionType::DEAL_RIVER) {
-                    next_action = cards_data_->getRiver(
-                        stack_top.turn_live_idx, live_card_idx
-                    );
-                    child_river_live_index = live_card_idx;
+                    child_river_live_index = next_tree_action;
                 } else {
                     throw logic_error(
                         "Unexpected action type for chance node"
@@ -248,9 +233,9 @@ shared_ptr<MixedCardsRoundNode> TreeBuilder::build(
                 }
             }
 
-            shared_ptr<const RoundNode> next_child = 
-                stack_top.round_node->applyActionTyped(next_action);
-          
+            shared_ptr<const RoundNode> next_child =
+                stack_top.round_node->applyActionLimitChances(next_round_node_action);
+
             shared_ptr<MixedCardsRoundNode> next_mixed_cards_node =
                 makeMixedCardsNode(
                     next_child,
@@ -265,7 +250,6 @@ shared_ptr<MixedCardsRoundNode> TreeBuilder::build(
                 // so do not pop or push anything to the stack
                 recordBuiltTerminal();
                 stack_top.completed_children.push_back(next_mixed_cards_node);
-            
             } else {
                 vector<int> legal_actions;
                 // for a child node being a chance node,
@@ -276,12 +260,13 @@ shared_ptr<MixedCardsRoundNode> TreeBuilder::build(
                     // the Stage changes only after the card is dealt
 
                     RoundNode::ActionType action_type = next_child->getActionType();
+                    const int dead_hole_cards = 2 * n_alive_players;
                     int n_live_cards = 0;
 
                     if (action_type == RoundNode::ActionType::DEAL_TURN) {
-                        n_live_cards = cards_data_->getNumberOfTurns();
+                        n_live_cards = 52 - dead_hole_cards - 3;
                     } else if (action_type == RoundNode::ActionType::DEAL_RIVER) {
-                        n_live_cards = cards_data_->getNumberOfRivers();
+                        n_live_cards = 52 - dead_hole_cards - 4;
                     } else {
                         throw logic_error(
                             "Unexpected action type for chance node"

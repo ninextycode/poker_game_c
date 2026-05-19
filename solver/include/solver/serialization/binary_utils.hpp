@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <stdexcept>
 
-#include "solver/binary_utils/binary_utils.h"
+#include "solver/serialization/binary_utils.h"
 
 template <typename T>
 void BinaryUtils::append(vector<byte>& buf, T value) {

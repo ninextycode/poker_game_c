@@ -13,6 +13,9 @@
 #include <variant>
 #include <vector>
 
+
+class RoundNode;
+
 using namespace std;
 
 /// Per-seat hole: either a full 1326 weight table or a frozen two-card hand (`Hand`, low–high).
@@ -77,3 +80,16 @@ struct GameInfo {
     void serialize(const filesystem::path& dir, bool overwrite = false) const;
     static GameInfo deserialize(const filesystem::path& json_path_or_dir);
 };
+
+
+namespace game_info_utils {
+    double blindValueDeadPlayers(const GameInfo& g);
+    
+    double getStartingStackBb(const GameInfo& g);
+    shared_ptr<const RoundNode> buildRootRoundNode(
+        const GameInfo& g,
+        const shared_ptr<ActionIdAsChipsMapper>& mapper,
+        vector<Hand> hands = {}
+    );
+}
+

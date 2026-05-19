@@ -1,11 +1,10 @@
-#include "solver/misc_utils/alive_players_idx.h"
-
+#include "solver/misc_utils/live_players_idx.h"
 #include <algorithm>
 #include <stdexcept>
 
 using namespace std;
 
-AlivePlayersIdx::AlivePlayersIdx(int n_players, vector<int> dead_players)
+LivePlayersIdx::LivePlayersIdx(int n_players, vector<int> dead_players)
     : n_players_(n_players),
       dead_players_(std::move(dead_players)),
       alive_players_(),
@@ -28,22 +27,26 @@ AlivePlayersIdx::AlivePlayersIdx(int n_players, vector<int> dead_players)
     }
 }
 
-int AlivePlayersIdx::aIdx(int player_idx) const {
+int LivePlayersIdx::aIdx(int player_idx) const {
     return player_idx_to_alive_idx_.at(player_idx);
 }
 
-bool AlivePlayersIdx::isAlive(int player_idx) const {
+int LivePlayersIdx::pIdx(int alive_idx) const {
+    return alive_players_.at(alive_idx);
+}
+
+bool LivePlayersIdx::isAlive(int player_idx) const {
     return player_idx >= 0 && player_idx < n_players_ && is_alive_[player_idx];
 }
 
-bool AlivePlayersIdx::isDead(int player_idx) const {
+bool LivePlayersIdx::isDead(int player_idx) const {
     return player_idx >= 0 && player_idx < n_players_ && !is_alive_[player_idx];
 }
 
-int AlivePlayersIdx::nAlive() const {
-    return static_cast<int>(alive_players_.size());
+size_t LivePlayersIdx::nAlive() const {
+    return alive_players_.size();
 }
 
-int AlivePlayersIdx::nDead() const {
-    return static_cast<int>(dead_players_.size());
+size_t LivePlayersIdx::nDead() const {
+    return dead_players_.size();
 }

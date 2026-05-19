@@ -2,7 +2,7 @@
 #include "solver/exec/postflop_deal_ranges.h"
 #include "solver/game_node/action_id_as_chips_rules.h"
 #include "solver/mccfr/hollow_mccfr.h"
-#include "solver/binary_utils/serialization_utils.h"
+#include "solver/serialization/serialization_utils.h"
 #include "solver/hollow_node/hollow_tree_builder.h"
 #include "solver/straregy_key/cards_cluster_map.h"
 #include "solver/straregy_key/cluster_cards_key_factory.h"
@@ -11,7 +11,7 @@
 #include "solver/round_cards/equity_calc.h"
 #include "solver/round_cards/hand_range.h"
 #include "solver/round_cards/round_cards.h"
-#include "solver/misc_utils/game_info.h"
+#include "solver/serialization/game_info.h"
 #include "hand_data/card.h"
 #include "hand_data/stage.h"
 
@@ -272,7 +272,7 @@ int main(int argc, char** argv) {
          << " s\n";
 
     if (opts.equity_data_dir) {
-        EquityCalc::initializeDataRoot(filesystem::path(*opts.equity_data_dir));
+        EquityCalc::initializeDataFolder(filesystem::path(*opts.equity_data_dir));
     } else {
         EquityCalc::initialize(nullopt, nullopt, nullopt);
     }

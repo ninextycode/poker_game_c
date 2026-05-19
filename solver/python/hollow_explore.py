@@ -163,7 +163,7 @@ class StrategyExplorer:
 
     @property
     def cluster_cards_key_factory(self) -> sp.ClusterCardsKeyFactory:
-        """Build `ClusterCardsKey` from `RoundCards` + stage (used for strategy grids, etc.)."""
+        """Build `CardsClusterKey` from `RoundCards` + stage (used for strategy grids, etc.)."""
         return self._factory
 
     def load_regret_checkpoint(self, path: str | Path) -> None:
@@ -232,8 +232,8 @@ class StrategyExplorer:
         )
         self._logger.debug("  action_history (4 streets): %s", action_history)
         self._logger.debug("  HashActionKey.get_hash()=%s", action_key.get_hash())
-        self._logger.debug("  ClusterCardsKey clusters (repr): %r", cards_key)
-        self._logger.debug("  ClusterCardsKey.get_hash()=%s", cards_key.get_hash())
+        self._logger.debug("  CardsClusterKey clusters (repr): %r", cards_key)
+        self._logger.debug("  CardsClusterKey.get_hash()=%s", cards_key.get_hash())
         self._logger.debug("  ClusterInfosetKey.get_hash()=%s", key.get_hash())
         try:
             j = info.to_json_string()

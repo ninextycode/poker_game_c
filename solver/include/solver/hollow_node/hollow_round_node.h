@@ -7,10 +7,10 @@
 #include <unordered_map>
 #include "hand_data/pot.h"
 #include "solver/shared_data/cards_key_store.h"
-#include "solver/straregy_key/hash_action_key.h"
+#include "solver/straregy_key/action_hash_key.h"
 #include "solver/straregy_key/strategy_key.h"
 #include "solver/shared_data/player_equity_store.h"
-#include "solver/binary_utils/game_header.h"
+#include "solver/serialization/game_header.h"
 
 
 using namespace std;
@@ -62,7 +62,7 @@ class HollowActionNode : public HollowRoundNode {
 public:
     static constexpr uint8_t TYPE_TAG = 0;
 
-    using SKey = StrategyKey<ClusterCardsKey, HashActionKey>;
+    using SKey = StrategyKey<CardsClusterKey, ActionHashKey>;
     using CKeyStore = ClusterCardsKeyStore;
 
     HollowActionNode(
@@ -83,7 +83,7 @@ public:
     void addChild(int action, shared_ptr<HollowRoundNode> child);
 
     SKey getInfoSetKey() const;
-    const HashActionKey& getActionKey() const;
+    const ActionHashKey& getActionKey() const;
     const vector<shared_ptr<HollowRoundNode>>& getChildren() const;
     const vector<int>& getChildrenActions() const;
     shared_ptr<HollowRoundNode> getChildByAction(int action) const;
@@ -106,7 +106,7 @@ private:
     Stage current_stage_;
     int current_player_idx_;
 
-    HashActionKey action_key_;
+    ActionHashKey action_key_;
     shared_ptr<ClusterCardsKeyStore> cards_key_store_;
 
     vector<int> children_actions_;

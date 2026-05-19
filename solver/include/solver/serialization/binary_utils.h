@@ -57,4 +57,4 @@ public:
     static uint64_t unpackUint(array<uint8_t, N> const& k) noexcept;
 };
 
-#include "solver/binary_utils/binary_utils.hpp"
+#include "solver/serialization/binary_utils.hpp"

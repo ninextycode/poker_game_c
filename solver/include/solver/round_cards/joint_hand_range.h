@@ -1,7 +1,7 @@
 #pragma once
 
 #include "hand_data/hand.h"
-#include "solver/misc_utils/alive_players_idx.h"
+#include "solver/misc_utils/live_players_idx.h"
 #include "solver/round_cards/hand_range.h"
 
 #include <array>
@@ -40,14 +40,14 @@ uint64_t countJointSupport(
 
 class JointHandRange {
     struct Meta {
-        AlivePlayersIdx alive_players_idx_;
+        LivePlayersIdx alive_players_idx_;
         vector<array<uint16_t, 1326>> hand_to_data_idx_;
         vector<vector<Hand>> data_idx_to_hand_;
         vector<size_t> n_hands_in_range_;
         vector<vector<size_t>> alive_data_idxs_;
     };
 
-public:
+public:    
     JointHandRange(
         const vector<optional<HandRange>>& ranges,
         vector<uint8_t> dead_cards = {}
@@ -86,14 +86,18 @@ public:
         vector<int> player_idxs
     ) const;
 
-    HandRangeData getHandRangeData();
+    HandRangeData getHandRangeData() const;
 
-    JointHandRange() = default;
+    JointHandRange() :
+        meta_(make_shared<Meta>()),
+        dead_cards_(),
+        probabilities_()
+    {}
+
 private:
     static constexpr uint16_t k_invalid_u16 = numeric_limits<uint16_t>::max();
 
-    // immutable meta data
-    shared_ptr<const Meta> meta_;
+    shared_ptr<Meta> meta_;
 
     // mutable data
     // TODO use only one store for the dead cards

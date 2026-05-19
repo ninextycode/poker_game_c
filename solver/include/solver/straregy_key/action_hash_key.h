@@ -8,20 +8,20 @@
 using namespace std;
 
 // implements ActionKey concept
-class HashActionKey {
+class ActionHashKey {
 public:
-    static HashActionKey fromRoundActions(const RoundActions& actions);
+    static ActionHashKey fromRoundActions(const RoundActions& actions);
 
-    HashActionKey(const RoundActions& actions);
+    ActionHashKey(const RoundActions& actions);
     size_t getHash() const;
-    bool operator==(const HashActionKey& other) const;
+    bool operator==(const ActionHashKey& other) const;
     const RoundActions& getActionHistory() const;
 
     vector<byte> serialize() const;
-    static HashActionKey deserialize(const vector<byte>& bytes);
+    static ActionHashKey deserialize(const vector<byte>& bytes);
 
 private:
     RoundActions action_history_;
 };
 
-static_assert(ActionKey<HashActionKey>, "HashActionKey must implement ActionKey concept");
+static_assert(ActionKey<ActionHashKey>, "HashActionKey must implement ActionKey concept");

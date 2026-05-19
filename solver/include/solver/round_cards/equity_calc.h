@@ -35,7 +35,7 @@ public:
      *
      * @param skip_turn When true, `turn_mph_data` is never loaded (saves startup time).
      */
-    static void initializeDataRoot(
+    static void initializeDataFolder(
         const filesystem::path& root,
         bool skip_turn = false
     );

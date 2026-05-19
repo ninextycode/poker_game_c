@@ -1,19 +1,22 @@
 #pragma once
 
 #include "solver/metrics/strategy_interface.h"
-#include "solver/straregy_key/cards_cluster_map.h"
-#include "solver/straregy_key/cluster_cards_key.h"
-#include "solver/straregy_key/hash_action_key.h"
+#include "solver/mixed_cards_node/mc_range_cards_data.h"
+#include "solver/straregy_key/cards_cluster_key.h"
+#include "solver/straregy_key/action_hash_key.h"
 #include "solver/straregy_key/strategy_key.h"
 #include "solver/mccfr/cfr_data.h"
 
+using namespace std;
+namespace mc = mixed_cards;
+
 class ClusterStrategyInterface : public StrategyInterface {
 public:
-    using SKey = StrategyKey<ClusterCardsKey, HashActionKey>;
+    using SKey = StrategyKey<CardsClusterKey, ActionHashKey>;
 
     ClusterStrategyInterface(
-        StrategyRegretMap<SKey>&& strategy_map,
-        shared_ptr<CardsClusterMap> cards_cluster_map
+        CumulativeStrategyMap<SKey>&& strategy_map,
+        shared_ptr<mc::CardsClusterKeyMap> cluster_cards_keys_map
     );
 
     ~ClusterStrategyInterface() override = default;
@@ -27,6 +30,6 @@ public:
     ) override;
 
 private:
-    StrategyRegretMap<SKey> strategy_map_;
-    shared_ptr<CardsClusterMap> cards_cluster_map_;
+    CumulativeStrategyMap<SKey> strategy_map_;
+    shared_ptr<mc::CardsClusterKeyMap> cluster_cards_keys_map_;
 };
