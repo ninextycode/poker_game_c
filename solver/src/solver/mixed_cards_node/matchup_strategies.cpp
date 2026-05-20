@@ -1,22 +1,9 @@
 #include "solver/metrics/matchup_strategies.h"
+#include "solver/compute_tree/utils.h"
 #include "solver/round_cards/joint_hand_range.h"
 #include <algorithm>
 #include <random>
 #include <stdexcept>
-
-namespace {
-
-void accumulateEv(
-    vector<double>& acc,
-    const vector<double>& ev,
-    double scale
-) {
-    for (size_t i = 0; i < acc.size(); ++i) {
-        acc[i] += ev[i] * scale;
-    }
-}
-
-}
 
 // ================================================================================
 // EvaluateStrategies
@@ -254,7 +241,7 @@ vector<double> MatchupStrategiesSample::dfsEvaluate(
 
         vector<double> value(static_cast<size_t>(n_players_), 0.0);
         for (size_t i = 0; i < n_children; ++i) {
-            accumulateEv(value, dfsEvaluate(children[i]), strategy_prob[i]);
+            compute_utils::accumulate(value, dfsEvaluate(children[i]), strategy_prob[i]);
         }
         return value;
     }
@@ -272,7 +259,7 @@ vector<double> MatchupStrategiesSample::dfsEvaluate(
         const double p = chance->getProbability();
         vector<double> value(static_cast<size_t>(n_players_), 0.0);
         for (size_t i = 0; i < n_children; ++i) {
-            accumulateEv(value, dfsEvaluate(children[i]), p);
+            compute_utils::accumulate(value, dfsEvaluate(children[i]), p);
         }
         return value;
     }

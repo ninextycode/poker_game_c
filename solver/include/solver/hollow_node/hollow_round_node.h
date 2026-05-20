@@ -13,6 +13,13 @@
 #include "solver/serialization/game_header.h"
 
 
+// nodes to build a tree where all chance nodes are collapsed
+// and only one chance action is picked
+// the pick itself must be done outside of the tree
+// the nodes just give the skeleton 
+
+
+
 using namespace std;
 
 struct DeserializeData;

@@ -139,9 +139,23 @@ void SerializationUtils::writeNodeToStream(ofstream& out, const HollowRoundNode&
 
 uint64_t SerializationUtils::writeTreeToFile(
     const string& path,
+    const GameHeader& header,
+    shared_ptr<const HollowRoundNode> root
+) {
+    return writeTreeToFile(
+        path,
+        header.n_players,
+        header.starting_stack_bb,
+        header.bet_size_rules,
+        root
+    );
+}
+
+uint64_t SerializationUtils::writeTreeToFile(
+    const string& path,
     int n_players, int starting_stack_bb,
     const ActionIdAsChipsMapper::BetSizeRules& bet_size_rules,
-    const shared_ptr<HollowRoundNode>& root
+    shared_ptr<const HollowRoundNode> root
 ) {
     ofstream out(path, ios::binary);
     if (!out) {
@@ -166,20 +180,21 @@ uint64_t SerializationUtils::writeTreeToFile(
     auto count_pos = out.tellp();
     out.write(reinterpret_cast<const char*>(&num_nodes), sizeof(num_nodes));
 
-    queue<shared_ptr<HollowRoundNode>> q;
-    q.push(root);
+    queue<shared_ptr<const HollowRoundNode>> node_queue;
+    node_queue.push(root);
 
-    while (!q.empty()) {
-        auto node = q.front();
-        q.pop();
+    while (!node_queue.empty()) {
+        auto node = node_queue.front();
+        node_queue.pop();
         ++num_nodes;
 
         SerializationUtils::writeNodeToStream(out, *node);
 
         if (!node->isTerminal()) {
-            auto* action = static_cast<HollowActionNode*>(node.get());
+            shared_ptr<const HollowActionNode> action = 
+                static_pointer_cast<const HollowActionNode>(node);
             for (auto& child : action->getChildren()) {
-                q.push(child);
+                node_queue.push(child);
             }
         }
     }
@@ -285,7 +300,7 @@ uint64_t SerializationUtils::writeMixedNodesTreeToFile(
     int n_players,
     int starting_stack_bb,
     const ActionIdAsChipsMapper::BetSizeRules& bet_size_rules,
-    const shared_ptr<mixed_cards::MixedCardsRoundNode>& root
+    shared_ptr<mixed_cards::MixedCardsRoundNode> root
 ) {
     ofstream out(path, ios::binary | ios::trunc);
     if (!out) {

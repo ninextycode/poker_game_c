@@ -440,7 +440,7 @@ int main(int argc, char** argv) {
         sb_h1 = b;
     }
 
-    ActionIdAsChipsMapper::BetSizeRules bet_size_rules = makeTwoPlayerPostflopBetRules();
+    ActionIdAsChipsMapper::BetSizeRules bet_size_rules = defaultBetRules();
     auto mapper = make_shared<ActionIdAsChipsMapper>(bet_size_rules);
 
     auto poker_root = make_shared<RoundNode>(

@@ -64,6 +64,8 @@ struct GameInfo {
     int64_t big_blind_chips = 0;
     StartingStacksChips starting_stacks_chips{};
 
+    // TODO use game header
+
     /// Community cards: `flop_cards` absent until the flop is known; `turn_card` / `river_card` use
     /// `Card::NOT_SET` until that street is known.
     optional<array<uint8_t, 3>> flop_cards;

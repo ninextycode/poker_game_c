@@ -141,7 +141,6 @@ struct CliOpts {
     optional<string> mc_tree_cache_file;
     bool mp = false;
     optional<int> max_samples;
-    bool intermediate_logs = true;
     int compute_step = 1000;
     /** When set: (old training iter, new training iter) for a single matchup run. */
     optional<pair<int, int>> matchup;
@@ -192,13 +191,6 @@ void parseCli(int argc, char** argv, CliOpts& opts) {
         "Optional mixed-cards tree cache path (load or build once per process)"
     );
 
-    bool no_intermediate_logs = false;
-    app.add_flag(
-        "--no-intermediate-logs",
-        no_intermediate_logs,
-        "Do not log intermediate results (only final results)"
-    );
-
     vector<int> matchup_iters;
     app.add_option(
         "--matchup",
@@ -210,7 +202,6 @@ void parseCli(int argc, char** argv, CliOpts& opts) {
 
     try {
         app.parse(argc, argv);
-        opts.intermediate_logs = !no_intermediate_logs;
         if (!matchup_iters.empty()) {
             opts.matchup = {matchup_iters[0], matchup_iters[1]};
         }
@@ -262,8 +253,7 @@ bool processSnapshots(
     shared_ptr<mc::IEquityMap> equity_map,
     size_t compute_step,
     bool mp,
-    size_t max_samples,
-    bool intermediate_logs
+    size_t max_samples
 );
 
 int main(int argc, char** argv) {
@@ -351,8 +341,7 @@ int main(int argc, char** argv) {
             equity_map,
             cli.compute_step,
             cli.mp,
-            max_samples,
-            cli.intermediate_logs
+            max_samples
         );
         if (!success) {
             return 1;
@@ -374,8 +363,7 @@ bool processSnapshots(
     shared_ptr<mc::IEquityMap> equity_map,
     size_t compute_step,
     bool mp,
-    size_t max_samples,
-    bool intermediate_logs
+    size_t max_samples
 ) {
     ifstream old_in(old_snapshot_path, ios::binary);
     if (!old_in) {
@@ -431,38 +419,30 @@ bool processSnapshots(
         size_t per_matchup_sampled = matchup.nSamplesRemaining();
         per_matchup_sampled = min(per_matchup_sampled, max_samples);
 
-        if (intermediate_logs) {
-            cout << endl;
-            cout << "new_strategy_seat=" << new_strategy_seat << endl;
-        }
+        cout << endl;
+        cout << "new_strategy_seat=" << new_strategy_seat << endl;
 
         for (size_t i = 0; i < per_matchup_sampled; i += compute_step) {
-            if (intermediate_logs) {
-                cout << "sample " << i << "/" << per_matchup_sampled << " " << flush;
-            }
+            cout << "sample " << i << "/" << per_matchup_sampled << " " << flush;
 
             const chrono::steady_clock::time_point t_sample0 = chrono::steady_clock::now();
             matchup.sampleCompute(compute_step, mp);
             const double sample_s =
                 chrono::duration<double>(chrono::steady_clock::now() - t_sample0).count();
 
-            if (intermediate_logs) {
-                OstreamFormatGuard guard(cout);
-                logMatchupEvs(matchup);
-                cout << "sample_compute_s=" << setprecision(4) << sample_s;
-                cout << "\n" << flush;
-            }
+            OstreamFormatGuard guard(cout);
+            logMatchupEvs(matchup);
+            cout << "sample_compute_s=" << setprecision(4) << sample_s;
+            cout << "\n" << flush;
         }
 
         seat_evs[new_strategy_seat] = matchup.getEVs().at(new_strategy_seat);
 
-        if (intermediate_logs) {
-            cout << endl;
-            cout << "Final results for p" << new_strategy_seat << " vs prior checkpoint: " << endl;
-            logMatchupEvs(matchup);
-            cout << " strategy_hits=" << log_utils::formatLongInt(matchup.getStrategyHits());
-            cout << " strategy_misses=" << log_utils::formatLongInt(matchup.getStrategyMisses()) << endl;
-        }
+        cout << endl;
+        cout << "Final results for p" << new_strategy_seat << " vs prior checkpoint: " << endl;
+        logMatchupEvs(matchup);
+        cout << " strategy_hits=" << log_utils::formatLongInt(matchup.getStrategyHits());
+        cout << " strategy_misses=" << log_utils::formatLongInt(matchup.getStrategyMisses()) << endl;
     }
 
     cout << endl;

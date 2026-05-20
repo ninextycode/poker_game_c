@@ -31,7 +31,7 @@ std::vector<int> scriptedPreflopBets(const RoundNode& poker_root) {
  *     --flop Td9h2c --turn 3d --river 7s
  */
 TEST(MinimalTreeBuild, FrozenFullBoardAndHandsBuilds) {
-    auto mapper = std::make_shared<ActionIdAsChipsMapper>(makeTwoPlayerPostflopBetRules());
+    auto mapper = std::make_shared<ActionIdAsChipsMapper>(defaultBetRules());
     auto poker_root = std::make_shared<RoundNode>(kStartingStackBb, kSixMaxPlayers, mapper);
 
     MinimalTreeBuilder::Parameters params;

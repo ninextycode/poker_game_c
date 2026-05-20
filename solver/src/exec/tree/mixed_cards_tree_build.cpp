@@ -184,7 +184,7 @@ int main_unsafe(const CliOpts& cli) {
     } else {
         meta = defaultMixedTreeGameInfo();
         assertMetadataFlopOnlyRoot(meta);
-        mapper = make_shared<ActionIdAsChipsMapper>(makeTwoPlayerPostflopBetRules());
+        mapper = make_shared<ActionIdAsChipsMapper>(defaultBetRules());
     }
 
     const int n_alive_players = static_cast<int>(meta.hand_data.size());

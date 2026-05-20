@@ -50,12 +50,17 @@ public:
     template <SerializableKey K>
     static CumulativeStrategyMap<K> deserializeCumulativeStrategyMap(ifstream& in);
 
+    static uint64_t writeTreeToFile(
+        const string& path,
+        const GameHeader& header,
+        shared_ptr<const HollowRoundNode> root = nullptr
+    );
 
     static uint64_t writeTreeToFile(
         const string& path,
         int n_players, int starting_stack_bb,
         const ActionIdAsChipsMapper::BetSizeRules& bet_size_rules,
-        const shared_ptr<HollowRoundNode>& root = nullptr
+        shared_ptr<const HollowRoundNode> root = nullptr
     );
 
     static GameTreeData readTreeFromFile(const string& path);
@@ -78,7 +83,7 @@ public:
         int n_players,
         int starting_stack_bb,
         const ActionIdAsChipsMapper::BetSizeRules& bet_size_rules,
-        const shared_ptr<mixed_cards::MixedCardsRoundNode>& root = nullptr
+        shared_ptr<mixed_cards::MixedCardsRoundNode> root = nullptr
     );
 
     static MixedCardsGameTreeData readMixedNodesTreeFromFile(const string& path);

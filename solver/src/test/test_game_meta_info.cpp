@@ -679,7 +679,7 @@ TEST(GameMetaInfo, BettingRulesRoundTrip) {
         {0, HandRange::createUnifromRange()},
         {1, HandRange::createUnifromRange()},
     };
-    src.betting_rules = makeTwoPlayerPostflopBetRules();
+    src.betting_rules = defaultBetRules();
 
     ASSERT_NO_THROW(src.serialize(bundle, false));
     const json j = json::parse(ifstream(bundle / "game_info.json"));
@@ -720,7 +720,7 @@ TEST(GameMetaInfo, BettingRulesWrongJsonIdThrows) {
         {0, HandRange::createUnifromRange()},
         {1, HandRange::createUnifromRange()},
     };
-    src.betting_rules = makeTwoPlayerPostflopBetRules();
+    src.betting_rules = defaultBetRules();
     ASSERT_NO_THROW(src.serialize(bundle, false));
 
     const fs::path json_path = bundle / "game_info.json";

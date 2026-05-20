@@ -27,7 +27,6 @@ public:
         END
     };
 
-
     static string actionTypeToString(ActionType action_type) {
         switch (action_type) {
             case ActionType::DEAL_HAND: return "DEAL_HAND";

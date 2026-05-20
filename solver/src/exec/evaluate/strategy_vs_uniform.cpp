@@ -161,7 +161,6 @@ struct CliOpts {
     bool mp = false;
     optional<int> max_samples;
     bool all = false;
-    bool intermediate_logs = true;
     int compute_step = 1000;
 };
 
@@ -215,17 +214,9 @@ void parseCli(int argc, char** argv, CliOpts& opts) {
         "Optional mixed-cards tree cache path (load or build once per process)"
     );
 
-    bool no_intermediate_logs = false;
-    app.add_flag(
-        "--no-intermediate-logs",
-        no_intermediate_logs,
-        "Do not log intermediate results (only final results)"
-    );
-
     // TODO fix --help
     try {
         app.parse(argc, argv);
-        opts.intermediate_logs = !no_intermediate_logs;
     } catch (const CLI::ParseError& e) {
         throw runtime_error("strategy_vs_uniform: CLI parse error");
     }
@@ -242,7 +233,6 @@ void processSnapshot(
     bool mp,
     shared_ptr<mc::IEquityMap> equity_map,
     size_t max_samples = numeric_limits<size_t>::max(),
-    bool intermediate_logs = true,
     size_t compute_step = 1000
 );
 
@@ -318,7 +308,6 @@ int main(int argc, char** argv) {
             cli.mp,
             equity_map,
             max_samples,
-            cli.intermediate_logs,
             static_cast<size_t>(cli.compute_step)
         );
     }
@@ -338,7 +327,6 @@ void processSnapshot(
     bool mp,
     shared_ptr<mc::IEquityMap> equity_map,
     size_t max_samples,
-    bool intermediate_logs,
     size_t compute_step
 ) {
     const auto empty_policy = make_shared<EmptyPolicyStrategy>();
@@ -384,37 +372,29 @@ void processSnapshot(
         size_t per_matchup_sampled = matchup.nSamplesRemaining();
         per_matchup_sampled = min(per_matchup_sampled, max_samples);
 
-        if (intermediate_logs) {
-            cout << endl;
-            cout << "target_seat=" << target_seat << endl;
-        }
+        cout << endl;
+        cout << "target_seat=" << target_seat << endl;
 
         for (size_t i = 0; i < per_matchup_sampled; i += compute_step) {
-            if (intermediate_logs) {
-                cout << "sample " << i << "/" << per_matchup_sampled << " " << flush;
-            }
+            cout << "sample " << i << "/" << per_matchup_sampled << " " << flush;
             
             const chrono::steady_clock::time_point t_sample0 = chrono::steady_clock::now();
             matchup.sampleCompute(compute_step, mp);
             const double sample_s = chrono::duration<double>(chrono::steady_clock::now() - t_sample0).count();
 
-            if (intermediate_logs) {
-                OstreamFormatGuard guard(cout);
-                logMatchupEvs(matchup);
-                cout << "sample_compute_s=" << setprecision(4) << sample_s;
-                cout << "\n" << flush;
-            }
+            OstreamFormatGuard guard(cout);
+            logMatchupEvs(matchup);
+            cout << "sample_compute_s=" << setprecision(4) << sample_s;
+            cout << "\n" << flush;
         }
         
         seat_evs[target_seat] = matchup.getEVs().at(target_seat);
 
-        if (intermediate_logs) {
-            cout << endl;
-            cout << "Final results for p" << target_seat << " vs uniform: " << endl;
-            logMatchupEvs(matchup);
-            cout << " strategy_hits=" << log_utils::formatLongInt(matchup.getStrategyHits());
-            cout << " strategy_misses=" << log_utils::formatLongInt(matchup.getStrategyMisses()) << endl;
-        }
+        cout << endl;
+        cout << "Final results for p" << target_seat << " vs uniform: " << endl;
+        logMatchupEvs(matchup);
+        cout << " strategy_hits=" << log_utils::formatLongInt(matchup.getStrategyHits());
+        cout << " strategy_misses=" << log_utils::formatLongInt(matchup.getStrategyMisses()) << endl;
     }
 
     cout << endl;

@@ -27,6 +27,12 @@ string formatLongInt(size_t n) {
     return out;
 }
 
+string formatDouble(double d, int precision) {
+    stringstream ss;
+    ss << fixed << setprecision(precision) << d;
+    return ss.str();
+}
+
 void logTreeBuildFn(const TreeBuildProgress& p) {
     const double sec =
         chrono::duration<double>(chrono::steady_clock::now() - p.start_time).count();

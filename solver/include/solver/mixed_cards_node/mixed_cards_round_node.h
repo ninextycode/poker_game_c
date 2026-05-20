@@ -31,6 +31,7 @@ public:
     virtual ~MixedCardsRoundNode() = default;
 
     virtual bool isTerminal() const { return false; }
+    virtual bool isShowdown() const { return false; }
     virtual bool isDecision() const { return false; }
     virtual bool isChance() const { return false; }
     virtual bool hasChildren() const { return false; }
@@ -182,7 +183,6 @@ private:
 
 class TerminalNode : public MixedCardsRoundNode {
 public:
-
     bool isTerminal() const override { return true; }
 
     TerminalNode() = default;
@@ -196,6 +196,8 @@ public:
 class TerminalNodeEquity : public TerminalNode {
 public:
     static constexpr uint8_t TYPE_TAG = 2;
+
+    bool isShowdown() const override { return true; }
 
     TerminalNodeEquity(
         const vector<Pot<double>>& contested_pots_bb,
@@ -228,6 +230,8 @@ private:
 class TerminalNodeFold : public TerminalNode {
 public:
     static constexpr uint8_t TYPE_TAG = 3;
+
+    bool isShowdown() const override { return false; }
 
     TerminalNodeFold(
         const vector<Pot<double>>& contested_pots_bb,

@@ -12,7 +12,14 @@
 using namespace std;
 
 template <SerializableKey K>
-void SerializationUtils::serializeStrategyRegretMap(const StrategyRegretMap<K>& regret_data, ofstream& out) {
+void SerializationUtils::serializeStrategyRegretMap(
+    const StrategyRegretMap<K>& regret_data,
+    ofstream& out
+) {
+    if (!out.is_open()) {
+        throw invalid_argument("serialization_utils: serializeStrategyRegretMap: stream not open");
+    }
+
     BinaryUtils::writeU64(out, regret_data.size());
     for (const auto& [key, val] : regret_data) {
         BinaryUtils::writeBlob(out, key.serialize());
@@ -22,6 +29,10 @@ void SerializationUtils::serializeStrategyRegretMap(const StrategyRegretMap<K>& 
 
 template <SerializableKey K>
 StrategyRegretMap<K> SerializationUtils::deserializeStrategyRegretMap(ifstream& in) {
+    if (!in.is_open()) {
+        throw invalid_argument("serialization_utils: deserializeStrategyRegretMap: stream not open");
+    }
+
     const uint64_t n = BinaryUtils::readU64(in);
 
     StrategyRegretMap<K> m;

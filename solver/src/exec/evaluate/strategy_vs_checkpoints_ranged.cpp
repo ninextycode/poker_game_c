@@ -139,7 +139,6 @@ struct CliOpts {
     bool no_turn_eq = false;
     optional<string> mc_tree_cache_file;
     bool mp = false;
-    bool intermediate_logs = true;
     /** When set: (old training iter, new training iter) for a single matchup run. */
     optional<pair<int, int>> matchup;
     bool is_help = false;
@@ -177,13 +176,6 @@ void parseCli(int argc, char** argv, CliOpts& opts) {
         "Optional mixed-cards tree cache path (load or build once per process)"
     );
 
-    bool no_intermediate_logs = false;
-    app.add_flag(
-        "--no-intermediate-logs",
-        no_intermediate_logs,
-        "Do not log intermediate results (only final results)"
-    );
-
     vector<int> matchup_iters;
     app.add_option(
         "--matchup",
@@ -195,7 +187,6 @@ void parseCli(int argc, char** argv, CliOpts& opts) {
 
     try {
         app.parse(argc, argv);
-        opts.intermediate_logs = !no_intermediate_logs;
         if (!matchup_iters.empty()) {
             opts.matchup = {matchup_iters[0], matchup_iters[1]};
         }
@@ -245,8 +236,7 @@ bool processSnapshots(
     const filesystem::path& old_snapshot_path,
     const filesystem::path& new_snapshot_path,
     shared_ptr<mc::IEquityMap> equity_map,
-    bool mp,
-    bool intermediate_logs
+    bool mp
 );
 
 int main(int argc, char** argv) {
@@ -327,8 +317,7 @@ int main(int argc, char** argv) {
             old_path,
             new_path,
             equity_map,
-            cli.mp,
-            cli.intermediate_logs
+            cli.mp
         );
         if (!success) {
             return 1;
@@ -348,8 +337,7 @@ bool processSnapshots(
     const filesystem::path& old_snapshot_path,
     const filesystem::path& new_snapshot_path,
     shared_ptr<mc::IEquityMap> equity_map,
-    bool mp,
-    bool intermediate_logs
+    bool mp
 ) {
     ifstream old_in(old_snapshot_path, ios::binary);
     if (!old_in) {
@@ -402,17 +390,18 @@ bool processSnapshots(
             equity_map
         );
 
-        if (intermediate_logs) {
-            cout << endl;
-            cout << "new_strategy_seat=" << new_strategy_seat << endl;
-        }
+        cout << endl;
+        cout << "new_strategy_seat=" << new_strategy_seat << endl;
 
         const chrono::steady_clock::time_point t_compute0 = chrono::steady_clock::now();
+        
+        // main compute call
         matchup.compute(mp);
+
         const double compute_s =
             chrono::duration<double>(chrono::steady_clock::now() - t_compute0).count();
 
-        if (intermediate_logs) {
+        {
             OstreamFormatGuard guard(cout);
             logMatchupEvs(matchup);
             cout << "compute_s=" << setprecision(4) << compute_s;
@@ -421,13 +410,11 @@ bool processSnapshots(
 
         seat_evs[new_strategy_seat] = matchup.getEVs().at(new_strategy_seat);
 
-        if (intermediate_logs) {
-            cout << endl;
-            cout << "Final results for p" << new_strategy_seat << " vs prior checkpoint: " << endl;
-            logMatchupEvs(matchup);
-            cout << " strategy_hits=" << log_utils::formatLongInt(matchup.getStrategyHits());
-            cout << " strategy_misses=" << log_utils::formatLongInt(matchup.getStrategyMisses()) << endl;
-        }
+        cout << endl;
+        cout << "Final results for p" << new_strategy_seat << " vs prior checkpoint: " << endl;
+        logMatchupEvs(matchup);
+        cout << " strategy_hits=" << log_utils::formatLongInt(matchup.getStrategyHits());
+        cout << " strategy_misses=" << log_utils::formatLongInt(matchup.getStrategyMisses()) << endl;
     }
 
     cout << endl;

@@ -4,7 +4,7 @@
 
 using namespace std;
 
-inline ActionIdAsChipsMapper::BetSizeRules makeTwoPlayerPostflopBetRules() {
+inline ActionIdAsChipsMapper::BetSizeRules defaultBetRules() {
     ActionIdAsChipsMapper::BetSizeRules rules;
     rules.preflop_bet_sizes_bb = {3.0};
     rules.flop_bet_sizes_p_pot = {0.33, 0.75};

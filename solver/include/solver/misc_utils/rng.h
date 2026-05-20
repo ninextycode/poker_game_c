@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <random>
 
@@ -9,13 +10,28 @@ namespace rng {
 
 struct SplitMix64 {
     uint64_t state;
-    explicit SplitMix64(uint64_t seed) : state(seed) {}
+    explicit SplitMix64(uint64_t seed) : 
+        state(generateState(seed)) 
+    {}
+
+
     double uniform01() {
         uint64_t z = (state += 0x9e3779b97f4a7c15ULL);
         z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
         z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
         z ^= (z >> 31);
         return (z >> 11) * 0x1.0p-53;
+    }
+
+private:
+    static uint64_t generateState(uint64_t seed) {
+        std::seed_seq seq{
+            uint32_t(seed),
+            uint32_t(seed >> 32)
+        };
+        array<uint32_t, 2> state_data = {0, 0};
+        seq.generate(state_data.begin(), state_data.end());
+        return uint64_t(state_data[0]) | (uint64_t(state_data[1]) << 32);
     }
 };
 
