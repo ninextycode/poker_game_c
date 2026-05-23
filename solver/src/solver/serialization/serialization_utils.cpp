@@ -237,7 +237,12 @@ GameHeader SerializationUtils::readGameHeader(const string& path) {
     return GameHeader{n_players, starting_stack_bb, std::move(bet_size_rules)};
 }
 
-GameTreeData SerializationUtils::readTreeFromFile(const string& path) {
+GameTreeData SerializationUtils::readTreeFromFile(
+    const string& path,
+    shared_ptr<ClusterCardsKeyStore> cards_key_store,
+    shared_ptr<PlayerEquityStore> player_equity_store
+) {
+
     ifstream in(path, ios::binary);
     if (!in) {
         throw runtime_error("Cannot open file for reading: " + path);
@@ -269,9 +274,6 @@ GameTreeData SerializationUtils::readTreeFromFile(const string& path) {
 
     uint64_t num_nodes = 0;
     in.read(reinterpret_cast<char*>(&num_nodes), sizeof(num_nodes));
-
-    shared_ptr<ClusterCardsKeyStore> cards_key_store(nullptr);
-    shared_ptr<PlayerEquityStore> player_equity_store(nullptr);
 
     unordered_map<uint64_t, DeserializeData> nodes;
     uint64_t root_id = 0;

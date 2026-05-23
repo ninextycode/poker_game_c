@@ -63,7 +63,11 @@ public:
         shared_ptr<const HollowRoundNode> root = nullptr
     );
 
-    static GameTreeData readTreeFromFile(const string& path);
+    static GameTreeData readTreeFromFile(
+        const string& path,
+        shared_ptr<ClusterCardsKeyStore> cards_key_store = nullptr,
+        shared_ptr<PlayerEquityStore> player_equity_store = nullptr
+    );
 
     static GameHeader readGameHeader(const string& path);
 

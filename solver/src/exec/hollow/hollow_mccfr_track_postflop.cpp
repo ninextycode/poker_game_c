@@ -47,6 +47,7 @@ namespace {
 constexpr const char* kTreeSubdir = "tree";
 constexpr const char* kStrategySubdir = "strategy";
 constexpr const char* kGameInformationSubdir = "game_information";
+constexpr const char* kTreeFileName = "game_tree_postflop.bin";
 
 struct RegretMetrics {
     size_t num_infosets = 0;
@@ -303,9 +304,10 @@ int main(int argc, char** argv) {
         return 0;
     }
 
+    // 0 - SB, 1 - BB, 2 - UTG, 3 - MP, 4 - CO, 5 - BTN
     int n_players = 6;
 
-    array<uint8_t, 3> flop_cards = parseFlopCards(*opts.flop);
+    array<uint8_t, 3> flop_cards{};
 
     int save_every = opts.save_every.value_or(opts.log_every);
 
@@ -314,52 +316,98 @@ int main(int argc, char** argv) {
     filesystem::path strategy_dir = output_dir_path / kStrategySubdir;
     filesystem::path game_information_dir = output_dir_path / kGameInformationSubdir;
 
-    if (!opts.continue_run) {
+    auto cfr_store = make_shared<CFRData<HollowMCCFR::SKey>>();
+    int latest_iter = 0;
+    GameInfo game_info;
+    
+    if (opts.continue_run) {
+        filesystem::path checkpoint_gi = output_dir_path / kGameInformationSubdir;
+        game_info = GameInfo::deserialize(checkpoint_gi);
+        cout << "Loaded game information at " << checkpoint_gi << endl;
+        
+        flop_cards = *game_info.flop_cards;
+
+        if (n_players != game_info.num_players) {
+            throw runtime_error(
+                "hollow_mccfr_track_postflop: number of players in game information "
+                "must be " + to_string(n_players) + ", got " + to_string(game_info.num_players)
+            );
+        }
+       
+        filesystem::path checkpoint_strategy = output_dir_path / kStrategySubdir;
+        
+        auto snapshots = regret_snapshot::getSnapshots(checkpoint_strategy);
+        if (snapshots.empty()) {
+            throw runtime_error(
+                "hollow_mccfr_track_postflop: no regret snapshots found under "
+                 + checkpoint_strategy.string()
+            );
+        }
+        filesystem::path latest_snapshot_path = snapshots.back().first;
+        latest_iter = snapshots.back().second;
+        
+        ifstream regret_in(latest_snapshot_path, ios::binary);
+        cfr_store->regret_data_ =
+            SerializationUtils::deserializeStrategyRegretMap<HollowMCCFR::SKey>(regret_in);
+
+        cout << "Loaded regret checkpoint " << latest_snapshot_path;
+        cout << " (" << cfr_store->regret_data_.size() << " infosets);";
+        cout << " iteration continues from " << latest_iter << endl;
+    } else {
+        flop_cards = parseFlopCards(*opts.flop);
+
+        // init output directories
         initOutputRoot(output_dir_path, opts.force);
         for (auto& d : {tree_dir, strategy_dir, game_information_dir}) {
             filesystem::create_directories(d);
         }
+
+        // init game info
+        ActionIdAsChipsMapper::BetSizeRules bet_size_rules = defaultBetRules();
+        filesystem::path clusters_path(*opts.clusters_dir);
+
+        int open_3bb = 3 * RoundNode::BIG_BLIND_SIZE;
+        int call_2bb = 2 * RoundNode::BIG_BLIND_SIZE;
+        vector<int> preflop_bets{
+            open_3bb, -1, -1, -1, -1, call_2bb
+        };
+
+        HandRange range_utg = HandRange::createRangeFromWeights(makeUtgOpenRangeWeights());
+        HandRange range_bb = HandRange::createRangeFromWeights(makeBBCallCappedRangeWeights());
+
+        game_info.cluster_maps_path = clusters_path;
+        game_info.num_players = n_players;
+        game_info.small_blind_chips = RoundNode::SMALL_BLIND_SIZE;
+        game_info.big_blind_chips = RoundNode::BIG_BLIND_SIZE;
+        game_info.starting_stacks_chips = 
+            int64_t(*opts.starting_stack_bb * RoundNode::BIG_BLIND_SIZE);
+        game_info.flop_cards = flop_cards;
+        game_info.betting_rules = bet_size_rules;
+        game_info.voluntary_action_history = initialRoundActions();
+        game_info.voluntary_action_history[PREFLOP] = preflop_bets;
+        game_info.hand_data = {
+            {1, PlayerHandEntry(range_bb)},
+            {2, PlayerHandEntry(range_utg)},
+        };
+        game_info.serialize(game_information_dir, opts.force);
+        cout << "Wrote game information at " << game_information_dir << endl;
     }
 
-    ActionIdAsChipsMapper::BetSizeRules bet_size_rules = defaultBetRules();
     shared_ptr<ActionIdAsChipsMapper> mapper = 
-        make_shared<ActionIdAsChipsMapper>(bet_size_rules);
+        make_shared<ActionIdAsChipsMapper>(game_info.betting_rules);
 
-    int open_3bb = 3 * RoundNode::BIG_BLIND_SIZE;
-    int call_2bb = 2 * RoundNode::BIG_BLIND_SIZE;
-    vector<int> preflop_bets{
-        open_3bb, -1, -1, -1, -1, call_2bb
-    };
-    // 0 - SB, 1 - BB, 2 - UTG, 3 - MP, 4 - CO, 5 - BTN
-    const vector<int> dead_players = {0, 3, 4, 5};
-
-    HandRange range_utg = HandRange::createRangeFromWeights(makeUtgOpenRangeWeights());
-    HandRange range_bb = HandRange::createRangeFromWeights(makeBBCallCappedRangeWeights());
-
-    vector<Hand> hands(n_players, EMPTY_HAND);  // no fixed hands
-    shared_ptr<const RoundNode> flop_root = 
-        RoundNode::applyInitialActions(
-            *opts.starting_stack_bb,
-            n_players,
-            mapper,
-            hands,
-            preflop_bets,
-            flop_cards
-        );
-
-    filesystem::path clusters_path(*opts.clusters_dir);
-    cout << "Loading cards cluster map from " << clusters_path << "\n";
-
+    cout << "Loading cards cluster map from " << game_info.cluster_maps_path << "\n";
     auto cluster_map_t0 = chrono::steady_clock::now();
     shared_ptr<CardsClusterMap> cluster_mapper = 
         make_shared<CardsClusterMap>(
-            CardsClusterMap::readCardsClusterMap(clusters_path)
+            CardsClusterMap::readCardsClusterMap(game_info.cluster_maps_path)
         );
     auto cluster_map_t1 = chrono::steady_clock::now();
     double cluster_map_sec = chrono::duration<double>(cluster_map_t1 - cluster_map_t0).count();
     cout << "Cards cluster map loaded in ";
     cout << log_utils::formatDouble(cluster_map_sec, 3) << " s" << endl;
 
+    cout << "Initializing equity data" << endl;
     auto equity_init_t0 = chrono::steady_clock::now();
     if (opts.equity_data_dir) {
         EquityCalc::initializeDataFolder(filesystem::path(*opts.equity_data_dir));
@@ -378,74 +426,82 @@ int main(int argc, char** argv) {
             make_shared<ClusterCardsKeyFactory>(cluster_mapper)
         );
 
-    auto tree_build_t0 = chrono::steady_clock::now();
-    HollowTreeBuilder builder;
-    shared_ptr<HollowActionNode> hollow_root = builder.build(
-        flop_root,
-        cards_key_store,
-        player_equity_store
-    );
-    auto tree_build_t1 = chrono::steady_clock::now();
-    double tree_build_sec = chrono::duration<double>(tree_build_t1 - tree_build_t0).count();
-    cout << "Hollow tree built in ";
-    cout << log_utils::formatDouble(tree_build_sec, 3) << " s" << endl;
-
-    uint64_t num_nodes = SerializationUtils::writeTreeToFile(
-        tree_dir.string(),
-        GameHeader(n_players, *opts.starting_stack_bb, bet_size_rules),
-        hollow_root
-    );
-    cout << "Wrote hollow game tree (" << num_nodes << " nodes) to " << tree_dir << endl;
-
-    GameInfo game_info;
-    game_info.cluster_maps_path = clusters_path;
-    game_info.num_players = n_players;
-    game_info.small_blind_chips = RoundNode::SMALL_BLIND_SIZE;
-    game_info.big_blind_chips = RoundNode::BIG_BLIND_SIZE;
-    game_info.starting_stacks_chips = 
-        int64_t(*opts.starting_stack_bb * RoundNode::BIG_BLIND_SIZE);
-    game_info.flop_cards = flop_cards;
-    game_info.betting_rules = bet_size_rules;
-    game_info.voluntary_action_history = initialRoundActions();
-    game_info.voluntary_action_history[PREFLOP] = preflop_bets;
-    game_info.hand_data = {
-        {1, PlayerHandEntry(range_bb)},
-        {2, PlayerHandEntry(range_utg)},
-    };
-    game_info.serialize(game_information_dir, opts.force);
-    cout << "Wrote game information bundle under " << game_information_dir << endl;
-
-
-
-    auto cfr_store = make_shared<CFRData<HollowMCCFR::SKey>>();
-
-    int latest_iter = 0;
+    shared_ptr<HollowActionNode> hollow_root;
+    // if continue run, try to load the hollow root from the checkpoint
     if (opts.continue_run) {
-        filesystem::path checkpoint_gi = output_dir_path / kGameInformationSubdir;
-        GameInfo loaded_meta = GameInfo::deserialize(checkpoint_gi);
-       
-        filesystem::path checkpoint_strategy = output_dir_path / kStrategySubdir;
-        
-        auto snapshots = regret_snapshot::getSnapshots(checkpoint_strategy);
-        if (snapshots.empty()) {
-            throw runtime_error("hollow_mccfr_track_postflop: no regret snapshots found under " + checkpoint_strategy.string());
-        }
-        filesystem::path latest_snapshot_path = snapshots.back().first;
-        latest_iter = snapshots.back().second;
-        
-        ifstream regret_in(latest_snapshot_path, ios::binary);
-        cfr_store->regret_data_ =
-            SerializationUtils::deserializeStrategyRegretMap<HollowMCCFR::SKey>(regret_in);
+        filesystem::path checkpoint_hollow = tree_dir / kTreeFileName;
+        GameTreeData tree_data = SerializationUtils::readTreeFromFile(
+            checkpoint_hollow.string(),
+            cards_key_store,
+            player_equity_store
+        );
 
-        cout << "Loaded regret checkpoint " << latest_snapshot_path;
-        cout << " (" << cfr_store->regret_data_.size() << " infosets);";
-        cout << " iteration continues from " << (latest_iter + 1) << endl;
+        if (tree_data.root != nullptr) {
+            hollow_root = dynamic_pointer_cast<HollowActionNode>(tree_data.root);
+            if (!hollow_root) {
+                throw runtime_error(
+                    "hollow_mccfr_track_postflop: checkpoint hollow tree "
+                    "is not an action node"
+                );
+            }
+            cout << "Loaded hollow tree from " << checkpoint_hollow << endl;
+        } else {
+            cout << "No hollow tree found in checkpoint, building new one" << endl;
+        }
+    }
+
+    double starting_stack_bb_d = game_info_utils::getStartingStackBb(game_info);
+    int starting_stack_bb = int(starting_stack_bb_d);
+    if (double(starting_stack_bb) != starting_stack_bb_d) {
+        throw runtime_error(
+            "hollow_mccfr_track_postflop: "
+            "starting_stack_bb is not an integer"
+        );
+    }
+
+    if (!hollow_root) {
+        cout << "Building hollow tree" << endl;
+        auto tree_build_t0 = chrono::steady_clock::now();
+        vector<Hand> hands(n_players, EMPTY_HAND);  // no fixed hands
+        shared_ptr<const RoundNode> flop_root =
+            RoundNode::applyInitialActions(
+                starting_stack_bb,
+                n_players,
+                mapper,
+                hands,
+                game_info.voluntary_action_history[PREFLOP],
+                flop_cards
+            );
+        HollowTreeBuilder builder;
+        hollow_root = builder.build(
+            flop_root,
+            cards_key_store,
+            player_equity_store
+        );
+        auto tree_build_t1 = chrono::steady_clock::now();
+        double tree_build_sec = chrono::duration<double>(tree_build_t1 - tree_build_t0).count();
+        cout << "Hollow tree built in ";
+        cout << log_utils::formatDouble(tree_build_sec, 3) << " s" << endl;
+    }
+
+    if (!opts.continue_run) {
+        uint64_t num_nodes = SerializationUtils::writeTreeToFile(
+            (tree_dir / kTreeFileName).string(),
+            GameHeader(
+                n_players,
+                starting_stack_bb,
+                *game_info.betting_rules
+            ),
+            opts.full_tree ? hollow_root : nullptr
+        );
+        cout << "Wrote hollow game tree (" << num_nodes << " nodes) ";
+        cout << "to " << (tree_dir / kTreeFileName) << endl;
     }
 
     HollowMCCFR mccfr(hollow_root, n_players, cfr_store);
 
-    cout << "Hollow MCCFR (postflop root) — " << log_utils::formatDouble(*opts.starting_stack_bb, 3);
-    cout << "bb" << endl;
+    cout << "Hollow MCCFR (postflop root) — ";
+    cout << log_utils::formatDouble(starting_stack_bb, 3) << "bb" << endl;
     cout << opts.n_iterations << " new iterations";
     if (opts.continue_run) {
         cout << " starting from iteration " << latest_iter;
@@ -454,7 +510,7 @@ int main(int argc, char** argv) {
 
     cout << "output directory: " << output_dir_path << endl;
     cout << "save every " << save_every << " iterations" << endl;
-    cout << "log every" << opts.log_every << " iterations" << endl;
+    cout << "log every " << opts.log_every << " iterations" << endl;
 
     cout << endl;
 
@@ -471,12 +527,21 @@ int main(int argc, char** argv) {
          << endl;
     cout << sep_line << endl;
 
+    vector<int> dead_players;
+    for (int i = 0; i < n_players; ++i) {
+        if (!game_info.hand_data.contains(i)) {
+            dead_players.push_back(i);
+        }
+    }
     RoundCards round_cards(n_players, dead_players);
     uint32_t k_round_cards_seed = 42;
 
-    vector<optional<HandRange>> deal_ranges;
-    deal_ranges.emplace_back(range_bb);
-    deal_ranges.emplace_back(range_utg);
+    vector<optional<HandRange>> deal_ranges(n_players, nullopt);
+    for (int i = 0; i < n_players; ++i) {
+        if (game_info.hand_data.contains(i)) {
+            deal_ranges[i] = get<HandRange>(game_info.hand_data[i]);
+        }
+    }
     CardSampler deal_sampler(deal_ranges, k_round_cards_seed);
     deal_sampler.freezeFlop(flop_cards);
 
@@ -536,8 +601,11 @@ int main(int argc, char** argv) {
         bool is_first_iter = i == 0;
         bool is_last_iter = i == (opts.n_iterations - 1);
         size_t n_iterations_passed = global_iter + 1;
-        if (is_last_iter || (save_every > 0 && n_iterations_passed % save_every == 0)) {
-            saveRegretData(strategy_dir, global_iter, cfr_store->regret_data_);
+        if (is_last_iter || (
+            save_every > 0
+            && n_iterations_passed % save_every == 0
+        )) {
+            saveRegretData(strategy_dir, n_iterations_passed, cfr_store->regret_data_);
         }
 
         bool must_log = is_first_iter || is_last_iter;
@@ -554,7 +622,7 @@ int main(int argc, char** argv) {
             time_oss << total_m << ':' << setfill('0') << setw(2) << total_s;
 
             RegretMetrics m = getRegretMetrics(cfr_store->regret_data_);
-            cout << setw(10) << global_iter
+            cout << setw(10) << n_iterations_passed
                  << setw(12) << m.num_infosets
                  << setw(12) << m.total_actions
                  << setw(14) << fixed << setprecision(2) << m.avg_positive_regret
