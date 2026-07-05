@@ -140,7 +140,8 @@ HandRange HandRange::deserialize(const filesystem::path& path) {
     BinaryUtils::readExpectMagic8(in, k_hand_range_file_magic, "HandRange::deserialize: bad magic");
     HandRange hr(false);
     for (size_t i = 0; i < 1326; ++i) {
-        hr.probability_weights_->at(i) = read_f64_le(in);
+        const double w = read_f64_le(in);
+        hr.setWeightByIndex(i, w);
     }
     BinaryUtils::ensureNoTrailingData(in, "HandRange::deserialize: trailing bytes after payload");
     return hr;
@@ -324,11 +325,18 @@ json HandRange::getWeightsAsJson() const {
     return weights;
 }
 
-void HandRange::setWeight(uint8_t card1, uint8_t card2, double weight) {
-    if (isUniform()) { 
-        throw runtime_error("HandRange::setWeight: cannot set weight for uniform range");
+void HandRange::setWeightByIndex(size_t index, double weight) {
+    if (isUniform()) {
+        throw runtime_error("HandRange::setWeightByIndex: cannot set weight for uniform range");
     }
-    probability_weights_->at(handToIndex(card1, card2)) = weight;
+    if (weight < 0.0) {
+        throw invalid_argument("HandRange::setWeightByIndex: weight must be non-negative");
+    }
+    probability_weights_->at(index) = weight;
+}
+
+void HandRange::setWeight(uint8_t card1, uint8_t card2, double weight) {
+    setWeightByIndex(handToIndex(card1, card2), weight);
 }
 
 void HandRange::setWeight(uint8_t rank1, uint8_t rank2, bool suited, double weight) {
@@ -336,17 +344,22 @@ void HandRange::setWeight(uint8_t rank1, uint8_t rank2, bool suited, double weig
     const uint8_t r_low = min(rank1, rank2);
     if (r_high == r_low) {
         for (size_t idx : pairHandToIndices(r_high)) {
-            probability_weights_->at(idx) = weight;
+            setWeightByIndex(idx, weight);
         }
     } else if (suited) {
         for (size_t idx : suitedHandToIndices(rank1, rank2)) {
-            probability_weights_->at(idx) = weight;
+            setWeightByIndex(idx, weight);
         }
     } else {
         for (size_t idx : offsuitHandToIndices(rank1, rank2)) {
-            probability_weights_->at(idx) = weight;
+            setWeightByIndex(idx, weight);
         }
     }
+}
+
+double HandRange::getWeight(const Hand& hand) const {
+    if (isUniform()) { return 1.0; }
+    return probability_weights_->at(handToIndex(hand));
 }
 
 double HandRange::getWeight(uint8_t card1, uint8_t card2) const {
@@ -381,14 +394,11 @@ array<Hand, 1326> HandRange::getHandsByIndices() {
 }
 
 array<double, 1326> HandRange::getProbabilities(const vector<uint8_t>& dead_cards) const {
-    if (isUniform()) {
-        array<double, 1326> probabilities;
-        probabilities.fill(1.0 / 1326.0);
-        return probabilities;
-    }
-
     array<double, 1326> probabilities;
-    array<bool, 52> dead_cards_mask = {false};
+    probabilities.fill(0.0);
+
+    array<bool, 52> dead_cards_mask;
+    dead_cards_mask.fill(false);
     for (uint8_t card : dead_cards) {
         dead_cards_mask[card] = true;
     }
@@ -402,9 +412,13 @@ array<double, 1326> HandRange::getProbabilities(const vector<uint8_t>& dead_card
         total_weight += getWeightByIndex(index);
     }
 
+    if (total_weight == 0.0) {
+        return probabilities;
+    }
+
     for (size_t index = 0; index < 1326; ++index) {
-        const Hand candidate = Hand::from1326Index(index);
-        if (dead_cards_mask[candidate[0]] || dead_cards_mask[candidate[1]]) {
+        const Hand& h = hand_table::k_from1326_index_table[index];
+        if (dead_cards_mask[h[0]] || dead_cards_mask[h[1]]) {
             continue;
         }
         probabilities[index] = getWeightByIndex(index) / total_weight;
@@ -413,7 +427,7 @@ array<double, 1326> HandRange::getProbabilities(const vector<uint8_t>& dead_card
     return probabilities;
 }
 
-array<bool, 1326> HandRange::getAliveHandsMask(const vector<uint8_t>& dead_cards) const {
+array<bool, 1326> HandRange::getAliveHandsMask(span<const uint8_t> dead_cards) const {
     array<bool, 1326> alive_hands_mask;
     alive_hands_mask.fill(false);
 
@@ -435,4 +449,15 @@ array<bool, 1326> HandRange::getAliveHandsMask(const vector<uint8_t>& dead_cards
         alive_hands_mask[index] = true;
     }
     return alive_hands_mask;
+}
+
+vector<Hand> HandRange::getAliveHands(const vector<uint8_t>& dead_cards) const {
+    array<bool, 1326> alive_hands_mask = getAliveHandsMask(dead_cards);
+    vector<Hand> hands;
+    for (size_t i = 0; i < alive_hands_mask.size(); ++i) {
+        if (alive_hands_mask[i]) {
+            hands.push_back(Hand::from1326Index(i));
+        }
+    }
+    return hands;
 }

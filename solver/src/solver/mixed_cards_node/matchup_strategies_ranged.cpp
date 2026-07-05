@@ -1,7 +1,9 @@
 #include "solver/metrics/matchup_strategies_ranged.h"
 #include "hand_data/hand.h"
 #include "solver/compute_tree/utils.h"
-#include "solver/mixed_cards_node/mc_live_cards_helper.h"
+#include "solver/mixed_cards_node/live_cards_helper.h"
+#include "solver/mixed_cards_node/mixed_nodes_utils.h"
+#include "solver/mixed_cards_node/range_cards_data.h"
 #include <omp.h>
 #include <stdexcept>
 
@@ -11,7 +13,7 @@ MatchupStrategiesRanged::MatchupStrategiesRanged(
     shared_ptr<mc::MixedCardsRoundNode> root_node,
     unordered_map<int, HandRange> preflop_ranges,
     array<uint8_t, 3> flop_cards,
-    shared_ptr<mc::IEquityMap> equity_map
+    shared_ptr<IEquityMap> equity_map
 ) :
     computed_(false),
     live_cards_helper_(flop_cards),
@@ -138,7 +140,6 @@ MatchupStrategiesRanged::computeHandActionProbabilities(
         const Hand& hand = hands[h_i];
         optional<vector<double>> strategy_opt = player_strategy->getStrategy(
             decision_node->getStage(),
-            player_index,
             hand, community_cards,
             decision_node->getActionHistory()
         );

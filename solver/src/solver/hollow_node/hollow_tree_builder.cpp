@@ -1,5 +1,6 @@
 #include "solver/hollow_node/hollow_tree_builder.h"
 #include "solver/hollow_node/hollow_round_node.h"
+#include "solver/mixed_cards_node/mixed_nodes_utils.h"
 #include "round_view/round_view.h"
 
 #include <stdexcept>
@@ -9,22 +10,23 @@
 
 using namespace std;
 
-
 shared_ptr<HollowRoundNode> HollowTreeBuilder::makeHollowTerminalNode(
     const RoundView& rv,
     shared_ptr<PlayerEquityStore> player_equity_store
 ) {
     const vector<int> active = rv.getPlayersNotFolded();
+    const vector<Pot<double>>& pots_bb = rv.getPotsBB();
+    const vector<double>& player_bets_bb = rv.getPlayerBetsBBTotal();
 
     if (active.size() == 1) {
         return make_shared<HollowTerminalNodeFold>(
-            rv.getPotsBB(), active[0], rv.getPlayerBetsBBTotal()
+            pots_bb, active[0], player_bets_bb
         );
     } else {
         return make_shared<HollowTerminalNodePotEquity>(
             rv.getCurrentStage(),
-            rv.getPotsBB(),
-            rv.getPlayerBetsBBTotal(),
+            pots_bb,
+            player_bets_bb,
             std::move(player_equity_store)
         );
     }

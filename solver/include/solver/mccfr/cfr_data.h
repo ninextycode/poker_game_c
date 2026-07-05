@@ -2,24 +2,18 @@
 
 #include "abstract/regret_data/regret_data.h"
 #include "gtl/phmap.hpp"
-#include "round_view/round_infoset.h"
 #include <cstddef>
 #include <vector>
 
 using namespace std;
 
-// Metadata about an infoset (separate from regret data for utility compatibility)
+// Metadata about an strategy key (separate from regret data for utility compatibility)
 struct StrategyKeyMeta {
-    RoundInfoSet info_set;
     vector<int> available_actions;
     size_t visit_count = 0;
 
-    StrategyKeyMeta(
-        const RoundInfoSet& info_set,
-        const vector<int>& available_actions
-    ) :
-        info_set(info_set),
-        available_actions(available_actions)
+    explicit StrategyKeyMeta(const vector<int>& available_actions)
+        : available_actions(available_actions)
     {}
 };
 

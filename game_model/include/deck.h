@@ -5,6 +5,8 @@
 
 using namespace std;
 
+
+// TODO class is unoptimized
 class Deck {
 public:
     Deck(unsigned seed = 0, int size = 52);

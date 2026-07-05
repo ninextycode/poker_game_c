@@ -4,7 +4,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <fstream>
 #include <limits>
 #include <queue>
@@ -17,22 +16,14 @@ using namespace std;
 
 namespace {
 
-constexpr char kMixedTreeFileMagic[8] = {'M', 'C', 'X', 'M', 'I', 'X', 'E', 'D'};
-constexpr uint32_t kMixedTreeFileVersion = 7;
-
-constexpr char kHollowTreeFileMagic[8] = {'H', 'O', 'L', 'L', 'O', 'W', 'T', '1'};
-constexpr uint32_t kHollowTreeFileVersion = 1;
+constexpr array<char, 8> kMixedTreeFileMagic = {'M', 'C', 'X', 'M', 'I', 'X', 'E', '8'};
+constexpr array<char, 8> kHollowTreeFileMagic = {'H', 'O', 'L', 'L', 'O', 'W', 'T', '3'};
 
 }  // namespace
 
 vector<byte> SerializationUtils::serializeStrategyMetaPayload(const StrategyKeyMeta& meta) {
     vector<byte> out;
-    vector<byte> is_bytes = meta.info_set.toBytes();
-    if (is_bytes.size() > static_cast<size_t>(numeric_limits<uint32_t>::max())) {
-        throw length_error("serialization_utils: RoundInfoSet::toBytes() too large");
-    }
-    BinaryUtils::append<uint32_t>(out, static_cast<uint32_t>(is_bytes.size()));
-    out.insert(out.end(), is_bytes.begin(), is_bytes.end());
+    BinaryUtils::append<uint32_t>(out, 0u);
     BinaryUtils::appendVec(out, meta.available_actions);
     BinaryUtils::append<uint64_t>(out, static_cast<uint64_t>(meta.visit_count));
     return out;
@@ -44,30 +35,18 @@ StrategyKeyMeta SerializationUtils::deserializeStrategyMetaPayload(const vector<
     if (idx + is_len > buf.size()) {
         throw invalid_argument("serialization_utils: deserialize StrategyMeta: truncated info_set bytes");
     }
-    vector<byte> is_sub(
-        buf.begin() + static_cast<ptrdiff_t>(idx),
-        buf.begin() + static_cast<ptrdiff_t>(idx + is_len)
-    );
     idx += is_len;
-    RoundInfoSet info_set = RoundInfoSet::fromBytes(is_sub);
     vector<int> actions = BinaryUtils::readVec<int>(buf, idx);
     const uint64_t visits = BinaryUtils::read<uint64_t>(buf, idx);
     if (idx != buf.size()) {
         throw invalid_argument("serialization_utils: deserialize StrategyMeta: trailing bytes");
     }
-    StrategyKeyMeta meta(std::move(info_set), std::move(actions));
+    StrategyKeyMeta meta(std::move(actions));
     meta.visit_count = static_cast<size_t>(visits);
     return meta;
 }
 
 vector<byte> SerializationUtils::serializeRegretData(const RegretData& regret) {
-    for (double x : regret.getInstantRegret()) {
-        if (x != 0.0) {
-            throw invalid_argument(
-                "serializeRegretData: instant_regret must be zero; call accumulateRegret() first"
-            );
-        }
-    }
     const vector<double>& regret_sum = regret.getRegretSum();
     const vector<double>& cum = regret.getCumulativeStrategyNotNorm();
     if (regret_sum.size() != cum.size()) {
@@ -162,9 +141,7 @@ uint64_t SerializationUtils::writeTreeToFile(
         throw runtime_error("Cannot open file for writing: " + path);
     }
 
-    out.write(kHollowTreeFileMagic, sizeof(kHollowTreeFileMagic));
-    const uint32_t file_version = kHollowTreeFileVersion;
-    out.write(reinterpret_cast<const char*>(&file_version), sizeof(file_version));
+    BinaryUtils::writeMagic8(out, kHollowTreeFileMagic);
 
     out.write(reinterpret_cast<const char*>(&n_players), sizeof(n_players));
     out.write(reinterpret_cast<const char*>(&starting_stack_bb), sizeof(starting_stack_bb));
@@ -210,21 +187,7 @@ GameHeader SerializationUtils::readGameHeader(const string& path) {
         throw runtime_error("Cannot open file for reading: " + path);
     }
 
-    char hollow_magic[sizeof(kHollowTreeFileMagic)]{};
-    in.read(hollow_magic, sizeof(hollow_magic));
-    if (!in || memcmp(hollow_magic, kHollowTreeFileMagic, sizeof(hollow_magic)) != 0) {
-        throw runtime_error(
-            "hollow tree file: missing or wrong 8-byte magic (expected leading bytes HOLLOWT1)"
-        );
-    }
-    uint32_t hollow_version = 0;
-    in.read(reinterpret_cast<char*>(&hollow_version), sizeof(hollow_version));
-    if (!in) {
-        throw runtime_error("hollow tree file: truncated format version");
-    }
-    if (hollow_version != kHollowTreeFileVersion) {
-        throw runtime_error("hollow tree file: unsupported format version");
-    }
+    BinaryUtils::readExpectMagic8(in, kHollowTreeFileMagic, "hollow tree file: bad magic (expected HOLLOWT3)");
 
     int n_players = 0;
     in.read(reinterpret_cast<char*>(&n_players), sizeof(n_players));
@@ -248,21 +211,7 @@ GameTreeData SerializationUtils::readTreeFromFile(
         throw runtime_error("Cannot open file for reading: " + path);
     }
 
-    char hollow_magic[sizeof(kHollowTreeFileMagic)]{};
-    in.read(hollow_magic, sizeof(hollow_magic));
-    if (!in || memcmp(hollow_magic, kHollowTreeFileMagic, sizeof(hollow_magic)) != 0) {
-        throw runtime_error(
-            "hollow tree file: missing or wrong 8-byte magic (expected leading bytes HOLLOWT1)"
-        );
-    }
-    uint32_t hollow_version = 0;
-    in.read(reinterpret_cast<char*>(&hollow_version), sizeof(hollow_version));
-    if (!in) {
-        throw runtime_error("hollow tree file: truncated format version");
-    }
-    if (hollow_version != kHollowTreeFileVersion) {
-        throw runtime_error("hollow tree file: unsupported format version");
-    }
+    BinaryUtils::readExpectMagic8(in, kHollowTreeFileMagic, "hollow tree file: bad magic (expected HOLLOWT3)");
 
     int n_players = 0;
     in.read(reinterpret_cast<char*>(&n_players), sizeof(n_players));
@@ -309,9 +258,7 @@ uint64_t SerializationUtils::writeMixedNodesTreeToFile(
         throw runtime_error("Cannot open mixed_cards tree file for writing: " + path);
     }
 
-    out.write(kMixedTreeFileMagic, sizeof(kMixedTreeFileMagic));
-    const uint32_t version = kMixedTreeFileVersion;
-    out.write(reinterpret_cast<const char*>(&version), sizeof(version));
+    BinaryUtils::writeMagic8(out, kMixedTreeFileMagic);
 
     out.write(reinterpret_cast<const char*>(&n_players), sizeof(n_players));
     out.write(reinterpret_cast<const char*>(&starting_stack_bb), sizeof(starting_stack_bb));
@@ -363,22 +310,7 @@ MixedCardsGameTreeData SerializationUtils::readMixedNodesTreeFromFile(const stri
         throw runtime_error("Cannot open mixed_cards tree file for reading: " + path);
     }
 
-    char magic[sizeof(kMixedTreeFileMagic)]{};
-    in.read(magic, sizeof(magic));
-    if (!in || memcmp(magic, kMixedTreeFileMagic, sizeof(magic)) != 0) {
-        throw runtime_error(
-            "mixed_cards tree file: missing or wrong 8-byte magic (expected leading bytes MCXMIXED)"
-        );
-    }
-
-    uint32_t version = 0;
-    in.read(reinterpret_cast<char*>(&version), sizeof(version));
-    if (!in) {
-        throw runtime_error("mixed_cards tree file: truncated format version");
-    }
-    if (version != kMixedTreeFileVersion) {
-        throw runtime_error("mixed_cards tree file: unsupported format version");
-    }
+    BinaryUtils::readExpectMagic8(in, kMixedTreeFileMagic, "mixed_cards tree file: bad magic (expected MCXMIXE8)");
 
     int n_players = 0;
     in.read(reinterpret_cast<char*>(&n_players), sizeof(n_players));

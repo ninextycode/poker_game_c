@@ -250,7 +250,7 @@ bool processSnapshots(
     const shared_ptr<CardsClusterKeyMap>& cluster_cards_keys_map,
     const filesystem::path& old_snapshot_path,
     const filesystem::path& new_snapshot_path,
-    shared_ptr<mc::IEquityMap> equity_map,
+    shared_ptr<IEquityMap> equity_map,
     size_t compute_step,
     bool mp,
     size_t max_samples
@@ -316,7 +316,7 @@ int main(int argc, char** argv) {
 
     cout << "number of checkpoints to process: " << (snapshots.size() - 1) << "\n";
 
-    shared_ptr<mc::IEquityMap> equity_map = make_shared<mc::TwoPlayerEquityMap>();
+    shared_ptr<IEquityMap> equity_map = make_shared<TwoPlayerEquityMap>();
 
     size_t max_samples = numeric_limits<size_t>::max();
     if (cli.max_samples) {
@@ -360,7 +360,7 @@ bool processSnapshots(
     const shared_ptr<CardsClusterKeyMap>& cluster_cards_keys_map,
     const filesystem::path& old_snapshot_path,
     const filesystem::path& new_snapshot_path,
-    shared_ptr<mc::IEquityMap> equity_map,
+    shared_ptr<IEquityMap> equity_map,
     size_t compute_step,
     bool mp,
     size_t max_samples

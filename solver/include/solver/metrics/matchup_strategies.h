@@ -8,8 +8,8 @@
 
 #include "hand_data/hand.h"
 #include "solver/metrics/strategy_interface.h"
-#include "solver/mixed_cards_node/mc_live_cards_helper.h"
-#include "solver/mixed_cards_node/mc_range_cards_data.h"
+#include "solver/mixed_cards_node/live_cards_helper.h"
+#include "solver/round_cards/cards_data_interface.h"
 #include "solver/mixed_cards_node/mixed_cards_round_node.h"
 #include "solver/round_cards/hand_range.h"
 
@@ -27,7 +27,7 @@ public:
         shared_ptr<mc::MixedCardsRoundNode> root_node,
         unordered_map<int, HandRange> preflop_ranges,
         array<uint8_t, 3> flop_cards,
-        shared_ptr<mc::IEquityMap> equity_map = nullptr
+        shared_ptr<IEquityMap> equity_map = nullptr
     );
 
     ~MatchupStrategies() = default;
@@ -47,7 +47,7 @@ public:
     int nPlayers() const { return n_players_; }
 private:
     shared_ptr<mc::MixedCardsRoundNode> root_node_;
-    shared_ptr<mc::IEquityMap> equity_map_;
+    shared_ptr<IEquityMap> equity_map_;
 
     array<uint8_t, 3> flop_cards_;
 
@@ -73,7 +73,7 @@ public:
     MatchupStrategiesSample(
         int n_players,
         const unordered_map<int, shared_ptr<StrategyInterface>>& player_strategies,
-        shared_ptr<mc::IEquityMap> equity_map,
+        shared_ptr<IEquityMap> equity_map,
         shared_ptr<mc::MixedCardsRoundNode> root_node,
         array<uint8_t, 3> flop_cards,
         vector<Hand> seat_hands
@@ -97,7 +97,7 @@ private:
     vector<int> alive_player_idxs_;
 
     const unordered_map<int, shared_ptr<StrategyInterface>>& player_strategies_;
-    shared_ptr<mc::IEquityMap> equity_map_;
+    shared_ptr<IEquityMap> equity_map_;
     shared_ptr<mc::MixedCardsRoundNode> root_node_;
 
     mutable size_t strategy_hits_ = 0;

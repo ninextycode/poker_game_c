@@ -33,3 +33,29 @@ Hand Hand::fromString(const string& hand_str) {
         Card::cardStringToIndex(hand_str.substr(2, 2))
     );
 }
+
+bool Hand::intersects(const Hand& other) const {
+    for (uint8_t card : other.cards_) {
+        if (intersects(card)) { return true; }
+    }
+    return false;
+}
+
+bool Hand::intersects(const vector<Hand>& hands) const {
+    for (const Hand& other : hands) {
+        if (intersects(other)) { return true; }
+    }
+    return false;
+}
+
+bool Hand::intersects(uint8_t card) const {
+    if (card == Card::NOT_SET) { return false; }
+    return cards_[0] == card || cards_[1] == card;
+}
+
+bool Hand::intersects(const vector<uint8_t>& cards) const {
+    for (uint8_t card : cards) {
+        if (intersects(card)) { return true; }
+    }
+    return false;
+}

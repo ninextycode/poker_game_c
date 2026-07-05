@@ -15,14 +15,14 @@ CardsClusterKey ClusterCardsKeyFactory::createCardsKey(
     }
 
     const CardsClusterMap& m = *cards_cluster_mapper_;
-    vector<uint32_t> clusters;
-    clusters.reserve(4);
+    array<uint32_t, 4> clusters;
+    uint8_t n_clusters = 0;
 
     for (Stage s = Stage::PREFLOP; s < Stage::SHOWDOWN; s = Stage(s + 1)) {
         if (stage >= s) {
             uint64_t cluster_map_key = round_cards.getClusterMapKey(s, player_idx);
-            clusters.push_back(m.getClusterByKey(s, cluster_map_key));
+            clusters[n_clusters++] = m.getClusterByKey(s, cluster_map_key);
         }
     }
-    return CardsClusterKey(std::move(clusters));
+    return CardsClusterKey(span<const uint32_t>(clusters.data(), n_clusters));
 }

@@ -8,27 +8,43 @@ using namespace std;
 
 namespace rng {
 
-struct SplitMix64 {
-    uint64_t state;
-    explicit SplitMix64(uint64_t seed) : 
-        state(generateState(seed)) 
+class SplitMix64 {
+public:
+    SplitMix64() : 
+        state_(generateState(random_device{}())) 
     {}
 
+    explicit SplitMix64(uint64_t seed) : 
+        state_(generateState(seed)) 
+    {}
 
     double uniform01() {
-        uint64_t z = (state += 0x9e3779b97f4a7c15ULL);
-        z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
-        z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
-        z ^= (z >> 31);
+        uint64_t z = uniform64();
         return (z >> 11) * 0x1.0p-53;
     }
 
+    uint64_t uniform64() {
+        uint64_t z = (state_ += 0x9e3779b97f4a7c15ULL);
+        z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
+        z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+        z ^= (z >> 31);
+        return z;
+    }
+
+    /**
+     * Uniform integer in [0, n). Lemire multiply-shift: one 64x64->128
+     * multiply, no rejection loop. Bias is < n / 2^64 — for small n
+     * (e.g. n <= 52) that's ~3e-18, negligible.
+     */
+    uint64_t uniformUint(uint64_t n) {
+        return uint64_t((__uint128_t(uniform64()) * n) >> 64);
+    }
+
 private:
+    uint64_t state_;
+
     static uint64_t generateState(uint64_t seed) {
-        std::seed_seq seq{
-            uint32_t(seed),
-            uint32_t(seed >> 32)
-        };
+        std::seed_seq seq{uint32_t(seed), uint32_t(seed >> 32)};
         array<uint32_t, 2> state_data = {0, 0};
         seq.generate(state_data.begin(), state_data.end());
         return uint64_t(state_data[0]) | (uint64_t(state_data[1]) << 32);

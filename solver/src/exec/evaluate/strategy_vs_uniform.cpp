@@ -231,7 +231,7 @@ void processSnapshot(
     int training_iter,
     const filesystem::path& strategy_path,
     bool mp,
-    shared_ptr<mc::IEquityMap> equity_map,
+    shared_ptr<IEquityMap> equity_map,
     size_t max_samples = numeric_limits<size_t>::max(),
     size_t compute_step = 1000
 );
@@ -297,7 +297,7 @@ int main(int argc, char** argv) {
         max_samples = *cli.max_samples;
     }
 
-    shared_ptr<mc::IEquityMap> equity_map = make_shared<mc::TwoPlayerEquityMap>();
+    shared_ptr<IEquityMap> equity_map = make_shared<TwoPlayerEquityMap>();
 
     for (const auto& [strategy_path, training_iter] : snapshots) {
         processSnapshot(
@@ -325,7 +325,7 @@ void processSnapshot(
     int training_iter,
     const filesystem::path& strategy_path,
     bool mp,
-    shared_ptr<mc::IEquityMap> equity_map,
+    shared_ptr<IEquityMap> equity_map,
     size_t max_samples,
     size_t compute_step
 ) {

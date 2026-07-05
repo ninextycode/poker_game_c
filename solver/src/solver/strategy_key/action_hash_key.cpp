@@ -25,16 +25,21 @@ ActionHashKey ActionHashKey::fromRoundActions(const RoundActions& actions) {
 
 ActionHashKey::ActionHashKey(
     const RoundActions& actions
-) : action_history_(actions) {
+) : action_history_(actions),
+    hash_(computeHash(actions)) {
 }
 
-size_t ActionHashKey::getHash() const {
+size_t ActionHashKey::computeHash(const RoundActions& actions) {
     size_t hash = 0;
 
-    for (const OneStreetActions& street_actions : action_history_) {
+    for (const OneStreetActions& street_actions : actions) {
         hash = HashUtils::hashCombineWithVector<int>(hash, street_actions);
     }
     return hash;
+}
+
+size_t ActionHashKey::getHash() const {
+    return hash_;
 }
 
 const RoundActions& ActionHashKey::getActionHistory() const {

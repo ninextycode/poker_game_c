@@ -2,8 +2,8 @@
 
 #include "hand_data/pot.h"
 #include "solver/misc_utils/live_players_idx.h"
-#include "solver/mixed_cards_node/mc_range_cards_data.h"
-#include "solver/mixed_cards_node/mc_live_cards_helper.h"
+#include "solver/round_cards/cards_data_interface.h"
+#include "solver/mixed_cards_node/live_cards_helper.h"
 #include <cstddef>
 #include <cstdint>
 #include <memory>

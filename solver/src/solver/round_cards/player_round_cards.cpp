@@ -33,7 +33,7 @@ size_t nCanonicalPackedCards(Stage stage) {
 PlayerStageCanonicalCards::PlayerStageCanonicalCards(
     const Hand& hand, const vector<uint8_t>& community_cards
 ) {
-    Stage stage = stageFromNCards(static_cast<int>(community_cards.size()));
+    Stage stage = stageFromNCommunityCards(static_cast<int>(community_cards.size()));
 
     vector<uint8_t> cards;
     cards.reserve(2 + community_cards.size());

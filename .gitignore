@@ -1,5 +1,7 @@
 .vscode/
-build/
+build*/
+!build_debug.sh
+!build_release.sh
 .env
 activate
 venv/
@@ -14,3 +16,4 @@ start_dataviewer_frontend_debug.sh
 *json
 data
 *.bin
+profiles/

@@ -376,14 +376,14 @@ vector<double> TerminalNodeFold::getRoundEV() const {
 
 uint64_t TerminalNodeFold::inMemorySizeNoChildren() const {
     return sizeof(TerminalNodeFold)
-        + static_cast<uint64_t>(equity_.capacity()) * sizeof(double);
+        + uint64_t(equity_.capacity()) * sizeof(double);
 }
 
 vector<byte> TerminalNodeFold::serialize() const {
     vector<byte> buf;
     BinaryUtils::append<uint8_t>(buf, TYPE_TAG);
     BinaryUtils::append<uint64_t>(buf, getMemoryAddressId());
-    BinaryUtils::append<int>(buf, static_cast<int>(equity_.size()));
+    BinaryUtils::append<uint32_t>(buf, uint32_t(equity_.size()));
     for (double x : equity_) {
         BinaryUtils::append<double>(buf, x);
     }
@@ -397,10 +397,10 @@ MixedCardsDeserializeData TerminalNodeFold::deserialize(const vector<byte>& byte
         throw logic_error("Invalid type tag for TerminalNodeFold: " + to_string(tag));
     }
     uint64_t original_id = BinaryUtils::read<uint64_t>(bytes, idx);
-    int n = BinaryUtils::read<int>(bytes, idx);
-    vector<double> equity(static_cast<size_t>(n));
-    for (int i = 0; i < n; ++i) {
-        equity[static_cast<size_t>(i)] = BinaryUtils::read<double>(bytes, idx);
+    uint32_t n = BinaryUtils::read<uint32_t>(bytes, idx);
+    vector<double> equity(n);
+    for (uint32_t i = 0; i < n; ++i) {
+        equity[i] = BinaryUtils::read<double>(bytes, idx);
     }
     auto node = shared_ptr<TerminalNodeFold>(new TerminalNodeFold(std::move(equity)));
     return MixedCardsDeserializeData{original_id, node, {}, {}};
@@ -473,7 +473,7 @@ vector<double> TerminalNodeEquity::getRoundEV(
 uint64_t TerminalNodeEquity::inMemorySizeNoChildren() const {
     uint64_t s = sizeof(TerminalNodeEquity);
     s += MixedNodesUtils::contestedPotsHeapBytes(contested_pots_bb_);
-    s += static_cast<uint64_t>(negative_bets_bb_.capacity()) * sizeof(double);
+    s += uint64_t(negative_bets_bb_.capacity()) * sizeof(double);
     return s;
 }
 
@@ -484,19 +484,18 @@ vector<byte> TerminalNodeEquity::serialize() const {
     BinaryUtils::append<uint8_t>(buf, turn_live_index_);
     BinaryUtils::append<uint8_t>(buf, river_live_index_);
 
-    BinaryUtils::append<int>(buf, static_cast<int>(contested_pots_bb_.size()));
+    BinaryUtils::append<uint32_t>(buf, uint32_t(contested_pots_bb_.size()));
     for (const auto& pot : contested_pots_bb_) {
-        BinaryUtils::append<int>(buf, static_cast<int>(pot.players.size()));
+        BinaryUtils::append<uint32_t>(buf, uint32_t(pot.players.size()));
         for (int player_idx : pot.players) {
             BinaryUtils::append<int>(buf, player_idx);
         }
         BinaryUtils::append<double>(buf, pot.amount);
     }
 
-    BinaryUtils::append<int>(buf, static_cast<int>(negative_bets_bb_.size()));
+    BinaryUtils::append<uint32_t>(buf, uint32_t(negative_bets_bb_.size()));
     for (double neg_bet : negative_bets_bb_) {
-        const double bet = -neg_bet;
-        BinaryUtils::append<double>(buf, bet);
+        BinaryUtils::append<double>(buf, -neg_bet);
     }
 
     return buf;
@@ -512,21 +511,21 @@ MixedCardsDeserializeData TerminalNodeEquity::deserialize(const vector<byte>& by
     uint8_t turn_live = BinaryUtils::read<uint8_t>(bytes, idx);
     uint8_t river_live = BinaryUtils::read<uint8_t>(bytes, idx);
 
-    int num_pots = BinaryUtils::read<int>(bytes, idx);
+    uint32_t num_pots = BinaryUtils::read<uint32_t>(bytes, idx);
     vector<Pot<double>> contested_pots_bb;
-    for (int i = 0; i < num_pots; i++) {
-        int num_players = BinaryUtils::read<int>(bytes, idx);
+    for (uint32_t i = 0; i < num_pots; i++) {
+        uint32_t num_players = BinaryUtils::read<uint32_t>(bytes, idx);
         vector<int> players;
-        for (int j = 0; j < num_players; j++) {
+        for (uint32_t j = 0; j < num_players; j++) {
             players.push_back(BinaryUtils::read<int>(bytes, idx));
         }
         double amount_bb = BinaryUtils::read<double>(bytes, idx);
         contested_pots_bb.emplace_back(std::move(players), amount_bb);
     }
 
-    int num_bets = BinaryUtils::read<int>(bytes, idx);
+    uint32_t num_bets = BinaryUtils::read<uint32_t>(bytes, idx);
     vector<double> player_bets_bb;
-    for (int i = 0; i < num_bets; i++) {
+    for (uint32_t i = 0; i < num_bets; i++) {
         player_bets_bb.push_back(BinaryUtils::read<double>(bytes, idx));
     }
 

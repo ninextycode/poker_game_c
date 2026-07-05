@@ -11,7 +11,7 @@
 
 #include "solver/compute_tree/weighted_sum_tree.h"
 #include "solver/metrics/strategy_interface.h"
-#include "solver/mixed_cards_node/mc_range_cards_data.h"
+#include "solver/round_cards/cards_data_interface.h"
 #include "solver/mixed_cards_node/mixed_cards_round_node.h"
 #include "solver/round_cards/hand_range.h"
 #include "solver/round_cards/joint_hand_range.h"
@@ -30,7 +30,7 @@ public:
         shared_ptr<mc::MixedCardsRoundNode> root_node,
         unordered_map<int, HandRange> preflop_ranges,
         array<uint8_t, 3> flop_cards,
-        shared_ptr<mc::IEquityMap> equity_map = nullptr
+        shared_ptr<IEquityMap> equity_map = nullptr
     );
 
     ~MatchupStrategiesRanged() = default;
@@ -49,7 +49,7 @@ private:
     mc::LiveCardsHelper live_cards_helper_;
 
     shared_ptr<mc::DecisionNode> root_node_;
-    shared_ptr<mc::IEquityMap> equity_map_;
+    shared_ptr<IEquityMap> equity_map_;
      
     array<uint8_t, 3> flop_cards_;
 

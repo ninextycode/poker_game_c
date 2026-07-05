@@ -20,9 +20,14 @@ T BinaryUtils::read(const vector<byte>& buf, size_t& idx) {
 }
 
 template <typename T>
-void BinaryUtils::appendVec(vector<byte>& buf, const vector<T>& v) {
+void BinaryUtils::appendSpan(vector<byte>& buf, span<const T> v) {
     append<int>(buf, static_cast<int>(v.size()));
     for (const T& elem : v) { append<T>(buf, elem); }
+}
+
+template <typename T>
+void BinaryUtils::appendVec(vector<byte>& buf, const vector<T>& v) {
+    appendSpan(buf, span<const T>(v));
 }
 
 template <typename T>

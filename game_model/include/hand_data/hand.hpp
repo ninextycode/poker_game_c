@@ -23,8 +23,13 @@ inline constexpr Hand::const_iterator Hand::end() const noexcept { return cards_
 
 inline constexpr size_t Hand::size() noexcept { return 2; }
 
-inline constexpr bool operator<(const Hand& lhs, const Hand& rhs) noexcept {
-    return lhs.toUint16() < rhs.toUint16();
+inline constexpr strong_ordering operator<=>(const Hand& lhs, const Hand& rhs) noexcept {
+    auto cmp0 = lhs[0] <=> rhs[0];
+    if (cmp0 != 0) {
+        return cmp0;
+    } else {
+        return lhs[1] <=> rhs[1];
+    }
 }
 
 inline constexpr uint16_t Hand::toUint16() const {

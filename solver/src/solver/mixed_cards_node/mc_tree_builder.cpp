@@ -3,6 +3,7 @@
 #include "abstract/nodes/game_node.h"
 #include "hand_data/card.h"
 #include "round_view/round_view.h"
+#include "solver/mixed_cards_node/mixed_nodes_utils.h"
 
 #include <chrono>
 #include <stdexcept>
@@ -47,14 +48,16 @@ shared_ptr<MixedCardsRoundNode> TreeBuilder::makeTerminalNode(
     uint8_t river_live_index
 ) {
     const vector<int> active = rv.getPlayersNotFolded();
+    const vector<Pot<double>>& pots_bb = rv.getPotsBB();
+    const vector<double>& player_bets_bb = rv.getPlayerBetsBBTotal();
 
     shared_ptr<MixedCardsRoundNode> t;
     if (active.size() == 1) {
-        t = make_shared<TerminalNodeFold>(rv.getPotsBB(), active[0], rv.getPlayerBetsBBTotal());
+        t = make_shared<TerminalNodeFold>(pots_bb, active[0], player_bets_bb);
     } else {
         t = make_shared<TerminalNodeEquity>(
-            rv.getPotsBB(),
-            rv.getPlayerBetsBBTotal(),
+            pots_bb,
+            player_bets_bb,
             turn_live_index,
             river_live_index
         );

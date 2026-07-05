@@ -27,6 +27,7 @@ using RNGVariant = variant<
     rng::MT19937_64
 >;
 
+
 class HollowMCCFR {
 public:
     using SKey = StrategyKey<CardsClusterKey, ActionHashKey>;
@@ -67,7 +68,7 @@ private:
         int player_idx_;
         CFRData<SKey>& cfr_regred_data_;
         RNGVariant& rng_;
-        vector<NodeData> nodes_to_visit_;
+        vector<NodeData> nodes_to_visit_stack_;
 
         void processNode();
         void processTerminalNode();

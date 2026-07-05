@@ -63,7 +63,7 @@ string roundActionsToString(const RoundActions& streets) {
 string clusterCardsKeyToString(const CardsClusterKey& k) {
     ostringstream oss;
     oss << "CardsClusterKey(hash=" << k.getHash() << ", clusters=[";
-    const vector<uint32_t>& clusters = k.getClustersOnObservedStages();
+    const span<const uint32_t> clusters = k.getClustersOnObservedStages();
     for (size_t i = 0; i < clusters.size(); ++i) {
         if (i > 0) {
             oss << ',';
@@ -339,8 +339,8 @@ PYBIND11_MODULE(solver_py, m) {
         .def(
             "get_clusters_on_observed_stages",
             [](const CardsClusterKey& k) {
-                const vector<uint32_t>& v = k.getClustersOnObservedStages();
-                return vector<uint32_t>(v.begin(), v.end());
+                span<const uint32_t> clusters = k.getClustersOnObservedStages();
+                return vector<uint32_t>(clusters.begin(), clusters.end());
             },
             "Cluster id per observed street (preflop through current), same order as training."
         )
@@ -439,7 +439,7 @@ PYBIND11_MODULE(solver_py, m) {
             }),
             py::arg("cluster_data_folder"),
             "Load flop/turn/river cluster tables from cluster_data_folder "
-            "(flop_clusters_gtl_k<N>.bin, turn_*, river_* per resolveStageClusterFile)."
+            "(flop_clusters_k<N>.bin, turn_*, river_* per resolveStageClusterFile)."
         )
         .def_static(
             "from_flop_bin",
@@ -740,26 +740,20 @@ PYBIND11_MODULE(solver_py, m) {
         .def(py::init<int>(), py::arg("n_actions"))
         .def(py::init<const RegretData&>())
         .def(
-            "get_instant_regret",
-            &RegretData::getInstantRegret,
-            py::return_value_policy::reference_internal
-        )
-        .def(
             "get_regret_sum",
             &RegretData::getRegretSum,
             py::return_value_policy::reference_internal
         )
         .def(
             "get_regret_sum_strategy",
-            py::overload_cast<>(&RegretData::getRegretSumStrategy, py::const_)
+            &RegretData::getRegretSumStrategy
         )
         .def(
             "get_cumulative_strategy",
-            py::overload_cast<>(&RegretData::getCumulativeStrategy, py::const_)
+            &RegretData::getCumulativeStrategy
         )
-        .def("set_instant_regret", &RegretData::setInstantRegret)
-        .def("accumulate_regret", &RegretData::accumulateRegret)
-        .def("accumulate_strategy", &RegretData::accumulateStrategy);
+        .def("accumulate_regret_delta", &RegretData::accumulateRegretDelta)
+        .def("accumulate_strategy_delta", &RegretData::accumulateStrategyDelta);
 
     py::class_<SerializationUtils>(m, "SerializationUtils", "CFR regret and game-tree serialization utilities.")
         .def_static(

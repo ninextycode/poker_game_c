@@ -17,6 +17,34 @@
 
 using namespace std;
 
+TEST(SimpleCardSamplerTest, BulkExclusionAndRuntimeSizedSampling) {
+    SimpleCardSampler sampler(1234);
+    Hand hand(0, 1);
+    array<uint8_t, 3> flop{2, 3, 4};
+
+    sampler.burnCards(span<const uint8_t>(hand.data(), hand.size()));
+    sampler.burnCards(flop);
+
+    array<uint8_t, 2> runout{};
+    sampler.sampleCards(runout);
+
+    EXPECT_NE(runout[0], runout[1]);
+    for (uint8_t card : runout) {
+        EXPECT_GT(card, 4);
+    }
+    EXPECT_EQ(sampler.cardsRemaining(), 45u);
+
+    sampler.resetCards(runout);
+    EXPECT_EQ(sampler.cardsRemaining(), 47u);
+
+    array<uint8_t, 8> with_replacement{};
+    sampler.sampleCards(with_replacement, false);
+    EXPECT_EQ(sampler.cardsRemaining(), 47u);
+
+    sampler.resetAllCards();
+    EXPECT_EQ(sampler.cardsRemaining(), 52u);
+}
+
 namespace {
 
 /** Same indexing as `HandRange::handToIndex` / `getHandByIndex`. */

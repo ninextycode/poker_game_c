@@ -13,9 +13,10 @@ enum Stage {
     SHOWDOWN
 };
 
-constexpr int N_STAGES = 5;
+constexpr int N_BETTING_STAGES = 4;  // PREFLOP, FLOP, TURN, RIVER
+constexpr int N_STAGES = N_BETTING_STAGES + 1;
 
-inline constexpr int nCardsOnStage(Stage stage) {
+inline constexpr size_t nCardsOnStage(Stage stage) {
     switch (stage) {
         case PREFLOP: return 0;
         case FLOP: return 3;
@@ -26,7 +27,7 @@ inline constexpr int nCardsOnStage(Stage stage) {
     }
 }
 
-inline Stage stageFromNCards(int n_cards) {
+inline Stage stageFromNCommunityCards(int n_cards) {
     switch (n_cards) {
         case 0: return PREFLOP;
         case 3: return FLOP;

@@ -6,6 +6,7 @@
 #include <fstream>
 #include <istream>
 #include <ostream>
+#include <span>
 #include <string_view>
 #include <vector>
 #include "round_view/action_history.h"
@@ -21,6 +22,8 @@ public:
     static T read(const vector<byte>& buf, size_t& idx);
     template <typename T>
     static void appendVec(vector<byte>& buf, const vector<T>& v);
+    template <typename T>
+    static void appendSpan(vector<byte>& buf, span<const T> v);
 
     template <typename T>
     static vector<T> readVec(const vector<byte>& buf, size_t& idx);

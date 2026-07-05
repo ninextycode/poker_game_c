@@ -1,12 +1,11 @@
 #include "solver/straregy_key/cards_cluster_map.h"
+#include "solver/misc_utils/string_utils.h"
 #include "solver/serialization/binary_utils.h"
 #include "hand_data/stage.h"
+#include "round_view/canonical_form_cards.h"
 #include <algorithm>
-#include <array>
 #include <cassert>
 #include <cctype>
-#include <cstdint>
-#include <cstring>
 #include <filesystem>
 #include <optional>
 #include <stdexcept>
@@ -16,14 +15,6 @@
 #include <vector>
 
 namespace {
-
-template <size_t N>
-array<uint8_t, N> first_n_uint8(const vector<uint8_t>& v) {
-    assert(v.size() >= N);
-    array<uint8_t, N> out;
-    memcpy(out.data(), v.data(), N);
-    return out;
-}
 
 bool all_ascii_digits(std::string_view s) {
     for (char c : s) {
@@ -44,9 +35,10 @@ uint32_t parse_u32_strict(std::string_view s) {
     return v;
 }
 
-/** Resolves exactly one `folder/{stage}_clusters_gtl_k{N}.bin`; N is the cluster count for the constructor. */
-pair<filesystem::path, uint32_t> resolveStageClusterFile(const filesystem::path& folder, string_view stage) {
-    const string k_prefix = string(stage) + "_clusters_gtl_k";
+/** Resolves exactly one `folder/{stage_name}_clusters_k{N}.bin`. */
+pair<filesystem::path, uint32_t> resolveStageClusterFile(const filesystem::path& folder, Stage stage) {
+    const string stage_name = to_lower(to_string(stage));
+    const string k_prefix = stage_name + "_clusters_k";
 
     optional<filesystem::path> k_path;
     optional<uint32_t> k_count;
@@ -65,7 +57,8 @@ pair<filesystem::path, uint32_t> resolveStageClusterFile(const filesystem::path&
         const uint32_t n = parse_u32_strict(num_sv);
         if (k_path.has_value())
             throw runtime_error(
-                "Multiple " + string(stage) + " cluster files matching *_clusters_gtl_k<N>.bin in " + folder.string()
+                "Multiple " + stage_name + " cluster files matching "
+                + stage_name + "_clusters_k<N>.bin in " + folder.string()
             );
         k_path = ent.path();
         k_count = n;
@@ -73,7 +66,8 @@ pair<filesystem::path, uint32_t> resolveStageClusterFile(const filesystem::path&
 
     if (!k_path.has_value() || !k_count.has_value())
         throw runtime_error(
-            "No " + string(stage) + " cluster file (expected " + k_prefix + "<N>.bin) in " + folder.string()
+            "No " + stage_name + " cluster file (expected " + k_prefix
+            + "<N>.bin) in " + folder.string()
         );
     return {*k_path, *k_count};
 }
@@ -81,7 +75,7 @@ pair<filesystem::path, uint32_t> resolveStageClusterFile(const filesystem::path&
 } // namespace
 
 uint64_t CardsClusterMap::cardsToKey(const uint8_t* cards, int n_cards) noexcept {
-    return BinaryUtils::uintFromBytes(cards, static_cast<size_t>(n_cards));
+    return CanonicalFormCards::getCardsFormId(cards, n_cards);
 }
 
 uint64_t CardsClusterMap::cardsToKey(const uint8_t* cards, Stage stage) noexcept {
@@ -137,17 +131,17 @@ CardsToIntMap CardsClusterMap::readStageCardsMapMP(const filesystem::path& file_
 }
 
 CardsClusterMap CardsClusterMap::readCardsClusterMap(const filesystem::path& folder) {
-    auto [flop_path, n_flop] = resolveStageClusterFile(folder, "flop");
+    auto [flop_path, n_flop] = resolveStageClusterFile(folder, FLOP);
     cout << "loading flop clusters from " << flop_path.filename() << endl;
     auto flop_cluster_map = readStageCardsMapMP(flop_path);
     cout << "loaded flop clusters" << endl;
 
-    auto [turn_path, n_turn] = resolveStageClusterFile(folder, "turn");
+    auto [turn_path, n_turn] = resolveStageClusterFile(folder, TURN);
     cout << "loading turn clusters from " << turn_path.filename() << endl;
     auto turn_cluster_map = readStageCardsMapMP(turn_path);
     cout << "loaded turn clusters" << endl;
 
-    auto [river_path, n_river] = resolveStageClusterFile(folder, "river");
+    auto [river_path, n_river] = resolveStageClusterFile(folder, RIVER);
     cout << "loading river clusters from " << river_path.filename() << endl;
     auto river_cluster_map = readStageCardsMapMP(river_path);
     cout << "loaded river clusters" << endl;
@@ -286,13 +280,9 @@ uint32_t CardsClusterMap::getClusterByKey(Stage stage, uint64_t key) const {
 }
 
 uint32_t CardsClusterMap::getPreflopClusterByKey(uint64_t key) const {
-    uint8_t c0 = static_cast<uint8_t>(key & 0xFFu);
-    uint8_t c1 = static_cast<uint8_t>((key >> 8) & 0xFFu);
-    Hand hand{c0, c1};
-    if (hand[0] > hand[1]) {
-        std::swap(hand[0], hand[1]);
-    }
-    return getPreflopCluster(hand);
+    uint8_t c0 = uint8_t(key % 52);
+    uint8_t c1 = uint8_t((key / 52) % 52);
+    return getPreflopCluster(Hand(c0, c1));
 }
 
 uint32_t CardsClusterMap::getFlopClusterByKey(uint64_t key) const {

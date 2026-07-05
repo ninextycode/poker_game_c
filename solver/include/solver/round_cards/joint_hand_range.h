@@ -2,6 +2,7 @@
 
 #include "hand_data/hand.h"
 #include "solver/misc_utils/live_players_idx.h"
+#include "solver/round_cards/cube_indexing.h"
 #include "solver/round_cards/hand_range.h"
 
 #include <array>
@@ -39,14 +40,6 @@ uint64_t countJointSupport(
 );
 
 class JointHandRange {
-    struct Meta {
-        LivePlayersIdx alive_players_idx_;
-        vector<array<uint16_t, 1326>> hand_to_data_idx_;
-        vector<vector<Hand>> data_idx_to_hand_;
-        vector<size_t> n_hands_in_range_;
-        vector<vector<size_t>> alive_data_idxs_;
-    };
-
 public:    
     JointHandRange(
         const vector<optional<HandRange>>& ranges,
@@ -89,23 +82,45 @@ public:
     HandRangeData getHandRangeData() const;
 
     JointHandRange() :
-        meta_(make_shared<Meta>()),
+        cube_indexing_(make_shared<CubeIndexing>()),
         dead_cards_(),
         probabilities_()
     {}
 
 private:
-    static constexpr uint16_t k_invalid_u16 = numeric_limits<uint16_t>::max();
-
-    shared_ptr<Meta> meta_;
+    shared_ptr<CubeIndexing> cube_indexing_;
 
     // mutable data
-    // TODO use only one store for the dead cards
-    // array<bool, 52> alive_cards_mask_;
     vector<uint8_t> dead_cards_;
-
     xt::xarray<double> probabilities_;
 
-    vector<size_t> handsToDataIndex(const vector<Hand>& hands) const;
+    // TODO(sparse): replace the dense `probabilities_` cube with a sparse COO store.
+    // The dense cube is has "product, for each i, nHandsInRange(i)" cells, 
+    // a lot of which can be dead (collisions between players, plus dead-card cells)
+    // and dead cell ratio grows as the number of players increase.
+    // We already hold the support: `cube_indexing_->aliveDataIdxs()` is the list of
+    // valid (non-colliding) deals. So store one double per valid deal, as a COO sparse format:
+    // COO = coodrinate list
+    //     vector<double> support_probs_;   // aligned 1:1 with aliveDataIdxs()
+    //                                      // support_probs_[i] <-> coords aliveDataIdxs()[i]
+    //
+    // None of our operations need strided dense storage; each is an O(support) loop:
+    //   - scan / renormalize / getDeckProbabilities / getHandRangeData(): iterate support.
+    //   - getProbability(hands): point read -> side index unordered_map<flat_idx, pos>
+    //     (flat from handsToDataIndex), or keep support sorted by flat_idx + binary search.
+    //   - updateGivenAction(p, like): for each i: support_probs_[i] *= like[coords[i][p]].
+    //   - updateGivenDeadCard(card): drop entries whose hand on some axis holds card
+    //     (compacts the support -> it shrinks as cards die, unlike the dense cube).
+    //   - getProbabilities(p): out(nHands[p]); for each i: out[coords[i][p]] += prob.
+    //   - getHandRangeData(subset): group-by projected coords into
+    //     unordered_map<projected_coords, double> (group-by also does the dedup).
+    //   - sampleHelper: prefix-sum support_probs_ + binary search; coords = aliveDataIdxs()[i].
+    //
+    // Why COO (not hashmap-as-store / CSR / nested tree): dominant pattern is full scans
+    // and arbitrary-subset reductions -> a contiguous vector<double> is cache-friendly and
+    // handles any axis subset; reserve hashing only for the small point-query side index.
+    // Payoff scales with the dead-cell fraction (see CubeIndexing collision log): marginal
+    // for 2 players, large for 3+. Leaving dense for now.
+
     void renormalize();
 };

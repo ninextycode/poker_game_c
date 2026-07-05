@@ -1,5 +1,7 @@
 #include "solver/metrics/matchup_strategies.h"
 #include "solver/compute_tree/utils.h"
+#include "solver/mixed_cards_node/mixed_nodes_utils.h"
+#include "solver/mixed_cards_node/range_cards_data.h"
 #include "solver/round_cards/joint_hand_range.h"
 #include <algorithm>
 #include <random>
@@ -15,7 +17,7 @@ MatchupStrategies::MatchupStrategies(
     shared_ptr<mc::MixedCardsRoundNode> root_node,
     unordered_map<int, HandRange> preflop_ranges,
     array<uint8_t, 3> flop_cards,
-    shared_ptr<mc::IEquityMap> equity_map
+    shared_ptr<IEquityMap> equity_map
 ) :
     root_node_(std::move(root_node)),
     equity_map_(equity_map ? equity_map : make_shared<mc::TwoPlayerEquityMap>()),
@@ -139,7 +141,7 @@ void MatchupStrategies::sampleCompute(int n_samples, bool mp) {
 MatchupStrategiesSample::MatchupStrategiesSample(
     int n_players,
     const unordered_map<int, shared_ptr<StrategyInterface>>& player_strategies,
-    shared_ptr<mc::IEquityMap> equity_map,
+    shared_ptr<IEquityMap> equity_map,
     shared_ptr<mc::MixedCardsRoundNode> root_node,
     array<uint8_t, 3> flop_cards,
     vector<Hand> seat_hands
@@ -223,7 +225,7 @@ vector<double> MatchupStrategiesSample::dfsEvaluate(
         const Stage stage = decision_node->getStage();
 
         optional<vector<double>> strategy_prob_opt = strategy_interface->getStrategy(
-            stage, pidx, hand, community_cards, action_history
+            stage, hand, community_cards, action_history
         );
 
         if (strategy_prob_opt.has_value()) {

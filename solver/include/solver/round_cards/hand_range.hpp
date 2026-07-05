@@ -1,8 +1,6 @@
 #pragma once
 
 #include "solver/round_cards/hand_range.h"
-
-#include <cstddef>
 #include <cstdint>
 
 constexpr size_t HandRange::handToIndex(const Hand& hand) {

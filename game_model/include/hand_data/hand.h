@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -31,8 +32,12 @@ public:
     static constexpr size_t size() noexcept;
 
     friend constexpr bool operator==(const Hand&, const Hand&) noexcept = default;
-    friend constexpr bool operator<(const Hand& lhs, const Hand& rhs) noexcept;
+    friend constexpr strong_ordering operator<=>(const Hand& lhs, const Hand& rhs) noexcept;
 
+    bool intersects(const Hand& other) const;
+    bool intersects(const vector<Hand>& hands) const;
+    bool intersects(uint8_t card) const;
+    bool intersects(const vector<uint8_t>& cards) const;
 
     string toString() const;
     string toShortString() const;

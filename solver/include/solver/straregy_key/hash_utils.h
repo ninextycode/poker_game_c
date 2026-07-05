@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <span>
 #include <vector>
 
 using namespace std;
@@ -17,12 +18,17 @@ public:
     }
 
     template <typename T>
-    static uint64_t hashCombineWithVector(uint64_t hash, const vector<T>& values) {
+    static uint64_t hashCombineWithSpan(uint64_t hash, span<const T> values) {
         hash = hashCombineWithValue<size_t>(hash, values.size());
         for (const T& value : values) {
             hash = hashCombineWithValue<T>(hash, value);
         }
         return hash;
+    }
+
+    template <typename T>
+    static uint64_t hashCombineWithVector(uint64_t hash, const vector<T>& values) {
+        return hashCombineWithSpan(hash, span<const T>(values));
     }
 
 };

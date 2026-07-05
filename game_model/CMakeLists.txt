@@ -7,15 +7,14 @@ list(FILTER GAMEMODEL_SOURCES EXCLUDE REGEX "src/tests/.*\.cpp$")
 list(FILTER GAMEMODEL_SOURCES EXCLUDE REGEX "src/pybind/.*\.cpp$")
 add_library(game_model SHARED ${GAMEMODEL_SOURCES})
 target_link_libraries(game_model PUBLIC ompeval gtl)
-find_package(Boost REQUIRED)
 
-
+# Boost (Config mode): header-only signals2 for game events
+find_package(Boost CONFIG REQUIRED)
+target_link_libraries(game_model PUBLIC Boost::headers)
 
 # Add include directories
-# Boost library is required for game event signals support
 target_include_directories(game_model PUBLIC 
     $<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/game_model/include>)
-target_include_directories(game_model PUBLIC ${Boost_INCLUDE_DIRS})
 target_include_directories(game_model PUBLIC ${CMAKE_SOURCE_DIR}/extern/json/include)
 
 

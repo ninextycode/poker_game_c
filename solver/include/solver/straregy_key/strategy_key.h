@@ -5,6 +5,7 @@
 #include "solver/straregy_key/action_key.h"
 #include <cstddef>
 #include <functional>
+#include <utility>
 #include <vector>
 
 using namespace std;
@@ -14,6 +15,9 @@ class StrategyKey {
 public:
     StrategyKey(const CK& cards_key, const AK& action_key)
         : cards_key_(cards_key), action_key_(action_key) {}
+
+    StrategyKey(CK&& cards_key, const AK& action_key)
+        : cards_key_(std::move(cards_key)), action_key_(action_key) {}
 
     size_t getHash() const {
         return HashUtils::hashCombine(cards_key_.getHash(), action_key_.getHash());

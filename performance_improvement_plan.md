@@ -1,0 +1,2050 @@
+# Parallel Hollow MCCFR Performance Improvement Plan
+
+Status: Phase 2.5 deal-owned worker refinement baselined; Phase 3 in progress  
+Reference date: 2026-07-05  
+Primary workload: `solver/src/exec/hollow/mccfr_track_postflop.cpp` using `ParallelHollowMCCFR`  
+Language standard: C++23
+
+## 0. Implementation todo list
+
+Track status here as work lands. `[~]` = in progress, `[x]` = done, `[ ]` = not started.
+
+### Phase 0 — correctness prerequisites (current slice)
+
+
+| #   | Task                                                                | Status | Notes                                                                             |
+| --- | ------------------------------------------------------------------- | ------ | --------------------------------------------------------------------------------- |
+| 0.1 | Fix per-thread action RNG progression (`SplitMix64&` ref, not copy) | [x]    | §7.1                                                                              |
+| 0.2 | Fix `RegretData::accumulateRegretDelta()` cache invalidation        | [x]    | §7.2; cache subsequently removed by Phase 3 task 3.9                              |
+| 0.3 | Execute exactly the requested work-unit count (partial final batch) | [x]    | §7.3; now measured in complete deal samples                                       |
+| 0.4 | Replace `preflop_hands_index_` with `sample_cursor_`                | [x]    | §7.4                                                                              |
+| 0.5 | Add `run()`-only timing in the postflop executable                  | [x]    | §6.4, §22                                                                         |
+| 0.6 | Direct regression tests against production code                     | [~]    | §16.1; direct `RegretData` delta/normalization tests retained                     |
+| 0.7 | Rebuild Release and capture corrected passive baseline              | [x]    | §6, §22; captured with Phase 1 run in `profiles/hollow-postflop-20260701-231056/` |
+
+
+
+
+### Phase 1 — low-risk allocation and ownership
+
+
+| #   | Task                                                       | Status | Notes |
+| --- | ---------------------------------------------------------- | ------ | ----- |
+| 1.1 | Lazy global `RegretData` via `try_emplace(key, n_actions)` | [x]    | §8.1  |
+| 1.2 | Lazy `MCCFRUpdate` construction                            | [x]    | §8.2  |
+| 1.3 | `StrategyKey(CardsClusterKey&&, const ActionHashKey&)`     | [x]    | §8.3  |
+| 1.4 | Cache immutable `ActionHashKey` hash                       | [x]    | §8.4  |
+| 1.5 | Non-owning `const HollowRoundNode*` traversal frames       | [x]    | §8.5  |
+| 1.6 | Scalar instant regret (drop temp vector)                   | [x]    | §8.6  |
+| 1.7 | Scalar terminal player-EV APIs                             | [x]    | §8.7  |
+
+
+
+
+### Phase 2 — persistent traversal frames
+
+
+| #   | Task                                                 | Status | Notes                                                               |
+| --- | ---------------------------------------------------- | ------ | ------------------------------------------------------------------- |
+| 2.1 | Explicit frame phases (Initialize / Traverse / Finalize) | [x] | §9.1                                                                |
+| 2.2 | Player key/strategy computed once per initialization | [x]    | §9.1                                                                |
+| 2.3 | Reuse frame capacity across samples                  | [x]    | §9.2                                                                |
+| 2.4 | Persistent per-thread worker object                  | [x]    | §9.3; `ParallelHollowMCCFRWorker` replaces `ParallelHollowMCCFRRun` |
+| 2.5 | Per-deal `(player, stage)` cards-key cache           | [x]    | §9.4                                                                |
+| 2.6 | One board + stage spans                              | [x]    | §9.5; span overloads on hot card/equity APIs                        |
+| 2.7 | Normalize into reusable frame storage                | [x]    | §9.6; shared non-allocating utility writes into frame buffer        |
+| 2.8 | One worker owns every target traversal for one deal  | [x]    | §9.3; board generation and keys remain thread-local                 |
+| 2.9 | Eager four-stage card-key generation per alive hand  | [x]    | §9.4; one river-key lookup yields all four prefix keys              |
+| 2.10 | Bit-mask community-card sampler in each worker      | [x]    | §9.5; reset/exclude/sample directly into the fixed board            |
+| 2.11 | Retain workers across `run()` calls                 | [x]    | §9.3; checkpoint-sized calls keep frame capacities and RNG streams  |
+
+
+
+### Phase 2.5 — deal-owned worker refinement and rebaseline
+
+
+| #     | Task                                                         | Status | Notes                                                                 |
+| ----- | ------------------------------------------------------------ | ------ | --------------------------------------------------------------------- |
+| 2.5.1 | Treat a complete deal as the worker/synchronization unit      | [x]    | §9.8; both heads-up target traversals share board and card-key data    |
+| 2.5.2 | Keep deal RNG and action RNG inside each persistent worker    | [x]    | §9.3, §9.8                                                           |
+| 2.5.3 | Remove redundant worker/traversal state and clarify lifecycle | [x]    | `TraversalFrame`: Initialize / TraverseChildren / Finalize            |
+| 2.5.4 | Capture a comparable 5M-target-traversal profile              | [x]    | Two 2.5M-deal repeats captured; §4.7                                  |
+| 2.5.5 | Capture a true 5M-deal / 10M-target scaling run               | [x]    | `profiles/hollow-postflop-20260705-165955/`; §4.7                      |
+
+
+
+
+### Phase 3 — append-only per-deal update records
+
+
+| #   | Task                                                                  | Status | Notes  |
+| --- | --------------------------------------------------------------------- | ------ | ------ |
+| 3.1 | Prove update-key uniqueness across every target traversal in one deal | [ ]    | §10.2  |
+| 3.2 | Replace each worker's per-deal hash map with a reusable record pool    | [ ]    | §10.1  |
+| 3.3 | Reduce worker-owned record spans without a `shared_ptr` map handoff    | [ ]    | §10.3  |
+| 3.4 | Preserve per-deal aggregation boundaries and deal reduction order      | [ ]    | §10.4  |
+| 3.5 | Instrument duplicates, record-pool growth, and reduction time          | [ ]    | §10.6  |
+| 3.6 | Benchmark the record refactor independently against Phase 2.5          | [ ]    | §10.6  |
+| 3.7 | Rewrite `EquityCalc` hot APIs around spans and clean up use            | [ ]    | §10.7  |
+| 3.8 | Optimize and integrate `LivePlayersIdx` into MCCFR workers             | [ ]    | §10.8  |
+| 3.9 | Trim `RegretData` to its two persistent sum vectors                    | [x]    | §10.9  |
+
+
+
+
+### Phase 4 — fixed-storage `CardsClusterKey`
+
+
+| #   | Task                                       | Status | Notes |
+| --- | ------------------------------------------ | ------ | ----- |
+| 4.1 | `array<uint32_t,4>` + observed-stage count | [ ]    | §11.1 |
+| 4.2 | Fixed canonical intermediate arrays        | [ ]    | §11.5 |
+| 4.3 | Snapshot compatibility tests               | [ ]    | §11.4 |
+
+
+
+
+### Phase 5 — dense action IDs and buckets
+
+
+| #   | Task                                     | Status | Notes |
+| --- | ---------------------------------------- | ------ | ----- |
+| 5.1 | Precompute action-key interning registry | [ ]    | §12.2 |
+| 5.2 | Bucketed CFR layout                      | [ ]    | §12.3 |
+| 5.3 | Load/save compatibility                  | [ ]    | §12.5 |
+
+
+
+
+### Phase 6 — persistent OpenMP region and batching
+
+
+| #   | Task                                       | Status | Notes |
+| --- | ------------------------------------------ | ------ | ----- |
+| 6.1 | Persistent `omp parallel` region           | [ ]    | §13.1 |
+| 6.2 | Configurable `samples_per_worker_per_sync` | [ ]    | §13.2 |
+| 6.3 | Convergence vs batch-size evaluation       | [ ]    | §13.2 |
+
+
+
+
+### Phase 7 — sharded synchronous reduction
+
+
+| #   | Task                                    | Status | Notes |
+| --- | --------------------------------------- | ------ | ----- |
+| 7.1 | Partition update records by shard       | [ ]    | §14.3 |
+| 7.2 | One-writer-per-shard parallel reduction | [ ]    | §14.3 |
+| 7.3 | Preserve same-key clamping semantics    | [ ]    | §14.4 |
+
+
+
+
+## 1. Purpose
+
+This document records the current performance baseline, explains the measured bottlenecks, and defines a staged optimisation plan for the parallel hollow MCCFR postflop solver.
+
+The central finding is that OpenMP active waiting originally hid the application bottlenecks. Setting `OMP_WAIT_POLICY=PASSIVE` removed most OpenMP spin time and exposed the current limiting costs:
+
+- frequent heap allocation and destruction;
+- repeated strategy-key construction, copying, hashing, and equality checks;
+- repeated canonical-card and cluster lookups;
+- atomic `shared_ptr` reference counting in the traversal stack;
+- repeated reconstruction of player-node intermediate state;
+- extremely fine-grained parallel batches and reductions.
+
+Correctness defects had to be fixed before performance changes could be compared. In particular, the original code replayed per-thread action RNG state, invalidated the wrong `RegretData` cache, rounded requested run counts upward, and advanced the joint-hand cursor in inconsistent units.
+
+## 2. Goals
+
+
+
+### 2.1 Correctness goals
+
+- Execute exactly the number of complete deal samples requested by the caller.
+- Run one target traversal for every alive player in each deal sample.
+- Give each traversal a new, deterministic action-sampling RNG state.
+- Visit joint hands and traversing players in a complete, reproducible sequence.
+- Invalidate the correct normalized-strategy cache after regret changes.
+- Preserve the current external-sampling MCCFR update equations.
+- Preserve CFR+ regret-clamping order unless an algorithmic change is explicitly approved.
+- Preserve snapshot compatibility unless a migration/versioning plan is added.
+
+
+
+### 2.2 Performance goals
+
+- Retain the passive OpenMP baseline or improve it; active waiting must not return as a dominant cost.
+- Eliminate avoidable per-node and per-sample heap allocations.
+- Construct each player-node strategy key and strategy at most once per traversal visit.
+- Remove traversal-time `shared_ptr` reference-count operations.
+- Reduce action-history hashing and copying from per-infoset work to initialization-time work.
+- Reuse worker scratch capacity across samples.
+- Make synchronization frequency measurable and configurable.
+- Keep optimisations generic across card-key implementations unless a specialized path is explicitly justified.
+
+
+
+### 2.3 Non-goals for the first stages
+
+- Changing the poker abstraction or cluster definitions.
+- Specializing the solver around one fixed flop.
+- Replacing the two-step canonical-ID/cluster-map architecture globally.
+- Introducing asynchronous or lock-free MCCFR updates before the synchronous implementation is correct and measured.
+- Changing checkpoint format without compatibility tests.
+- Treating a different allocator as a substitute for eliminating avoidable allocations.
+
+
+
+## 3. Reference implementation paths
+
+The current training entry point and hot implementation are:
+
+- `solver/src/exec/hollow/mccfr_track_postflop.cpp`
+- `solver/include/solver/mccfr/parallel_mccfr.h`
+- `solver/src/solver/mccfr/parallel_mccfr.cpp`
+- `solver/include/solver/straregy_key/strategy_key.h`
+- `solver/include/solver/straregy_key/action_hash_key.h`
+- `solver/src/solver/strategy_key/action_hash_key.cpp`
+- `solver/include/solver/straregy_key/cards_cluster_key.h`
+- `solver/src/solver/strategy_key/cards_cluster_key.cpp`
+- `solver/include/solver/round_cards/canonical_cards_cache.h`
+- `solver/src/solver/round_cards/canonical_cards_cache.cpp`
+- `extern/game_algorithms/include/abstract/regret_data/regret_data.h`
+- `extern/game_algorithms/src/abstract/regret_data/regret_data.cpp`
+
+Reference profiles:
+
+- `[profiles/hollow-postflop-llm.txt](profiles/hollow-postflop-llm.txt)`: original active-wait profile.
+- `[profiles/hollow-postflop-passive-llm.txt](profiles/hollow-postflop-passive-llm.txt)`: pre-Phase-1 passive-wait CPU profile (historical).
+- `[profiles/hollow-postflop-20260701-231056/](profiles/hollow-postflop-20260701-231056/)`: Phase 1 post-optimization run (`perf.data`, `perf-report.txt`, `metadata.txt`, solver output). Captured via `[benchmark_training.sh](benchmark_training.sh)`.
+- `[profiles/hollow-postflop-20260701-234836/](profiles/hollow-postflop-20260701-234836/)`: Phase 2 post-optimization run (same script and workload as Phase 1).
+- `[profiles/hollow-postflop-20260705-161306/](profiles/hollow-postflop-20260705-161306/)`: Phase 2.5 first repeat: 2.5M complete deals / 5M target traversals.
+- `[profiles/hollow-postflop-20260705-161508/](profiles/hollow-postflop-20260705-161508/)`: Phase 2.5 second repeat. The attempted `--iterations 5000000` script argument was ignored, so this is also 2.5M deals / 5M target traversals.
+- `[profiles/hollow-postflop-20260705-165549/](profiles/hollow-postflop-20260705-165549/)`: Phase 2.5 measured baseline: 2.5M deals / 5M targets, plus five clean timing runs.
+- `[profiles/hollow-postflop-20260705-165955/](profiles/hollow-postflop-20260705-165955/)`: Phase 2.5 scaling profile: 5M deals / 10M targets, plus five clean timing runs.
+
+
+
+## 4. Current performance baseline
+
+The active and passive measurements used the same reference postflop workload. Future baselines must record the exact executable, arguments, commit/worktree identity, thread count, CPU affinity, environment variables, and whether startup/precomputation/checkpoint time is included.
+
+### 4.1 End-to-end and CPU counters
+
+
+| Metric                 | Active OpenMP waiting | `OMP_WAIT_POLICY=PASSIVE` | Change                        |
+| ---------------------- | --------------------- | ------------------------- | ----------------------------- |
+| Total elapsed time     | 153.902 s             | 54.668 s                  | 2.82x faster                  |
+| Main-loop elapsed time | 142.405 s             | 43.374 s                  | 3.28x faster                  |
+| Task clock             | 2,090 s               | 247.9 s                   | 8.43x lower                   |
+| Average CPUs utilized  | 13.581                | 4.534                     | Workers sleep instead of spin |
+| CPU cycles             | 8.76 T                | 0.983 T                   | 8.91x lower                   |
+| Instructions           | 1.52 T                | 1.255 T                   | 17.4% lower                   |
+| Instructions per cycle | 0.17                  | 1.28                      | 7.53x higher                  |
+| Context switches       | approximately 312 K   | approximately 9.38 M      | approximately 30x higher      |
+| CPU migrations         | approximately 2,196   | approximately 161 K       | approximately 73x higher      |
+
+
+Interpretation:
+
+- Active waiting burned CPU while the main thread reduced update maps and destroyed temporary data.
+- Passive waiting fixed the immediate spin problem and is the correct reference configuration for the current implementation.
+- The very high passive context-switch count shows that synchronization remains far too frequent. Sleeping workers are repeatedly parked and awakened.
+- The passive result is now limited mainly by application work rather than `libgomp`.
+
+
+
+### 4.2 Profile quality
+
+
+| Profile         | Samples | Lost samples |
+| --------------- | ------- | ------------ |
+| Active waiting  | 715 K   | 3,703        |
+| Passive waiting | 121 K   | 0            |
+
+
+The passive profile has no lost samples and is the primary source for hot-path prioritization.
+
+### 4.3 Active-wait hotspots
+
+The two largest symbols in the active profile are anonymous `libgomp` offsets:
+
+
+| Symbol                        | CPU sample share |
+| ----------------------------- | ---------------- |
+| `libgomp.so` offset `0x256c2` | 37.61%           |
+| `libgomp.so` offset `0x258a2` | 26.06%           |
+| Combined                      | 63.67%           |
+
+
+Including smaller nearby `libgomp` offsets, OpenMP waiting accounted for roughly 70% of sampled CPU time. This is why application hotspots were difficult to see before passive waiting.
+
+### 4.4 Passive-wait hotspots
+
+
+| Symbol                                                    | CPU sample share | Primary cause                                        |
+| --------------------------------------------------------- | ---------------- | ---------------------------------------------------- |
+| `malloc`                                                  | 10.65%           | Vector/map/key/update allocation                     |
+| `ParallelHollowMCCFRRun::processPlayerNode()`             | 8.47%            | Repeated key/strategy work and ownership traffic     |
+| `_int_free`                                               | 8.01%            | Destruction of vectors, keys, update maps            |
+| `cfree`                                                   | 6.72%            | Destruction of vectors, keys, update maps            |
+| `ParallelHollowMCCFRRun::processOpponentNode()`           | 4.97%            | Key lookup, sampling, ownership traffic              |
+| `ParallelHollowMCCFRRun::processNode()`                   | 4.74%            | `shared_ptr` casts/refcounts and dispatch            |
+| `CardsClusterMap::getClusterByKey()`                      | 4.55%            | Stage cluster-map lookups                            |
+| `SinglePlayerCanonCache::getCanonicalIdsObservedStages()` | 4.08%            | Intermediate vectors and map lookups                 |
+| `SinglePlayerCanonCache::getIntermKeysObservedStages()`   | 3.55%            | Intermediate vectors and key computation             |
+| `ActionHashKey::getHash()`                                | 3.53%            | Rehashing immutable nested action vectors            |
+| `memcmp`                                                  | 3.51%            | Vector-backed key equality                           |
+| `_int_malloc`                                             | 3.30%            | Heap allocation internals                            |
+| `CardsClusterKey::operator==()`                           | 2.89%            | Vector comparison                                    |
+| `memmove`                                                 | 2.27%            | Vector growth/copying                                |
+| `operator new`                                            | 1.69%            | Heap allocation                                      |
+| `CardsClusterKeyFromCanonCache::getClusterCardsKey()`     | 1.47%            | Full cards-key construction                          |
+| `ParallelHollowMCCFRRun::finalizeTopStackNode()`          | 1.45%            | Stack/frame destruction and child-value growth       |
+| `strategy_utils::normalizeStrategy()`                     | 1.43%            | Allocating normalized strategy vectors               |
+| `CanonicalFormCards::pow52()`                             | 1.41%            | Repeated small exponent computations/calls           |
+| `malloc_consolidate`                                      | 1.04%            | Allocator churn/fragmentation                        |
+| `libgomp`                                                 | 0.13%            | No longer a direct CPU hotspot under passive waiting |
+
+
+At least 28.68% is directly attributed to `malloc`, `_int_free`, `cfree`, and `_int_malloc`. Including `new`, `delete`, allocator consolidation, and allocation-related copying, approximately one-third of passive CPU time is associated with dynamic-memory churn.
+
+The named card/action key pipeline accounts for roughly another 20–25% when canonical lookup, cluster lookup, hashing, equality, and comparison symbols are considered together.
+
+### 4.5 Phase 1 post-optimization baseline (2026-07-01)
+
+Captured after Phase 0 correctness fixes and Phase 1 allocation/ownership changes, using `[benchmark_training.sh](benchmark_training.sh)` with `BUILD_DIR=build-release`, `ITERATIONS=5000000`, `THREADS=16`, `FLOP=As6h7c`, `STACK=20`, passive OpenMP settings, and `perf record -F 499 -e cycles:u --call-graph dwarf,8192`.
+
+**Important:** this run combines corrected Phase 0 behavior and Phase 1 optimizations. There is no separate “corrected Phase 0 only” wall-clock measurement; comparisons below use the historical passive profile from §4.4 as the reference point.
+
+#### 4.5.1 Run configuration
+
+
+| Field             | Value                                                                                     |
+| ----------------- | ----------------------------------------------------------------------------------------- |
+| Profile directory | `profiles/hollow-postflop-20260701-231056/`                                               |
+| Binary            | `build-release/bin/hollow_mccfr_track_postflop_solver_exec`                               |
+| Iterations        | 5,000,000 (exact)                                                                         |
+| Threads           | 16                                                                                        |
+| Flop              | `As6h7c`                                                                                  |
+| Stack             | 20 bb                                                                                     |
+| Clusters          | `data/clusters`                                                                           |
+| Equity data       | `data/final_mph`                                                                          |
+| CPU               | 11th Gen Intel Core i7-11800H, 16 logical cores                                           |
+| OpenMP            | `OMP_WAIT_POLICY=PASSIVE`, `OMP_DYNAMIC=FALSE`, `OMP_PLACES=cores`, `OMP_PROC_BIND=close` |
+
+
+
+
+#### 4.5.2 Wall-clock and solver counters
+
+
+| Metric                            | Historical passive (§4.4) | Phase 1 (2026-07-01)         | Change                   |
+| --------------------------------- | ------------------------- | ---------------------------- | ------------------------ |
+| Main-loop elapsed                 | 43.374 s                  | 38.810 s                     | 1.12× faster (−10.5%)    |
+| `ParallelHollowMCCFR::run()` only | not recorded              | 38.242 s                     | —                        |
+| Total elapsed (end-to-end)        | 54.668 s                  | ~58.3 s (startup + training) | not directly comparable¹ |
+| Traversals                        | 5,000,000 (assumed)       | 5,000,000                    | exact                    |
+| Throughput (`run()` only)         | ~115 k/s²                 | 130,487/s                    | +13.2%                   |
+| Infosets touched                  | not recorded              | 776,789                      | —                        |
+| Actions                           | not recorded              | 1,640,589                    | —                        |
+| PosR+/IS                          | not recorded              | 37.57                        | —                        |
+| Max regret                        | not recorded              | 3317.27                      | —                        |
+
+
+¹ Phase 1 startup dominated by data loading: cluster map 6.782 s, equity init 12.664 s, canonical cache 0.040 s, equity cache 0.588 s, tree build 0.001 s.
+
+² Historical throughput estimated as 5,000,000 / 43.374 s.
+
+#### 4.5.3 Profile quality and CPU counters
+
+
+| Profile            | Samples | Lost samples | Event count (approx.) | Sample window |
+| ------------------ | ------- | ------------ | --------------------- | ------------- |
+| Historical passive | 121 K   | 0            | 848.8 B cycles        | not recorded  |
+| Phase 1            | 105 K   | 0            | 708.1 B cycles        | 60.2 s        |
+
+
+Phase 1 consumed ~16.6% fewer sampled cycles for the profiled window, consistent with faster training.
+
+#### 4.5.4 Flat-symbol comparison (`perf report --no-children`)
+
+Compare like-for-like using flat overhead (self) symbols. Phase 1 numbers regenerated from `profiles/hollow-postflop-20260701-231056/perf.data`.
+
+
+| Symbol                                                    | Historical passive          | Phase 1                      | Δ           |
+| --------------------------------------------------------- | --------------------------- | ---------------------------- | ----------- |
+| `malloc`                                                  | 10.65%                      | 10.33%                       | −0.32 pp    |
+| `_int_free`                                               | 8.01%                       | 9.47%                        | +1.46 pp    |
+| `cfree`                                                   | 6.72%                       | 8.11%                        | +1.39 pp    |
+| `_int_malloc`                                             | 3.30%                       | 4.06%                        | +0.76 pp    |
+| `operator new`                                            | 1.69%                       | 1.73%                        | +0.04 pp    |
+| **Direct allocator sum**                                  | **31.4%**                   | **34.9%**                    | **+3.5 pp** |
+| `ParallelHollowMCCFRRun::processPlayerNode()`             | 8.47%                       | 5.28%                        | −3.19 pp    |
+| `ParallelHollowMCCFRRun::processOpponentNode()`           | 4.97%                       | 2.72%                        | −2.25 pp    |
+| `ParallelHollowMCCFRRun::processNode()`                   | 4.74%                       | 1.04%                        | −3.70 pp    |
+| `ActionHashKey::getHash()`                                | 3.53%                       | 0.10%                        | −3.43 pp    |
+| `CardsClusterMap::getClusterByKey()`                      | 4.55%                       | 0.10%                        | −4.45 pp³   |
+| `SinglePlayerCanonCache::getCanonicalIdsObservedStages()` | 4.08%                       | 5.06%                        | +0.98 pp    |
+| `SinglePlayerCanonCache::getIntermKeysObservedStages()`   | 3.55%                       | 4.63%                        | +0.98 pp    |
+| `CardsClusterKeyFromCanonCache::getClusterCardsKey()`     | 1.47%                       | 1.65%                        | +0.18 pp    |
+| `CardsClusterKey::operator==()`                           | 2.89%                       | 3.56%                        | +0.67 pp    |
+| `memcmp`                                                  | 3.51%                       | 4.33%                        | +0.82 pp    |
+| `strategy_utils::normalizeStrategy()`                     | 1.43%                       | 1.71%                        | +0.28 pp    |
+| `ParallelHollowMCCFRRun::finalizeTopStackNode()`          | 1.45%                       | 0.79%                        | −0.66 pp    |
+| `shared_ptr` traversal traffic⁴                           | ~3–4% (call-tree)           | absent from top flat symbols | removed     |
+| Per-run `try_emplace` (lazy update)⁵                      | ~1.2% (eager `MCCFRUpdate`) | ~0.7% flat                   | reduced     |
+
+
+³ Stage-specific cluster lookups now appear separately: flop 1.52%, turn 1.96%, river 2.41% (combined ~5.9%).
+
+⁴ Pre-Phase-1 `shared_ptr<HollowRoundNode>` / `shared_ptr<HollowActionNode>` refcount traffic under `processNode()` and `processPlayerNode()` no longer appears in the Phase 1 top profile.
+
+⁵ Phase 1 uses `try_emplace(key, n_actions)`; flat overhead for the new signature is ~0.71%.
+
+#### 4.5.5 Phase 1 interpretation
+
+**Measured wins (Phase 1 acceptance):**
+
+- Training-only wall time improved by **11.8%** (38.242 s vs 43.374 s reference main loop), meeting the §8.8 working target of 10–20%.
+- `ActionHashKey::getHash()` dropped from a top hotspot (3.53%) to noise (0.10%) after cached hashes.
+- Traversal dispatch/refcount overhead fell sharply: `processNode()` −3.7 pp, combined player/opponent node self overhead −5.4 pp after raw traversal pointers.
+- `finalizeTopStackNode()` self overhead halved (−0.66 pp), consistent with scalar instant regret and lighter frame teardown.
+
+**Still dominant after Phase 1:**
+
+- Direct allocator symbols remain ~35% of flat CPU samples; canonical intermediate vectors (`getIntermKeysObservedStages`, `getCanonicalIdsObservedStages`) and key equality (`CardsClusterKey::operator==`, `memcmp`) are now the clearest visible bottlenecks.
+- Canonical + cluster path: ~17% combined flat overhead (§4.5.4 footnote 3), up slightly in *share* because removed hotspots no longer dilute the profile.
+- Per-traversal update-map insertion and `ActionHashKey` copy on `StrategyKey` construction still show up under `malloc` call chains (action-vector copies during `try_emplace`).
+
+**Next optimization priority (Phase 2):** persistent traversal frames and per-sample `(player, stage)` cards-key caching (§9.1–§9.4) to stop repeated canonical/key work within a single traversal visit. **Done — see §4.6.**
+
+### 4.6 Phase 2 post-optimization baseline (2026-07-01)
+
+Captured after Phase 2 persistent traversal frames (`ParallelHollowMCCFRWorker`), using the same `[benchmark_training.sh](benchmark_training.sh)` configuration as §4.5.
+
+#### 4.6.1 Run configuration
+
+
+| Field             | Value                                                                                     |
+| ----------------- | ----------------------------------------------------------------------------------------- |
+| Profile directory | `profiles/hollow-postflop-20260701-234836/`                                               |
+| Binary            | `build-release/bin/hollow_mccfr_track_postflop_solver_exec`                               |
+| Iterations        | 5,000,000 (exact)                                                                         |
+| Threads           | 16                                                                                        |
+| Flop              | `As6h7c`                                                                                  |
+| Stack             | 20 bb                                                                                     |
+| Clusters          | `data/clusters`                                                                           |
+| Equity data       | `data/final_mph`                                                                          |
+| OpenMP            | `OMP_WAIT_POLICY=PASSIVE`, `OMP_DYNAMIC=FALSE`, `OMP_PLACES=cores`, `OMP_PROC_BIND=close` |
+
+
+
+
+#### 4.6.2 Wall-clock and solver counters
+
+
+| Metric                            | Phase 1 (§4.5) | Phase 2 (2026-07-01) | Change                    |
+| --------------------------------- | -------------- | -------------------- | ------------------------- |
+| Main-loop elapsed                 | 38.810 s       | 25.603 s             | 1.52× faster (−34.0%)     |
+| `ParallelHollowMCCFR::run()` only | 38.242 s       | **25.037 s**         | **1.53× faster (−34.5%)** |
+| Traversals                        | 5,000,000      | 5,000,000            | exact                     |
+| Throughput (`run()` only)         | 130,487/s      | **199,696/s**        | +53.0%                    |
+| Infosets touched                  | 776,789        | 776,323              | −0.06%                    |
+| Actions                           | 1,640,589      | 1,639,722            | −0.05%                    |
+| PosR+/IS                          | 37.57          | 37.74                | +0.17                     |
+| Max regret                        | 3317.27        | 3420.72              | +3.1%                     |
+
+
+Relative to the historical passive main loop (43.374 s, §4.4), Phase 2 training-only time is **42.3% faster**.
+
+#### 4.6.3 Profile quality and CPU counters
+
+
+| Profile | Samples | Lost samples | Event count (approx.) |
+| ------- | ------- | ------------ | --------------------- |
+| Phase 1 | 105 K   | 0            | 708.1 B cycles        |
+| Phase 2 | 68 K    | 0            | 433.1 B cycles        |
+
+
+Phase 2 consumed ~38.8% fewer sampled cycles for the profiled window, consistent with faster training.
+
+#### 4.6.4 Flat-symbol comparison (`perf report --no-children`)
+
+Compare like-for-like using flat overhead (self) symbols. Phase 2 numbers from `profiles/hollow-postflop-20260701-234836/perf.data`.
+
+
+| Symbol                                                    | Phase 1   | Phase 2    | Δ                                       |
+| --------------------------------------------------------- | --------- | ---------- | --------------------------------------- |
+| `malloc`                                                  | 10.33%    | 7.77%      | −2.56 pp                                |
+| `_int_free`                                               | 9.47%     | 7.32%      | −2.15 pp                                |
+| `cfree`                                                   | 8.11%     | 5.27%      | −2.84 pp                                |
+| `_int_malloc`                                             | 4.06%     | 6.27%      | +2.21 pp                                |
+| `operator new`                                            | 1.73%     | 1.16%      | −0.57 pp                                |
+| **Direct allocator sum**                                  | **34.9%** | **~26.8%** | **−8.1 pp**                             |
+| `ParallelHollowMCCFRRun::processPlayerNode()`             | 5.28%     | absent     | removed                                 |
+| `ParallelHollowMCCFRRun::processOpponentNode()`           | 2.72%     | absent     | removed                                 |
+| `ParallelHollowMCCFRWorker::enterPlayerNode()`            | absent    | 1.72%      | new hot path                            |
+| `ParallelHollowMCCFRWorker::enterOpponentNode()`          | absent    | 3.28%      | new hot path                            |
+| `ParallelHollowMCCFRWorker::normalizeRegretSumStrategy()` | absent    | 2.80%      | replaces allocating `normalizeStrategy` |
+| `SinglePlayerCanonCache::getCanonicalIdsObservedStages()` | 5.06%     | 3.29%      | −1.77 pp                                |
+| `SinglePlayerCanonCache::getIntermKeysObservedStages()`   | 4.63%     | 1.24%      | −3.39 pp                                |
+| `strategy_utils::normalizeStrategy()`                     | 1.71%     | absent     | removed                                 |
+| `CardsClusterKey::operator==()`                           | 3.56%     | 5.38%      | +1.82 pp                                |
+| `memcmp`                                                  | 4.33%     | 6.15%      | +1.82 pp                                |
+| `CardsClusterMap::getRiverClusterByKey()`                 | 2.41%     | 3.39%      | +0.98 pp                                |
+
+
+
+
+#### 4.6.5 Phase 2 interpretation
+
+**Measured wins (Phase 2 acceptance):**
+
+- Training-only wall time improved by **34.5%** vs Phase 1 (25.037 s vs 38.242 s), exceeding the §9.7 working target of 15–30%.
+- Repeated per-visit canonical work dropped sharply: `getIntermKeysObservedStages` −3.4 pp, `getCanonicalIdsObservedStages` −1.8 pp, consistent with per-sample `(player, stage)` cards-key caching.
+- Old traversal hot spots removed: `processPlayerNode()` / `processOpponentNode()` no longer appear; work moved to one-shot `enterPlayerNode()` / `enterOpponentNode()` under `ParallelHollowMCCFRWorker`.
+- Allocating `strategy_utils::normalizeStrategy()` removed; in-frame normalization via `getRegretSum()` + reusable buffer avoids mutating shared `RegretData` strategy caches from worker threads.
+- Direct allocator flat share fell ~8 pp (34.9% → ~26.8%).
+
+**Still dominant after Phase 2:**
+
+- `CardsClusterKey::operator==()` and `memcmp` rose in *share* (now ~5.4% + ~6.2%) because CFR hash-map lookups still compare full cluster keys on every frame initialization.
+- Cluster map stage lookups (`getRiverClusterByKey`, `getTurnClusterByKey`) remain ~5% combined.
+- Per-traversal update-map insertion (`getOrCreateUpdate`, `prepare_insert`) still visible (~2% combined).
+- Cache hit/miss counters not yet instrumented (§17); acceptance inferred from profile shape only.
+
+**Next optimization priority (Phase 3):** append-only per-deal update records (§10) to remove the worker's per-deal hash-map work, then fixed-storage `CardsClusterKey` (§11) to cut equality and copy cost on CFR lookups.
+
+### 4.7 Phase 2.5 deal-owned worker baseline (2026-07-05)
+
+Phase 2.5 makes one persistent worker own a complete deal: it samples one board, prepares card keys once for both alive players, runs both target-player traversals, and then publishes the combined update data. In this heads-up workload, 2.5M deal samples therefore execute 5M target traversals and are directly comparable with the earlier 5M-traversal profiles.
+
+Four profiles were captured. The first two (`161306`, `161508`) both contain 2.5M deals / 5M target traversals because the old wrapper ignored the second invocation's `--iterations 5000000` argument. After fixing argument parsing, `165549` repeated the comparable 2.5M-deal workload with five clean timing runs and `165955` captured a true 5M-deal / 10M-target scaling run with five clean timings. The wrapper stores profiled console output in `run.log`, end-to-end clean timings in `clean-run-times.txt`, and flat self-overhead in `perf-report-flat.txt`.
+
+#### 4.7.1 Profiled run timing
+
+
+| Profile  | Deals | Target traversals | Main loop | `run()` only | Target/s | Notes                                      |
+| -------- | ----- | ----------------- | --------- | ------------ | -------- | ------------------------------------------ |
+| `234836` | —¹    | 5.0M              | 25.603 s  | 25.037 s     | 199,696  | Phase 2 reference                          |
+| `161306` | 2.5M  | 5.0M              | 21.149 s  | 20.668 s     | 241,920  | Initial Phase 2.5 profile                  |
+| `161508` | 2.5M  | 5.0M              | 22.060 s  | 21.592 s     | 231,567  | Repeat; attempted 5M wrapper flag ignored  |
+| `165549` | 2.5M  | 5.0M              | 19.961 s  | 19.488 s     | 256,568  | Current comparable profile                 |
+| `165955` | 5.0M  | 10.0M             | 34.491 s  | 33.973 s     | 294,351  | Corrected 5M-deal scaling profile          |
+
+
+¹ The Phase 2 executable counted one target traversal per iteration. Its 5M iterations are comparable by target-traversal count, but not by deal ownership.
+
+The profiled process is slower than an unprofiled run, so acceptance timing uses the clean repetitions below rather than `perf record` wall time.
+
+#### 4.7.2 Clean timing repetitions
+
+`ParallelHollowMCCFR::run()` timing is emitted by the executable and excludes cluster/equity loading, tree construction, cache precomputation, metrics, and snapshot writing.
+
+
+| Workload                | Run 1   | Run 2   | Run 3   | Run 4   | Run 5   | Mean     | Median     | Target/s at mean |
+| ----------------------- | ------- | ------- | ------- | ------- | ------- | -------- | ---------- | ---------------- |
+| 2.5M deals / 5M targets | 18.570s | 18.727s | 18.643s | 20.372s | 16.129s | 18.488 s | **18.643 s** | 270,443          |
+| 5M deals / 10M targets  | 31.181s | 30.902s | 32.520s | 32.776s | 32.468s | 31.969 s | **32.468 s** | 312,799          |
+
+
+The comparable 5M-target median is **25.5% faster** than Phase 2 (18.643 s vs 25.037 s), with median throughput of 268,197 target traversals/s. The short workload is noisy (16.129–20.372 s; sample standard deviation 1.517 s), so its median is a safer baseline than its best or mean.
+
+Doubling work to 10M target traversals takes 1.729× the mean training time rather than 2× and raises mean throughput by **15.7%**. The profiled longer run still grows the solution from 777,642 to 840,511 infosets (1,642,343 to 1,771,370 actions), so the gain is not caused by processing a smaller final map. It is plausible amortization: later training performs more lookups against already-created infosets and spreads fixed per-run/worker setup over more traversals. It should not be interpreted as a 15.7% algorithmic speedup at equal solver state.
+
+The wrapper's `/usr/bin/time` rows measure the **whole process**, not training alone:
+
+
+| Workload                | End-to-end runs (s)                      | Mean end-to-end | Mean deals/s |
+| ----------------------- | ---------------------------------------- | --------------- | ------------ |
+| 2.5M deals / 5M targets | 30.22, 30.59, 30.44, 32.11, 27.93      | 30.258 s        | 82,623       |
+| 5M deals / 10M targets  | 43.14, 42.37, 44.17, 44.53, 44.25      | 43.692 s        | 114,437      |
+
+
+#### 4.7.3 Profile quality
+
+
+| Profile  | Samples | Lost samples | Event count (approx.) | Full process sample window |
+| -------- | ------- | ------------ | --------------------- | -------------------------- |
+| `234836` | 68 K    | 0            | 433.1 B cycles        | 36.839 s                   |
+| `161306` | 51 K    | 0            | 330.7 B cycles        | 42.707 s                   |
+| `161508` | 52 K    | 0            | 328.9 B cycles        | 37.507 s                   |
+| `165549` | 49 K    | 0            | 325.6 B cycles        | 41.266 s                   |
+| `165955` | 94 K    | 0            | 626.6 B cycles        | 45.618 s                   |
+
+
+The full-process window includes cluster/equity loading and cache setup, which varied substantially between repeats; use the executable's `run()` timing for training throughput.
+
+#### 4.7.4 Flat-profile interpretation
+
+The corrected 2.5M- and 5M-deal profiles have a stable shape:
+
+- direct allocator symbols (`malloc`, `_int_malloc`, `_int_free`, `cfree`, `operator new`) total **25.8%** at 2.5M deals and **26.3%** at 5M deals; allocation remains the largest combined cost;
+- `CardsClusterKey::operator==()` plus `memcmp` rises from **11.7%** to **13.1%** at the longer run, confirming that full key comparison becomes more prominent as the CFR map grows;
+- opponent-frame initialization rises from 3.66% to 4.16%, while active-frame finalization remains ~2.7%; call chains attribute much of this work to CFR lookup/equality and `StrategyKey`/`ActionHashKey` copying;
+- river/turn cluster lookups rise slightly from 2.51%/1.34% to 2.69%/1.52%; canonical-ID generation stays at 2.12%;
+- strategy normalization rises from 2.08% to 2.29%; per-deal update-map `prepare_insert` remains ~1.7%;
+- startup-only equity-precompute share falls from 2.02% to 1.01% when work doubles, demonstrating why flat percentages and whole-process event counts must not replace run-only timing.
+
+The call graph and flat report agree: Phase 3 should remove the per-sample update hash map and its key/vector allocations; Phase 4 should then compact `CardsClusterKey` equality/storage. Action-history copying during frame-key construction is also visible beneath `malloc`, supporting the later action-bucket design.
+
+## 5. Current code-path diagnosis
+
+
+
+### 5.1 Parallel batch granularity
+
+`ParallelHollowMCCFR::run()` currently sets:
+
+```cpp
+size_t n_runs_on_thread_per_join = 1;
+```
+
+Each cycle then:
+
+1. allocates a vector of per-run update maps;
+2. creates an OpenMP `parallel for`;
+3. executes one traversal per worker;
+4. leaves the parallel region;
+5. serially reduces every per-run update map;
+6. destroys all temporary maps and their nested keys/vectors;
+7. repeats.
+
+For `R` traversals and `T` threads, this creates approximately `R / T` fork/join/reduction cycles. Passive waiting prevents spinning, but it replaces that spin with millions of context switches.
+
+### 5.2 Repeated player-node work
+
+`processPlayerNode()` is re-entered for the same stack frame before each child and again after each child completes. On every re-entry it currently reconstructs:
+
+- the `CardsClusterKey`;
+- the complete `StrategyKey`;
+- the action-key copy;
+- the combined hash;
+- the CFR map lookup;
+- the normalized strategy vector.
+
+For a player node with `N` children, most of this work is performed approximately `N + 1` times even though the global CFR data is immutable for the entire parallel batch.
+
+### 5.3 Heap-backed keys
+
+`CardsClusterKey` stores only one to four cluster IDs but owns a `vector<uint32_t>`.
+
+`ActionHashKey` owns `RoundActions`, currently an `array<vector<int>, 4>`. Copying an action key can therefore allocate and copy up to four vectors.
+
+`StrategyKey(const CK&, const AK&)` copies both components. A newly returned temporary `CardsClusterKey` is copied instead of moved into the lookup key.
+
+Both key components recompute their hashes by walking their owned vectors.
+
+### 5.4 Canonical/cluster pipeline
+
+For each cards-key construction, the current path creates or grows several temporary vectors:
+
+1. intermediate keys for observed stages;
+2. base-52 board coefficients;
+3. canonical IDs;
+4. cluster IDs;
+5. the final vector stored by `CardsClusterKey`;
+6. another vector copy when constructing `StrategyKey`.
+
+The same `(player, stage)` cards key is then recomputed at multiple betting nodes during one traversal.
+
+### 5.5 Traversal ownership
+
+Each traversal stack frame owns a `shared_ptr<HollowRoundNode>`. Static pointer casts, stack pushes, and frame destruction increment and decrement atomic reference counts.
+
+The tree is immutable during training and is already owned by the solver root. Traversal frames do not need ownership.
+
+### 5.6 Update storage
+
+Each traversal allocates a `shared_ptr<UpdateData>`, where `UpdateData` is a flat hash map from the full strategy key to two `vector<double>` deltas.
+
+Insertion eagerly constructs both vectors even if the per-run key already exists. Global reduction eagerly constructs a complete `RegretData` temporary before `try_emplace`, even when the global infoset already exists.
+
+At the time of the baseline, `RegretData(int)` initialized five separate vectors, so an unsuccessful insertion attempt was expensive. Phase 3 task 3.9 later reduced the stored object to the two authoritative sum vectors (§10.9).
+
+### 5.7 Board and terminal temporaries
+
+Every run constructs separate community-card vectors for preflop, flop, turn, river, and showdown prefixes.
+
+Fold and showdown terminal processing create complete payoff/equity vectors even though the traversal requests one player's scalar utility.
+
+## 6. Required benchmark discipline
+
+Every phase must use the same reproducible benchmark protocol.
+
+### 6.1 Release build
+
+```bash
+cmake -S . -B build-release -DCMAKE_BUILD_TYPE:STRING=Release
+cmake --build build-release --config Release -j16
+```
+
+Do not compare debug, RelWithDebInfo, and Release results as equivalent baselines.
+
+### 6.2 Runtime environment
+
+The current implementation should be benchmarked with at least:
+
+```bash
+OMP_WAIT_POLICY=PASSIVE
+OMP_DYNAMIC=FALSE
+OMP_PLACES=cores
+OMP_PROC_BIND=close
+```
+
+`OMP_NUM_THREADS` must be recorded explicitly. Benchmark both the physical-core count and selected lower thread counts; more sleeping workers may not improve throughput.
+
+### 6.3 Required benchmark records
+
+Record for every run:
+
+- source revision or worktree label;
+- compiler and compiler version;
+- build type and relevant flags;
+- CPU model, NUMA topology, and physical/logical core counts;
+- exact CLI arguments;
+- exact requested/actual deal-sample counts and derived target-traversal counts;
+- random seed;
+- OpenMP environment variables;
+- precompute time;
+- training-only time;
+- checkpoint time;
+- total elapsed time;
+- infosets and actions produced;
+- peak resident memory;
+- task clock, cycles, instructions, IPC;
+- context switches and CPU migrations;
+- top CPU symbols;
+- allocation count/bytes if an allocation profiler is available.
+
+
+
+### 6.4 Timing boundaries
+
+The executable currently includes checkpoint serialization and metric scanning in or around its main-loop timings. Add or retain separate timers for:
+
+1. initialization and data loading;
+2. canonical precomputation;
+3. equity precomputation;
+4. tree construction/loading;
+5. `ParallelHollowMCCFR::run()` only;
+6. snapshot serialization;
+7. metric calculation.
+
+Training throughput must be reported using the `run()`-only timer.
+
+### 6.5 Repetition
+
+- Run each benchmark at least three times.
+- Report median and range, not only the best result.
+- Warm filesystem caches consistently or explicitly measure cold and warm cases separately.
+- Keep CPU frequency/power policy stable.
+- Re-profile after every structural phase; do not assume a removed hotspot remains important.
+
+
+
+## 7. Phase 0: correctness prerequisites
+
+No optimization benchmark is trustworthy until this phase is complete.
+
+### 7.1 Advance worker action RNG state
+
+Original defect (Phase 0): `ParallelHollowMCCFRRun` copied the per-thread `SplitMix64`. Every traversal handled by one thread started action sampling from the same RNG state.
+
+Phase 0 minimal correction (superseded by Phase 2):
+
+- accept `rng::SplitMix64&` in the run-object constructor;
+- store `rng::SplitMix64& rng_`;
+- continue passing `thread_rngs[thread_idx]`;
+- document that each worker exclusively owns and advances its RNG state.
+
+Longer-term correction: a persistent worker object should own its RNG directly. **Done in Phase 2** — `ParallelHollowMCCFRWorker` owns `action_rng_` by value (§9.3), while its `CardSampler` owns the independent deal RNG.
+
+Tests:
+
+- two consecutive samples on one worker must consume different action random values;
+- repeating the complete run with the same seed and deterministic scheduling must reproduce results;
+- changing thread count may change the sampling stream, but must not replay the same per-thread prefix for every sample.
+
+
+
+### 7.2 Invalidate the correct `RegretData` cache
+
+Original defect: `accumulateRegretDelta()` changed `regret_sum_` but set `cumulative_strategy_uptodate_ = false`.
+
+Required correction:
+
+```cpp
+regret_sum_strategy_uptodate_ = false;
+```
+
+The cumulative-strategy cache was unaffected by a regret-only update. Phase 3 task 3.9 later removed both normalized caches and their invalidation state entirely (§10.9).
+
+Test:
+
+1. construct non-uniform regret data;
+2. call the non-const cached `getRegretSumStrategy()`;
+3. apply a regret delta that changes the normalized strategy;
+4. call `getRegretSumStrategy()` again;
+5. verify that the result reflects the new regrets.
+
+
+
+### 7.3 Execute exactly the requested number of work units
+
+Original defect: `run()` rounded `n_runs` upward to a complete OpenMP batch while the caller reported and snapshotted the originally requested count.
+
+Required correction:
+
+- preserve the caller's requested count;
+- compute a full-batch count and a final partial-batch size;
+- execute `min(batch_size, remaining)` in each cycle;
+- size update storage to the current batch;
+- advance counters by actual executed work units only;
+- when `mp == false`, use one logical worker unless explicitly testing synchronous serial batches.
+
+At the time of the Phase 0 fix, one work unit meant one target-player traversal. After the deal-owned worker refinement in §9.3, one work unit means one complete deal sample and contains `n_alive_players` target traversals. Partial OpenMP batches remain exact in deal-sample units; a deal is never split across synchronization cycles.
+
+Tests:
+
+- requests of `1`, `T - 1`, `T`, `T + 1`, and nonmultiples of `T` execute exactly that many deal samples;
+- every deal sample executes each alive target player exactly once;
+- snapshot iteration numbers equal actual completed deal samples;
+- zero runs either perform no work or are rejected consistently.
+
+
+
+### 7.4 Replace the inconsistent joint-hand cursor
+
+The original code divided a local traversal index by `n_alive_players` to choose the joint hand, but advanced `preflop_hands_index_` by raw traversal count. The deal-owned schedule now uses one monotonic `training_index_` per complete deal and selects the joint hand directly from that deal index.
+
+Use one persistent sample cursor:
+
+```cpp
+size_t sample_cursor_ = 0;
+```
+
+For local batch index `i`:
+
+```cpp
+const size_t sample_idx = sample_cursor_ + i;
+const size_t alive_player_pos = sample_idx % n_alive_players;
+const int player_idx = alive_players_[alive_player_pos];
+const size_t hand_idx =
+    (sample_idx / n_alive_players) % n_preflop_hands;
+```
+
+After the exact batch completes:
+
+```cpp
+sample_cursor_ += executed_runs;
+```
+
+This makes scheduling independent of OpenMP worker assignment and guarantees that every joint hand is traversed once for each alive player before moving to the next hand.
+
+Tests:
+
+- record `(hand_idx, player_idx)` for a small synthetic range;
+- verify complete round-robin coverage across calls with awkward batch sizes;
+- verify identical scheduling for `run(a); run(b);` and `run(a + b);` when seeds and algorithmic batch boundaries are held constant.
+
+
+
+### 7.5 Phase 0 acceptance gate
+
+- Direct regression tests pass where they exist (`RegretData` cache invalidation).
+- Do not accept copy-pasted formula tests that duplicate scheduling or batch logic outside production code.
+- Requested traversal count equals actual traversal count (verified by counters/instrumentation or a future integration test).
+- No repeated per-thread action RNG prefix.
+- No stale normalized regret strategy.
+- No more than 5% training-throughput regression relative to the passive reference unless the previous result is proven to have benefited from incorrect behavior.
+
+
+
+## 8. Phase 1: low-risk allocation and ownership fixes
+
+This phase should not alter parallel batching or MCCFR mathematics.
+
+### 8.1 Lazy global `RegretData` construction
+
+Replace eager mapped-value construction:
+
+```cpp
+try_emplace(key, RegretData(n_actions));
+```
+
+with constructor-argument forwarding:
+
+```cpp
+const int n_actions = static_cast<int>(update.regret_delta.size());
+
+// Passing constructor arguments lets try_emplace construct RegretData only
+// when the infoset is new. Passing RegretData(n_actions) would allocate all
+// of its vectors even when the key already exists.
+auto [regret_it, inserted] =
+    cfr_data.regret_data_.try_emplace(key, n_actions);
+```
+
+The explanatory comment is required because an integer passed to a map insertion is otherwise non-obvious.
+
+Measure:
+
+- allocator samples during reduction;
+- number of new versus existing global infosets;
+- reduction time.
+
+
+
+### 8.2 Lazy `MCCFRUpdate` construction
+
+Add a constructor that takes the action count and initializes both delta vectors. Forward the action count through `try_emplace` so the vectors are created only when the per-run key is inserted.
+
+This is most valuable if duplicate complete infosets can occur in one traversal; otherwise it mainly improves clarity and prepares update-storage changes.
+
+### 8.3 Move temporary card keys into `StrategyKey`
+
+Add an overload:
+
+```cpp
+StrategyKey(CK&& cards_key, const AK& action_key)
+    : cards_key_(std::move(cards_key)),
+      action_key_(action_key) {}
+```
+
+This moves the newly generated `CardsClusterKey` into the temporary lookup key rather than allocating and copying its vector.
+
+Verification: one focused key test should confirm that lvalue- and rvalue-constructed keys compare and hash equally. Serialization testing is only required if serialization code or key representation changes.
+
+### 8.4 Cache immutable action hashes
+
+`ActionHashKey` is immutable after construction. Add a cached `size_t hash_` computed by the constructor and recomputed during deserialization.
+
+`getHash()` should return the cached value.
+
+Do not serialize the cached hash; derive it from the serialized action history to prevent stale or platform-dependent cache values.
+
+Measure:
+
+- `ActionHashKey::getHash()` sample share: was 3.53% pre-Phase-1; **0.10% post-Phase-1** (§4.5.4).
+- map lookup time;
+- `ActionHashKey` object size.
+
+
+
+### 8.5 Remove traversal-stack ownership
+
+Change the stack frame from:
+
+```cpp
+shared_ptr<HollowRoundNode> node;
+```
+
+to:
+
+```cpp
+// Non-owning: the immutable tree is owned by ParallelHollowMCCFR::root_node_
+// and outlives every worker traversal.
+const HollowRoundNode* node = nullptr;
+```
+
+Push children with `child.get()`.
+
+Use derived `const` pointers after type checks. Do not use `weak_ptr`, because locking it reintroduces atomic ownership traffic.
+
+Tests:
+
+- tree lifetime under normal, exception, and early-return paths;
+- traversal output equivalence;
+- sanitizers where supported.
+
+Measure:
+
+- atomic refcount symbols beneath `processNode`, `processPlayerNode`, `processOpponentNode`, and `finalizeTopStackNode`;
+- those functions' total sample shares.
+
+Post-Phase-1 flat self overhead (§4.5.4): `processNode()` 1.04% (was 4.74%), `processPlayerNode()` 5.28% (was 8.47%), `processOpponentNode()` 2.72% (was 4.97%), `finalizeTopStackNode()` 0.79% (was 1.45%). `shared_ptr` traversal symbols no longer appear in the top flat profile.
+
+### 8.6 Preserve instant-regret semantics without a temporary vector
+
+Retain the conceptual variables while eliminating one heap allocation:
+
+```cpp
+const double regret_weight = 1.0;
+
+for (size_t i = 0; i < n_children; ++i) {
+    // Equivalent to first storing:
+    // instant_regret[i] = children_values[i] - node_value;
+    const double instant_regret = children_values[i] - node_value;
+    update.regret_delta[i] += instant_regret * regret_weight;
+}
+```
+
+The named scalar and `regret_weight` preserve the experimentation point. If a future experiment needs a vector-wide transformation, add a dedicated `calculateInstantRegrets()` helper rather than retaining a commented-out implementation.
+
+### 8.7 Scalar terminal utility
+
+Add scalar APIs such as:
+
+```cpp
+double getPlayerEV(int player_idx, ... ) const;
+```
+
+For folds, return the stored payoff element directly. For two-player showdown equity, calculate only the requested player's result where the equity implementation supports it.
+
+Keep a generic vector-returning fallback for multi-player implementations.
+
+### 8.8 Phase 1 acceptance gate
+
+- One small deterministic solver regression produces the same updates within the existing floating-point tolerance.
+- Snapshot testing is required only for changes that touch serialized representation.
+- Main-loop time improves measurably beyond run-to-run noise.
+- Allocator-related sample share decreases.
+- `ActionHashKey::getHash()` and shared-pointer atomic traffic decrease substantially.
+
+Working performance target: at least 10–20% lower training-only time than the corrected Phase 0 passive baseline, subject to remeasurement after correctness fixes.
+
+**Phase 1 result (2026-07-01, §4.5):**
+
+
+| Criterion                        | Target                        | Result                               | Status                                              |
+| -------------------------------- | ----------------------------- | ------------------------------------ | --------------------------------------------------- |
+| Training-only wall time          | −10% to −20% vs reference     | 38.242 s vs 43.374 s (−11.8%)        | met                                                 |
+| `ActionHashKey::getHash()` share | substantial decrease          | 3.53% → 0.10% flat                   | met                                                 |
+| `shared_ptr` traversal traffic   | substantial decrease          | absent from Phase 1 top flat symbols | met                                                 |
+| Direct allocator share           | decrease                      | 31.4% → 34.9% flat                   | not met (share rose as other hotspots were removed) |
+| Deterministic regression         | same updates within tolerance | not yet run                          | open                                                |
+
+
+Phase 1 is accepted on throughput and the targeted hotspot removals. Allocator *share* did not fall because canonical/key work became relatively more visible; Phase 2 addressed that work directly (§4.6).
+
+## 9. Phase 2: persistent traversal frames
+
+This is the highest-value structural traversal change.
+
+### 9.1 Convert traversal to an explicit frame state machine
+
+Each stack frame should retain first-entry results while children are processed:
+
+```cpp
+struct TraversalFrame {
+    enum class Phase : uint8_t {
+        Initialize,
+        TraverseChildren,
+        Finalize
+    };
+
+    const HollowRoundNode* node = nullptr;
+    Phase phase = Phase::Initialize;
+    double active_player_reach_probability = 1.0;
+    size_t sampled_child_idx = 0;
+
+    optional<SKey> strategy_key;
+    vector<double> strategy;
+    vector<double> child_values;
+};
+```
+
+Exact representation may evolve with compact keys and inline action arrays, but the lifecycle should be explicit.
+
+#### Initialize phase
+
+For a player node, perform exactly once:
+
+- node-type and player lookup;
+- cards-key retrieval;
+- strategy-key construction;
+- CFR lookup;
+- regret normalization or uniform strategy construction;
+- child-storage preparation.
+
+For an opponent node, perform exactly once:
+
+- cards/strategy lookup;
+- opponent-action sampling;
+- selected-child storage.
+
+For a terminal node, calculate the scalar utility and immediately return it to the parent.
+
+#### TraverseChildren phase
+
+- Push only the next required child.
+- On child completion, append/store its value.
+- Derive the next active-player child index from the number of returned child values.
+- Do not reconstruct the key or strategy.
+
+For a player node, retain all child values because regret calculation needs each action value after the expected node value is known.
+
+For an opponent node, retain only the sampled child's scalar value.
+
+#### Finalize phase
+
+- Compute the expected player-node value from the retained strategy and child values.
+- Accumulate strategy and regret deltas.
+- Emit one update record.
+- Return the node value to the parent.
+
+
+
+### 9.2 Reuse frame capacity across samples
+
+Calling `vector::clear()` on the stack destroys each `TraversalFrame`, including its nested vector capacities. Instead retain a frame pool:
+
+```cpp
+vector<TraversalFrame> frames_;
+size_t depth_ = 0;
+```
+
+On push:
+
+- reuse `frames_[depth_]` when it exists;
+- reset logical fields;
+- clear nested vectors without releasing capacity;
+- increment `depth_`.
+
+On pop:
+
+- decrement `depth_`;
+- do not destroy the retained frame.
+
+After warmup, typical traversal depth and action-vector capacities should require no further frame allocations.
+
+### 9.3 Introduce a persistent worker object
+
+Create one worker per OpenMP thread and store the worker pool on `ParallelHollowMCCFR`, not as a local variable in `run()`. When a call requests more threads than have previously been used, append workers until the pool is large enough; retain unused workers when a later call uses fewer threads. It should retain:
+
+- RNG state;
+- `CardSampler` state;
+- frame pool and current depth;
+- seat-hand storage;
+- one five-card board;
+- per-stage board views/lengths;
+- per-deal cards-key cache shared by every target traversal;
+- update-record storage;
+- reusable normalization scratch.
+
+Conceptually:
+
+```cpp
+class ParallelHollowMCCFRWorker {
+public:
+    void runSample(/* sample inputs */);
+    void resetForSample(/* sample inputs */);
+
+private:
+    rng::SplitMix64 action_rng_;
+    SimpleCardSampler card_sampler_;
+    vector<TraversalFrame> frames_;
+    size_t depth_ = 0;
+    vector<UpdateRecord> updates_;
+    vector<Hand> seat_hands_;
+    array<uint8_t, 5> community_cards_{};
+};
+```
+
+Each worker owns a complete deal sample. It prepares the seat hands and five-card board once, generates every alive player's card keys, and then runs one target traversal for every alive player before publishing its update data. The public worker interface therefore does not take a target-player index; that index remains an internal argument to `runTraversal()`.
+
+This keeps the deal, sampler and derived card data inside one thread-local owner. It also changes the synchronization unit: with `T` workers and `P` alive players, one full cycle executes up to `T * P` target traversals against the same CFR snapshot. In heads-up training on 16 workers, that is 16 deal samples and 32 target traversals per reduction rather than 16 target traversals. The additional staleness is an explicit algorithmic trade-off for eliminating duplicate deal/key preparation and improving locality.
+
+Retaining the pool across `run()` calls matters because checkpointing invokes `run()` repeatedly. Frame vectors, nested strategy/child capacities, sampler state and action RNG progression now survive those call boundaries. Changing the thread count may change worker-to-sample assignment and therefore the random sequence; deterministic behavior is expected only for a stable thread count and schedule.
+
+#### Move RNG ownership into the persistent worker
+
+Phase 0 fixes action-RNG replay by letting each short-lived run object borrow and advance its thread's RNG. Once workers become persistent, complete the ownership cleanup:
+
+- store `rng::SplitMix64 action_rng_` by value in `ParallelHollowMCCFRWorker`;
+- remove the external `thread_rngs` vector from `ParallelHollowMCCFR::run()`;
+- derive one independent worker seed from the coordinator's `seed_maker_` during worker construction;
+- retain and advance that RNG state across every `runSample()` call handled by the worker;
+- update the RNG regression test to exercise consecutive samples on one persistent worker.
+
+The coordinator remains responsible for creating worker seeds, while each worker becomes the sole owner and writer of its RNG stream. `SimpleCardSampler` owns the independent community-card RNG. Reproducibility is expected for the same master seed, worker count, and deterministic sample assignment. Reproducibility across different worker counts would require sample-index-derived random streams and is a separate design choice.
+
+### 9.4 Eager per-deal card-key preparation
+
+The cards key depends on the sampled player's hand and board, not on the action node or target traversal. Prepare all four betting-stage keys once for every alive player after sampling the full board:
+
+```cpp
+using StageKeys = array<CardsClusterKey, N_BETTING_STAGES>;
+vector<optional<StageKeys>> cards_keys_by_player_;
+```
+
+`ICardsClusterKeyMap::getClusterCardsKeys()` performs one full-river key lookup. A river `CardsClusterKey` already contains the cluster chain `[preflop, flop, turn, river]`, so the method materializes the four stage keys by changing the observed prefix boundary. The canonical/intermediate-key path consequently runs once per alive hand and deal, rather than once per stage or target traversal.
+
+Properties:
+
+- exactly four small keys per alive player;
+- no global synchronization;
+- reset between samples;
+- preserves arbitrary `ICardsClusterKeyMap` implementations;
+- does not specialize around a fixed flop;
+- shares keys across all target-player traversals owned by the worker;
+- avoids repeated canonical and cluster lookup at action nodes.
+
+This is explicitly a per-deal cache, not a global cache of every possible hand/board combination.
+
+### 9.5 One board plus spans
+
+Store one complete five-card board and pass stage-specific views:
+
+```cpp
+span<const uint8_t> boardForStage(Stage stage) const;
+```
+
+The span length is `nCardsOnStage(stage)`. Update hot card-key and equity APIs to accept spans, adding compatibility overloads where a broad immediate conversion is undesirable.
+
+This removes allocation of duplicate board-prefix vectors.
+
+The worker uses `SimpleCardSampler`, because joint hole hands are already selected by `JointHandRange` and only the missing community cards remain random. For every deal it:
+
+1. resets the 52-card bit mask;
+2. excludes each alive hand through `span<const uint8_t>`;
+3. excludes the fixed board prefix;
+4. copies that prefix into the worker's five-card array;
+5. samples directly into the remaining mutable board subspan.
+
+This removes `CardSampler::freezeCards()`, its 52-element dead-map rebuild, the temporary community-card vector and the subsequent vector-to-array copy from the traversal hot path. `SimpleCardSampler` retains generic bulk span methods rather than a hand-specific overload; `Hand::data()` and `Hand::size()` already provide a zero-copy view.
+
+### 9.6 Avoid allocating normalized strategies
+
+The worker must not allocate a normalized strategy for every lookup. The implemented design is:
+
+- normalize directly into the frame's reusable strategy storage;
+- perform normalization only during the frame's Initialize phase;
+- retain the strategy until Finalize.
+
+The non-allocating `strategy_utils::normalizeStrategy(input, output)` overload centralizes the formula. Phase 3 task 3.9 subsequently removed normalized caches from `RegretData`, leaving caller-owned frame storage as the only hot-path strategy buffer.
+
+### 9.7 Phase 2 acceptance gate
+
+- Player-node keys and strategies are constructed once per frame entry.
+- Persistent frame/worker capacities stabilize after warmup.
+- Per-sample card-key cache hits are instrumented and dominate misses at betting nodes.
+- One deterministic small-tree traversal produces the same updates as the pre-refactor implementation.
+- The implementation does not mutate shared strategy caches from worker threads.
+- Allocator symbols no longer dominate the profile to the same degree.
+
+Working performance target: another 15–30% reduction in training-only time relative to Phase 1, with actual targets reset from the new profile.
+
+**Phase 2 result (2026-07-01, §4.6):**
+
+
+| Criterion                                                   | Target                                  | Result                                                  | Status           |
+| ----------------------------------------------------------- | --------------------------------------- | ------------------------------------------------------- | ---------------- |
+| Training-only wall time                                     | −15% to −30% vs Phase 1                 | 25.037 s vs 38.242 s (−34.5%)                           | met              |
+| Keys/strategies once per frame initialization               | yes                                     | initialization helpers only                              | met              |
+| No shared `RegretData` strategy-cache mutation from workers | yes                                     | `getRegretSum()` + frame-local normalize                | met              |
+| Persistent frame/worker reuse                               | yes                                     | `frames_` pool + per-thread `ParallelHollowMCCFRWorker` | met              |
+| Per-sample cards-key cache effective                        | profile shows drop in canonical symbols | `getIntermKeysObservedStages` −3.4 pp flat              | met (by profile) |
+| Cache hit/miss instrumentation                              | dominate misses at betting nodes        | not yet added                                           | open             |
+| Deterministic regression vs pre-refactor                    | same updates within tolerance           | not yet run                                             | open             |
+| Allocator share decrease                                    | no longer dominates to same degree      | 34.9% → ~26.8% flat                                     | met              |
+
+
+Phase 2 is accepted on throughput and targeted hotspot removals. Remaining work: instrumentation (§17), deterministic regression (§16.3), then Phase 3 update records and Phase 4 compact keys.
+
+### 9.8 Phase 2.5 refinement overview
+
+Phase 2.5 completes the conceptual shift from a short-lived target-player traversal object to a persistent deal worker:
+
+- each worker samples one complete community board and prepares every alive player's four stage keys once;
+- the same worker then runs every target-player traversal for that deal, sharing the immutable deal-derived data without cross-thread communication;
+- action and deal RNG state remain fully worker-local and persist across `run()` calls;
+- traversal frames are retained as a reusable implicit DFS stack with explicit Initialize / TraverseChildren / Finalize phases;
+- frame keys, strategies, and child-value buffers are reset logically while retaining their allocated capacity;
+- transient frame results are propagated directly rather than retained as redundant frame fields;
+- obsolete coordinator state (`player_ranges_`, `alive_players_`, and the full post-construction `JointHandRange`) is not retained.
+
+The synchronization unit is now a deal rather than a target traversal. With 16 heads-up workers, a full cycle performs 16 deals and 32 target traversals before reduction. This deliberately doubles the number of target traversals using the same CFR snapshot, but removes duplicate deal sampling and card-key preparation. The measured Phase 2.5 result is recorded in §4.7.
+
+## 10. Phase 3: append-only per-deal update records
+
+
+
+### 10.1 Worker-owned reusable record pool
+
+Phase 2.5 changed the worker unit from one target traversal to one complete deal. The existing `update_data_` map is reset once before the worker runs every target-player traversal for that deal. Its replacement must therefore be described and owned as **per-deal** storage:
+
+```cpp
+struct UpdateRecord {
+    SKey key;
+    MCCFRUpdate update;
+};
+
+vector<UpdateRecord> update_records_;
+size_t n_update_records_ = 0;
+```
+
+Append one record whenever an active-player frame is finalized. The worker exposes only the active prefix, for example `span<const UpdateRecord>(update_records_.data(), n_update_records_)`.
+
+Do not assume that `vector::clear()` solves allocation churn. It retains the outer vector allocation but destroys every record's heap-backed key and delta vectors. Prefer a logical-size record pool:
+
+- reuse `update_records_[n_update_records_]` when the slot already exists;
+- move the completed frame key into the slot;
+- resize/fill the two delta arrays without releasing their capacity;
+- increment the logical count;
+- reset only `n_update_records_` at the start of the next deal.
+
+Start with the simplest correct append-only representation if necessary, then measure the retained-slot version separately. The essential Phase 3 property is removal of the per-deal hash table; nested allocation reuse is a second, explicit step rather than an assumed consequence of using a vector.
+
+Benefits:
+
+- contiguous iteration during reduction;
+- no per-deal hash-table allocation, probing, hashing, or equality;
+- no `shared_ptr<UpdateData>` allocation or ownership transfer;
+- the frame key can be moved into the record after its CFR lookup;
+- records can later be partitioned efficiently for parallel reduction.
+
+
+
+### 10.2 Deal-wide uniqueness proof requirement
+
+The uniqueness scope is the complete `runSample()`, not an individual target traversal. One Phase 2.5 worker runs all alive target players into the same update container, so two records emitted by different target traversals would previously have been merged by the per-deal map.
+
+Before replacing that map, use its existing insertion result as the cheapest direct check:
+
+```cpp
+auto [update_it, inserted] = update_data_->try_emplace(key, n_actions);
+assert(inserted);
+```
+
+The assertion begins after `resetWorker()` and remains active across every target-player traversal in that deal. A duplicate between deals is expected and must not trigger this assertion.
+
+Expected reasoning:
+
+- the hollow structure is a tree rather than a DAG;
+- action history is part of the complete key;
+- each active-player frame emits exactly once during Finalize;
+- opponent nodes select one branch;
+- revisiting a frame after a child does not emit an intermediate update;
+- target-player traversals update disjoint acting-player nodes, or the complete key otherwise distinguishes those nodes.
+
+Verification:
+
+- assert the current map's `inserted` result on the reference workload, including both target players;
+- count duplicate attempts in a benchmark/debug build before making them fatal;
+- inspect tree-building code for shared child nodes/transpositions;
+- verify that `StrategyKey` distinguishes any player nodes that could otherwise share card clusters and action history;
+- compare one deterministic deal, including every target traversal, between map and record implementations.
+
+If the assertion fails, the vector design needs a per-deal grouping step or a key correction; a per-traversal proof is insufficient.
+
+
+
+### 10.3 Non-owning coordinator handoff
+
+Persistent workers should retain their record pools. Remove the current chain of one heap-allocated map, one `shared_ptr`, and one `updates_this_cycle` owner entry per deal.
+
+After the OpenMP traversal region:
+
+- obtain a non-owning `span<const UpdateRecord>` from each participating worker;
+- reduce it before that worker begins another `runSample()`;
+- keep enough cycle-index/worker-index information to handle a partial final cycle;
+- do not let a span outlive the worker or the next logical reset of its record buffer.
+
+With the current `samples_per_worker_per_sync = 1`, each participating worker owns exactly one deal's records. A later Phase 6 change that runs several deals per worker must add explicit deal-boundary offsets; it must not silently turn several deals into one aggregation/clamping unit.
+
+
+
+### 10.4 Preserve aggregation and CFR+ ordering
+
+The current per-deal map sums duplicate deltas before calling `accumulateRegretDelta()`, which applies CFR+ non-negative clamping. Applying duplicate vector records independently can therefore produce a different result.
+
+Required semantics:
+
+- if deal-wide uniqueness is proven, apply each record once;
+- if duplicates exist, group/sum equal records within that deal before applying them;
+- never treat independent records as equivalent to the old aggregation without proving uniqueness;
+- reduce deals in `cycle_preflop_idx` order, matching the current serial outer reduction;
+- preserve that order for the same global key because clamping makes cross-deal reordering observable.
+
+Record order inside a deal is irrelevant only after proving all emitted keys are distinct. Phase 7 sharding may parallelize different keys, but it must retain same-key deal order.
+
+
+
+### 10.5 Moving records into global storage
+
+An append-only record permits moving a completed frame key into the record and, when an infoset is new, moving it again into the global map. Keys inside the current per-deal hash map are const and generally cannot be moved out without node extraction.
+
+Use `try_emplace(std::move(record.key), n_actions)` only after confirming the actual GTL map implementation does not consume the key when insertion fails. The failed-insertion path still needs the record key long enough to finish reduction and reset/reuse the slot safely.
+
+
+
+### 10.6 Instrumentation and isolated benchmark
+
+Add low-overhead benchmark/debug counters for:
+
+- records emitted per target traversal and per deal;
+- duplicate insertion attempts across the complete deal;
+- record-pool capacity and growth events;
+- nested regret/strategy-delta vector growth events;
+- global regret-map hits and inserts;
+- traversal time versus serial reduction time;
+- record reduction count and bytes/capacity retained per worker.
+
+Benchmark the record-storage change before combining it with `EquityCalc` or `LivePlayersIdx` work. Use the Phase 2.5 equal-work baseline from §4.7: five clean 2.5M-deal runs, with **18.643 s median** for 5M target traversals. Capture a flat and call-graph profile and specifically compare:
+
+- direct allocator share (~25.8% in Phase 2.5);
+- per-deal update-map `prepare_insert` (~1.7% flat);
+- key/vector allocation call chains beneath active-frame finalization;
+- serial reduction share and time.
+
+The 5M-deal / 10M-target profile is a scaling check, not the primary equal-work acceptance baseline.
+
+
+
+### 10.7 Rewrite and clean up `EquityCalc` span usage
+
+Rewrite the non-owning `EquityCalc` inputs around views rather than temporary containers:
+
+- use `span<const uint8_t>` for community-card and board-prefix inputs;
+- use `span<const Hand>` where hand/opponent collections are only observed;
+- retain vector overloads only at compatibility boundaries where callers genuinely own vectors;
+- remove vector construction currently used solely to call an equity method;
+- audit `EquityCache`, equity precomputation, terminal-node evaluation, and executable call sites for redundant copies or inconsistent overload selection;
+- keep scalar player-equity methods on the traversal hot path;
+- add one focused vector-versus-span result-equivalence test before deleting compatibility paths.
+
+This is a signature and ownership cleanup, not a change to equity algorithms or stored equity formats. Measure it separately from any future evaluator or cache-layout rewrite.
+
+### 10.8 Optimize and integrate `LivePlayersIdx`
+
+Make `LivePlayersIdx` suitable for traversal hot paths before using it to compact worker storage:
+
+- replace the `unordered_map<int, int>` player-to-alive mapping with a dense vector or fixed small array indexed by seat, using an invalid sentinel for dead players;
+- validate dead-player indices and duplicates during construction;
+- make one immutable `LivePlayersIdx` the source of truth for player count, alive-player order, and seat/alive-index conversion;
+- pass or reference that topology from `ParallelHollowMCCFR` into persistent workers instead of repeatedly passing `alive_player_idxs` and `n_players` to `runSample()`;
+- remove the redundant `alive_players_` field and avoid duplicating topology already represented by `preflop_hands_.player_idxs` or `CubeIndexing`;
+- remove the outer `optional` from per-player card-key storage immediately if seat-indexed storage remains sufficient;
+- only switch hot worker arrays to compact alive-player indexing when the direct `aIdx()` lookup is cheap and the additional translation is justified.
+
+The main objective is a consistent, immutable player-topology interface. Saving a handful of dead-seat entries is secondary and must not introduce hash lookups at every action node.
+
+### 10.9 Trim `RegretData` to authoritative state
+
+`RegretData` now stores only:
+
+```cpp
+vector<double> regret_sum_;
+vector<double> cumulative_strategy_not_norm_;
+```
+
+The instant-regret vector, both normalized-strategy caches, cache-validity flags, and stateful instant-regret update API were removed. Current strategy normalization writes into caller-owned worker/frame storage through the shared non-allocating `strategy_utils::normalizeStrategy()` overload. Final cumulative strategy is normalized on demand for serialization or evaluation.
+
+The compiled older CFR engines were migrated to explicit `accumulateRegretDelta()` and `accumulateStrategyDelta()` calls rather than retaining compatibility state inside every infoset. Binary snapshot compatibility is unchanged because snapshots already contained only regret sums and unnormalized cumulative-strategy sums.
+
+### 10.10 Phase 3 acceptance gate
+
+For the update-record slice:
+
+- the current-map insertion assertion reports zero duplicate keys across a complete deal, or a documented grouping fallback preserves the old aggregation;
+- one deterministic complete-deal comparison shows identical emitted deltas and post-reduction regrets for every target player;
+- deal reduction remains in sample order and CFR+ clamping boundaries are unchanged;
+- workers expose non-owning record spans and no longer allocate/return `shared_ptr<UpdateData>` maps;
+- record-pool capacity stabilizes after warmup, with nested growth counters reported rather than assumed;
+- per-deal update-map `prepare_insert` disappears and allocator/hash costs decrease measurably;
+- five clean equal-work runs do not regress the 18.643-second Phase 2.5 median by more than the §18 threshold.
+
+`EquityCalc` spans and `LivePlayersIdx` cleanup follow as separately measured Phase 3 slices. Their completion is not required to accept or attribute the update-record result.
+
+
+
+## 11. Phase 4: fixed-storage `CardsClusterKey`
+
+
+
+### 11.1 Representation
+
+Replace `vector<uint32_t>` with fixed storage and a count:
+
+```cpp
+class CardsClusterKey {
+public:
+    static constexpr size_t max_observed_stages = 4;
+
+private:
+    array<uint32_t, max_observed_stages> clusters_{};
+    uint8_t n_observed_stages_ = 0;
+};
+```
+
+The four observed cluster stages are preflop, flop, turn, and river. Do not use a generic `N_STAGES` value if it includes showdown.
+
+Expose the active prefix as:
+
+```cpp
+span<const uint32_t> getClustersOnObservedStages() const;
+```
+
+
+
+### 11.2 Construction
+
+Canonical/cluster key creation should fill the array directly and increment the count. It should not construct an intermediate cluster vector.
+
+### 11.3 Equality and hashing
+
+- Compare counts first.
+- Compare only the active prefix.
+- Hash the count and active prefix.
+- Benchmark whether caching the card-key hash remains useful; hashing at most four inline integers may be cheaper than enlarging every stored key with a cached `size_t`.
+
+
+
+### 11.4 Serialization compatibility
+
+Continue writing the same logical vector payload:
+
+- write active count/length in the existing vector format;
+- write only active IDs;
+- deserialize into the fixed array;
+- validate lengths `1..4`.
+
+Old snapshots must round-trip through the new representation.
+
+### 11.5 Canonical intermediate storage
+
+Replace hot temporary vectors with fixed arrays and counts:
+
+- observed intermediate keys: at most three postflop entries, or four including preflop;
+- canonical IDs: same bounded count;
+- clusters: four entries;
+- `cc_b52_coef`: `array<uint64_t, 5>`.
+
+Replace repeated `pow52()` calls with a small compile-time table or incremental multiplication only after correctness tests cover identical key generation.
+
+### 11.6 Phase 4 acceptance gate
+
+- One old snapshot loads and round-trips successfully.
+- A focused card-key test covers observed-stage lengths one through four.
+- `CardsClusterKey` construction performs no heap allocation.
+- `CardsClusterKey::operator==`, `memcmp`, and card-key allocation shares fall substantially.
+- Memory per global infoset decreases.
+
+
+
+## 12. Phase 5: dense action IDs and action buckets
+
+This is the long-term solution to repeated action-key storage, hashing, and copying.
+
+### 12.1 Distinguish action buckets from reduction shards
+
+- An action bucket is one card-key map for one unique `ActionHashKey`.
+- A reduction shard is a group of buckets assigned to one reducer thread.
+
+They may align initially, but they are different concepts.
+
+### 12.2 Precompute dense action IDs
+
+Before training, traverse all action nodes and intern their action keys:
+
+```cpp
+using ActionId = uint32_t;
+
+flat_hash_map<ActionHashKey, ActionId> action_ids;
+vector<ActionHashKey> action_keys;
+```
+
+Interning uses normal hash/equality once during initialization. Equal action keys receive the same dense ID. Hash collisions are resolved by equality and cannot create duplicate IDs.
+
+Do not assign a distinct ID blindly to every node: if two nodes have equal action keys, current `StrategyKey` semantics treat them as the same action component and the bucketed design must preserve that behavior.
+
+### 12.3 Bucketed CFR layout
+
+```cpp
+using CardsRegretMap =
+    gtl::flat_hash_map<CardsClusterKey, RegretData>;
+
+struct ActionBucket {
+    CardsRegretMap regret_by_cards;
+};
+
+vector<ActionBucket> action_buckets;
+```
+
+Each action node stores or is associated with its `ActionId`. The hot lookup becomes:
+
+```cpp
+ActionBucket& bucket =
+    cfr_data.action_buckets[action_node->getActionId()];
+auto regret_it = bucket.regret_by_cards.find(cards_key);
+```
+
+The tree should store only the dense ID, not a pointer to one particular solver's mutable regret map. This permits one tree to be used with multiple CFR datasets.
+
+### 12.4 Benefits
+
+- action history stored once per unique action key rather than once per cards infoset;
+- no action-history hash in the hot lookup;
+- no action-history equality check in the bottom-level map;
+- no action-history copy in every global key;
+- smaller bottom-level map keys;
+- natural units for reduction ownership and instrumentation.
+
+
+
+### 12.5 Loading and serialization
+
+The current snapshot format can remain combined-key based.
+
+Serialization:
+
+- iterate action buckets;
+- recover `ActionHashKey` from `action_keys[action_id]`;
+- combine it with each cards key only for output;
+- write the existing `StrategyKey` payload.
+
+Loading options:
+
+1. Build/load the tree and action registry before loading regret data.
+2. Load regret keys first, intern their action histories into a shared registry, then let tree nodes intern against the same registry.
+3. Introduce a versioned snapshot registry table and stable serialized action IDs.
+
+Option 1 is simplest if initialization order can be changed. Option 2 preserves current order but requires careful shared registry ownership. Option 3 offers the best load/save performance but is a file-format project and should be deferred.
+
+### 12.6 Phase 5 acceptance gate
+
+- A focused registry test confirms equal action keys resolve to the same ID and IDs remain fixed for one registry lifetime.
+- One representative snapshot round-trip preserves its logical strategy/regret data.
+- One small deterministic run matches the combined-key implementation.
+- Action-key hash/copy work disappears from the training profile.
+- Global CFR memory usage decreases materially.
+
+
+
+## 13. Phase 6: persistent OpenMP region and configurable batching
+
+Only begin this phase after the corrected, lower-allocation traversal has been re-profiled.
+
+### 13.1 Persistent parallel region
+
+Replace repeated `parallel for` construction with one persistent `omp parallel` region containing explicit traversal and reduction phases.
+
+Initial version should preserve the current synchronous batch size of one sample per worker:
+
+```text
+parallel traversal phase
+barrier
+reduction phase
+barrier
+repeat
+```
+
+This removes repeated team creation and enables persistent worker storage, though barriers remain.
+
+### 13.2 Configurable samples per synchronization
+
+Expose a parameter such as:
+
+```cpp
+size_t samples_per_worker_per_sync = 1;
+```
+
+Benchmark at least `1`, `2`, `4`, `8`, `16`, and `32` where runtime permits.
+
+Increasing it reduces:
+
+- barrier count;
+- worker sleep/wake cycles;
+- reduction frequency;
+- temporary storage turnover.
+
+But it also means more traversals read the same stale CFR snapshot. This changes the update schedule and must be evaluated as an algorithmic parameter, not treated as a purely mechanical optimization.
+
+After the Phase 2 deal-owned worker refinement, `samples_per_worker_per_sync = 1` already means `n_alive_players` target traversals per worker. Any batch-size experiment must therefore report both deal samples and actual target traversals per synchronization.
+
+Required evaluation:
+
+- throughput per actual traversal;
+- memory growth in per-worker update storage;
+- context switches and migrations.
+
+Run a broader convergence comparison only before changing the default to a batch size greater than one. Exploratory performance measurements do not each require a full convergence campaign.
+
+### 13.3 Thread affinity
+
+Continue benchmarking:
+
+```bash
+OMP_WAIT_POLICY=PASSIVE
+OMP_PLACES=cores
+OMP_PROC_BIND=close
+```
+
+Test physical-core counts and selected lower counts. Persistent workers make affinity more valuable because their frame caches, update buffers, samplers, and RNG state become thread-local working sets.
+
+### 13.4 Phase 6 acceptance gate
+
+- One deterministic batch-size-one test matches the corrected synchronous reference.
+- Context switches fall substantially.
+- No active-spin regression.
+- Configurable larger batches are documented as algorithmic variants.
+- Default batch size changes only after a targeted multi-seed quality comparison is accepted.
+
+
+
+## 14. Phase 7: sharded synchronous reduction
+
+
+
+### 14.1 Motivation
+
+The global flat hash map is not safe for concurrent writers. The current implementation therefore performs serial reduction while workers wait.
+
+Sharding partitions CFR data into independent maps with exactly one writer per shard during reduction.
+
+### 14.2 Basic design
+
+```cpp
+struct CFRShard {
+    gtl::flat_hash_map<SKey, RegretData> data;
+};
+
+vector<CFRShard> shards;
+```
+
+For a power-of-two shard count:
+
+```cpp
+size_t shardId(const SKey& key) {
+    return key.getHash() & (shards.size() - 1);
+}
+```
+
+With action buckets, the initial assignment can instead be:
+
+```cpp
+size_t shardId(ActionId action_id) {
+    return action_id % n_shards;
+}
+```
+
+If action-bucket loads are uneven, assign buckets using measured update counts or sub-shard large buckets by cards-key hash.
+
+### 14.3 Synchronous execution
+
+1. All workers traverse while all shards are read-only.
+2. Workers partition update records by destination shard.
+3. Barrier.
+4. Each shard is assigned to one reducer worker.
+5. Reducers update separate shards concurrently without locks.
+6. Barrier.
+7. The next traversal phase begins.
+
+No traversal may read a shard while it is being modified.
+
+### 14.4 Ordering and CFR+ semantics
+
+Updates for different infosets are independent and can be reduced in parallel.
+
+Updates for the same infoset require more care because regret clamping is nonlinear. To preserve current behavior:
+
+- retain run order for records targeting the same key; or
+- explicitly combine at the same boundary used by the existing implementation;
+- verify post-reduction regret values under deterministic tests.
+
+
+
+### 14.5 Serialization and metrics
+
+Serialization, metrics, and checkpoint loading must iterate across all shards/buckets. Their external logical view remains one strategy-regret collection.
+
+### 14.6 Phase 7 acceptance gate
+
+- One deterministic batch-size-one test matches the serial reducer.
+- Code review establishes one-writer ownership; run a concurrency sanitizer when it is available and practical, rather than making it a universal prerequisite.
+- Same-key clamping behavior is preserved.
+- Reduction wall time scales with reducer threads on realistic update volumes.
+- Worker wait time and context switches decrease.
+
+
+
+## 15. Deferred or conditional optimizations
+
+
+
+### 15.1 Direct `intermediate_key -> cluster_id` maps
+
+This would merge the canonical-ID lookup and cluster lookup used during training. It is potentially valuable because both lookups are visible in the profile.
+
+Defer initially because the current two-stage architecture intentionally permits alternative card-key creation. The eager per-deal `(player, stage)` card keys should first remove repeated lookups without breaking that abstraction.
+
+Reconsider only if canonical and cluster lookup remain major hotspots after caching and fixed storage.
+
+### 15.2 Fixed-flop hand-index caches
+
+The executable has a fixed flop, so preflop/flop cluster prefixes could be precomputed by 1326-hand index. Defer because it specializes a generic path and may be unnecessary once per-sample caching is present.
+
+If later implemented, keep it behind a specialized cache/factory rather than embedding fixed-flop assumptions in the general solver.
+
+### 15.3 Alternative allocator
+
+Benchmarking jemalloc or tcmalloc may quantify allocator contention, but allocator replacement should follow structural allocation reduction. It cannot fix key size, pointer chasing, repeated work, or poor cache locality.
+
+### 15.4 `pow52()` micro-optimization
+
+Use a compile-time power table or incremental multiplication after larger changes. Current direct share is 1.41%, and fixed-array canonical processing may make the call disappear naturally.
+
+### 15.5 Incremental metrics and streaming snapshots
+
+If frequent `--save-every` operation matters:
+
+- avoid allocating a temporary serialized byte vector per key/value;
+- stream fields directly;
+- write to a temporary file and atomically rename;
+- maintain incremental metrics where mathematically straightforward;
+- report checkpoint time independently.
+
+This is separate from training throughput.
+
+## 16. Testing strategy
+
+Testing should be proportional to the change. The items below are added only when their corresponding phase is implemented; they are not an upfront requirement for the optimization programme.
+
+### 16.1 Minimum tests for the immediate correctness patch
+
+Tests must call production code or observe its outputs. Do not duplicate scheduling, batching, or sampling formulas in test files.
+
+Kept and updated after the Phase 3 `RegretData` trim:
+
+1. normalized regret strategy reflects the latest regret delta;
+2. regret deltas do not alter cumulative-strategy sums;
+3. the returning and output-buffer normalization overloads are equivalent;
+4. binary round-trip preserves both authoritative sum vectors.
+
+Deferred until a direct test is worthwhile (small deterministic solver fixture, exported schedule helper, or counter assertions on `ParallelHollowMCCFR`):
+
+1. Consecutive target traversals advance the worker action RNG.
+2. Requests around the OpenMP thread-count boundary execute exactly the requested number of deal samples.
+3. Deal/hand scheduling continues correctly across multiple `run()` calls and each deal visits every alive target.
+4. One small deterministic solver case still produces the expected updates.
+
+This is the complete required test scope for Phase 0. Unrelated serialization, convergence, and broad randomized tests are not required.
+
+### 16.2 Tests added with later representation changes
+
+Add one narrow test alongside each affected representation:
+
+- bulk card-key API: one full-river lookup produces the four expected prefix keys;
+- cached/moved keys: equivalent hash and equality;
+- fixed `CardsClusterKey`: lengths one through four plus one old-snapshot round trip;
+- action IDs: equal keys receive equal IDs and one bucketed/combined implementation comparison;
+- scalar EV or board spans: one vector-versus-scalar/view equivalence case.
+
+Do not rerun snapshot compatibility tests for phases that do not alter serialized data.
+
+### 16.3 Tests added with traversal/update changes
+
+- Persistent frames: one deterministic small-tree comparison of emitted updates.
+- Update-record pool: assert deal-wide uniqueness across all target traversals, then run one complete-deal map-versus-record comparison through global reduction.
+- Reduction ordering: one focused same-key case confirming per-deal aggregation and cross-deal CFR+ clamping order.
+- Record-span lifetime: one partial-cycle case confirming only participating workers are reduced before their buffers are reused.
+- Raw node pointers: rely primarily on the documented tree lifetime and existing traversal regression; use a sanitizer opportunistically rather than creating a large ownership test suite.
+
+Floating-point comparisons should use the project's existing tolerance unless operation order is intentionally preserved exactly.
+
+### 16.4 Tests added with parallel algorithm changes
+
+- Persistent OpenMP region at batch size one: one deterministic comparison against the serial reducer.
+- Sharded reduction: one same-key/clamping case and one deterministic comparison against serial reduction.
+- Batch size greater than one: exploratory throughput tests first; run a targeted multi-seed quality/convergence comparison only before adopting a larger default.
+
+Full exploitability campaigns, large randomized matrices, and repeated sanitizer runs are optional diagnostic tools, not routine acceptance requirements for every optimization patch.
+
+## 17. Instrumentation to add
+
+Low-overhead counters, enabled only for benchmark/debug builds where appropriate:
+
+- requested deal samples;
+- actual deal samples;
+- actual target traversals;
+- batches and partial batches;
+- player-node entries;
+- player-node resumes;
+- strategy-key constructions;
+- cards-key cache hits/misses by stage;
+- global regret-map hits/inserts;
+- per-deal update-map inserts/duplicate merges before the record refactor;
+- update records emitted per target traversal and per deal;
+- record-pool and nested delta-vector growth events;
+- record count and retained capacity/bytes per worker;
+- maximum traversal depth;
+- frame-pool growth events;
+- normalized-strategy buffer growth events;
+- records per reduction shard;
+- reduction time versus traversal time;
+- checkpoint and metric-scan time.
+
+These counters will show whether structural changes remove work rather than merely moving it between symbols.
+
+## 18. Performance acceptance framework
+
+Use the Phase 2.5 clean 2.5M-deal result in §4.7 as the current equal-work reference for Phase 3+: **18.643 s median** for 5M target traversals (five-run mean 18.488 s). Retain the full 16.129–20.372-second range because this workload showed meaningful system noise. The 5M-deal / 10M-target result is a scaling reference, not an equal-state replacement. Phase 2 (§4.6), Phase 1 (§4.5), and the historical 43.374-second main loop remain earlier reference points.
+
+For each phase:
+
+1. Pass correctness and differential tests.
+2. Confirm exact deal-sample and derived target-traversal counts.
+3. Compare median training-only wall time across at least three runs.
+4. Reject changes slower by more than 3% unless they enable a documented later phase or fix correctness.
+5. Confirm memory does not regress unexpectedly.
+6. Capture a new `perf stat` and call-graph profile.
+7. Update this document's benchmark history.
+
+Suggested long-term, nonbinding targets after rebaselining:
+
+- allocator-related CPU share below 10–15%;
+- action-key hashing absent from the traversal profile after action buckets;
+- card-key construction/lookup cost reduced by at least half through per-sample caching and fixed storage;
+- context switches reduced by at least one order of magnitude after persistent batching;
+- main training loop at least 2x faster than the corrected passive Phase 0 baseline, provided convergence quality is unchanged.
+
+
+
+## 19. Implementation order and dependencies
+
+
+| Order | Change                                 | Depends on                    | Risk                        |
+| ----- | -------------------------------------- | ----------------------------- | --------------------------- |
+| 1     | RNG progression fix                    | None                          | Low, correctness-critical   |
+| 2     | `RegretData` cache invalidation        | None                          | Superseded by cache removal |
+| 3     | Exact run counts                       | None                          | Medium, scheduling behavior |
+| 4     | Sample cursor                          | Exact run counts              | Medium, sampling schedule   |
+| 5     | Benchmark instrumentation              | Correct counters              | Low                         |
+| 6     | Lazy `RegretData`/update construction  | Correct reduction             | Low                         |
+| 7     | Rvalue card-key constructor            | Key tests                     | Low                         |
+| 8     | Cached action hash                     | Serialization/hash tests      | Low                         |
+| 9     | Raw traversal pointers                 | Tree lifetime proof           | Low/medium                  |
+| 10    | Scalar instant regret/terminal utility | Differential tests            | Low                         |
+| 11    | Persistent frame state                 | Correct traversal             | Medium/high                 |
+| 12    | Persistent worker scratch              | Frame state                   | Medium                      |
+| 13    | Per-sample card-key cache              | Worker lifecycle              | Medium                      |
+| 14    | Board spans                            | API compatibility             | Medium                      |
+| 15    | Lean two-vector `RegretData`           | Explicit delta updates        | Medium; completed           |
+| 16    | Update-record vector                   | Uniqueness proof              | Medium/high                 |
+| 17    | Fixed `CardsClusterKey`                | Serialization compatibility   | Medium/high                 |
+| 18    | Dense action IDs/buckets               | Registry and load design      | High                        |
+| 19    | Persistent OpenMP region               | Persistent workers            | High                        |
+| 20    | Configurable sync batch                | Convergence validation        | High/algorithmic            |
+| 21    | Sharded reduction                      | Update records/action buckets | High                        |
+
+
+
+
+## 20. Working checklist
+
+
+
+### Correctness
+
+- [x] Fix per-thread action RNG progression.
+- [x] Fix `RegretData::accumulateRegretDelta()` cache invalidation.
+- [x] Execute exactly requested deal-sample counts and every alive target per deal.
+- [x] Replace `preflop_hands_index_` with a global sample cursor.
+- [x] Add `RegretData` cache regression test (direct).
+- [ ] Add direct integration tests for RNG, run counts, and sample scheduling (no duplicated formulas).
+
+
+
+### Low-risk hot-path changes
+
+- [x] Forward action count through global `try_emplace` with explanatory comment.
+- [x] Add lazy `MCCFRUpdate` construction.
+- [x] Add `StrategyKey(CardsClusterKey&&, const ActionHashKey&)` support.
+- [x] Cache immutable action hash.
+- [x] Use non-owning `const HollowRoundNode*` in traversal frames.
+- [x] Remove the temporary instant-regret vector while preserving named experiment points.
+- [x] Add scalar player-EV methods.
+
+
+
+### Persistent traversal
+
+- [x] Add explicit frame phases.
+- [x] Compute player key/strategy once per frame Initialize.
+- [x] Retain child state until Finalize.
+- [x] Reuse frame capacity across samples.
+- [x] Create persistent per-thread worker contexts.
+- [x] Move action RNG ownership into each persistent worker and remove the external per-thread RNG vector.
+- [x] Add per-deal `(player, stage)` cards-key cache.
+- [x] Store one board and pass stage spans.
+- [x] Normalize into reusable frame storage.
+- [x] Make one worker own all target-player traversals for a sampled deal.
+- [x] Generate all four stage keys eagerly from one full-board key per alive player.
+- [x] Replace the worker's general `CardSampler` with bit-mask `SimpleCardSampler` community runouts.
+- [x] Store the worker pool on `ParallelHollowMCCFR` and append workers on demand.
+
+
+
+### Key/data representation
+
+- [ ] Prove deal-wide update-key uniqueness across every target traversal.
+- [ ] Replace the per-deal map with a reusable worker-owned record pool if safe.
+- [ ] Replace the `shared_ptr<UpdateData>` handoff with non-owning record spans.
+- [ ] Preserve deal reduction order and per-deal CFR+ aggregation boundaries.
+- [ ] Rewrite `EquityCalc` non-owning inputs with spans and clean up its call sites.
+- [ ] Replace `LivePlayersIdx` hash lookup with dense indexing and integrate it into MCCFR worker topology.
+- [x] Trim `RegretData` to regret sums and unnormalized cumulative-strategy sums.
+- [ ] Convert `CardsClusterKey` to array plus observed-stage count.
+- [ ] Convert canonical intermediate vectors to arrays plus counts.
+- [ ] Preserve snapshot compatibility.
+- [ ] Build action-key interning registry.
+- [ ] Assign dense action IDs before training.
+- [ ] Convert CFR storage to action buckets.
+
+
+
+### Parallel architecture
+
+- [ ] Introduce a persistent OpenMP region.
+- [ ] Verify batch-size-one equivalence.
+- [ ] Make samples per synchronization configurable.
+- [ ] Measure convergence versus batch size.
+- [ ] Partition update records by reduction shard.
+- [ ] Implement one-writer-per-shard reduction.
+- [ ] Preserve same-key clamping semantics.
+
+
+
+## 21. Benchmark history template
+
+Append one row per accepted phase or material experiment. Record startup, profile, IPC, RSS, and context-switch detail in the matching §4.x section—not in this summary table.
+
+
+| Date       | Profile                           | Phase       | Threads | Training (s) | Target k/s | Notes                                          |
+| ---------- | --------------------------------- | ----------- | ------- | ------------ | ---------- | ---------------------------------------------- |
+| Reference  | passive-llm                       | Pre-Phase-1 | —       | 43.374       | ~115       | Historical baseline; see §4.4                  |
+| Reference  | active-llm                        | Original    | —       | 142.405      | —          | Dominated by `libgomp` spin; see §4.3          |
+| 2026-07-01 | `hollow-postflop-20260701-231056` | Phase 1     | 16      | 38.242       | 130        | 5M target traversals; see §4.5                  |
+| 2026-07-01 | `hollow-postflop-20260701-234836` | Phase 2     | 16      | 25.037       | 200        | 5M target traversals; see §4.6                  |
+| 2026-07-05 | `hollow-postflop-20260705-161306` | Phase 2.5 A | 16      | 20.668       | 242        | 2.5M deals / 5M target traversals; see §4.7     |
+| 2026-07-05 | `hollow-postflop-20260705-161508` | Phase 2.5 B | 16      | 21.592       | 232        | Repeat; attempted 5M script flag was ignored   |
+| 2026-07-05 | `hollow-postflop-20260705-165549` | Phase 2.5 C | 16      | 18.643²      | 268        | 2.5M deals; five-run clean median               |
+| 2026-07-05 | `hollow-postflop-20260705-165955` | Phase 2.5 scale | 16   | 32.468²      | 308        | 5M deals / 10M targets; five-run clean median  |
+
+
+² Clean median. Profiled `run()` times were 19.488 s and 33.973 s respectively.
+
+
+
+## 22. Immediate next implementation slice
+
+The deal-owned Phase 2.5 worker now has an equal-work baseline and a true 5M-deal / 10M-target scaling profile, each accompanied by five clean timing runs (§4.7). The benchmark wrapper records profiled output, flat reports, and clean end-to-end timing. A future refinement should also tee each clean run's console output so its run-only timings can be summarized without relying on a separately retained terminal transcript.
+
+Continue with Phase 3 append-only update records:
+
+1. Use the current map's insertion result to prove deal-wide uniqueness across every target traversal owned by one worker (§10.2).
+2. Replace the per-deal map with a reusable worker-owned `UpdateRecord` pool (§10.1).
+3. Replace the `shared_ptr<UpdateData>` handoff with worker-owned record spans whose lifetime ends before the next deal (§10.3).
+4. Preserve per-deal aggregation boundaries, outer deal order, and CFR+ same-key clamping semantics (§10.4).
+5. Move completed frame keys into records and new global entries only after verifying GTL failed-insertion behavior (§10.5).
+6. Add duplicate, record-pool growth, global hit/insert, and traversal-versus-reduction counters (§10.6).
+7. Re-profile the record slice alone against the §4.7 Phase 2.5 clean median and flat profile.
+8. Then measure the `EquityCalc` span cleanup (§10.7) and `LivePlayersIdx` integration (§10.8) as separate slices.
+9. Keep the completed two-vector `RegretData` representation and snapshot compatibility checks in the comparison (§10.9).
+
+Outstanding from earlier phases: direct integration tests for RNG, run counts, and sample scheduling (§0.6); deterministic solver regression (§8.8, §9.7, §16.3); cache hit/miss instrumentation (§17).
+
+Do not combine fixed `CardsClusterKey` (Phase 4), persistent OpenMP batching (Phase 6), or sharded reduction (Phase 7) into the Phase 3 series until update records are measured independently.

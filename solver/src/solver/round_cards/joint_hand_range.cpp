@@ -7,24 +7,12 @@
 #include <xtensor/views/xstrided_view.hpp>
 #include <xtensor/views/xdynamic_view.hpp>
 #include <array>
-#include <limits>
 #include <optional>
 #include <stdexcept>
 
 using namespace std;
 
 namespace {
-
-// Row-major: linear offset → coordinate vector (only for inverse-CDF over linear storage).
-vector<size_t> row_major_linear_to_coords(size_t linear, const xt::xarray<double>& a) {
-    const auto& strides = a.strides();
-    const auto& shape = a.shape();
-    vector<size_t> idxs(shape.size());
-    for (size_t p = 0; p < shape.size(); ++p) {
-        idxs[p] = (linear / size_t(strides[p])) % size_t(shape[p]);
-    }
-    return idxs;
-}
 
 class IterateJointHands {
 public:
@@ -273,102 +261,44 @@ JointHandRange::JointHandRange(
     const vector<optional<HandRange>>& ranges,
     vector<uint8_t> dead_cards
 ) :
-    meta_(make_shared<Meta>()),
+    cube_indexing_(make_shared<CubeIndexing>(ranges, dead_cards)),
     dead_cards_(std::move(dead_cards)),
     probabilities_()
 {
-    vector<int> dead_players;
-    for (size_t p = 0; p < ranges.size(); ++p) {
-        if (!ranges[p].has_value()) { 
-            dead_players.push_back(p);
+    // CubeIndexing owns the index structure (alive players, per-player support
+    // maps, and the joint support). Here we only fill the probability cube.
+    const LivePlayersIdx& alive_players_idx = cube_indexing_->alivePlayersIdx();
+
+    probabilities_ = xt::zeros<double>(cube_indexing_->nHandsInRange());
+
+    // Build the joint distribution over the support - alive deals
+    // each enumerated joint support cell gets the product of its per-player hand
+    // weights, taken directly from the ranges. We normalize to sum=1 afterwards.
+    // Iterate over the joint support
+    for (const vector<size_t>& data_idxs : cube_indexing_->aliveDataIdxs()) {
+        double weight_product = 1.0;
+        // for each n-dimentional index, iterate over the corresponding players
+        for (size_t ap_i = 0; ap_i < alive_players_idx.nAlive(); ++ap_i) {
+            int player_idx = alive_players_idx.alivePlayers()[ap_i];
+            const Hand& h = cube_indexing_->dataIdxToHand(ap_i, data_idxs[ap_i]);
+            weight_product *= ranges[player_idx]->getWeightByIndex(Hand::to1326Index(h));
         }
+        probabilities_[data_idxs] = weight_product;
     }
 
-    meta_->alive_players_idx_ = LivePlayersIdx(ranges.size(), dead_players);
-
-    if (ranges.empty()) {
-        throw invalid_argument("JointHandRange: empty ranges");
-    }
-
-    meta_->n_hands_in_range_.resize(meta_->alive_players_idx_.nAlive());
-    meta_->hand_to_data_idx_.resize(meta_->alive_players_idx_.nAlive());
-    meta_->data_idx_to_hand_.resize(meta_->alive_players_idx_.nAlive());
-    
-    for (size_t ap_i = 0; ap_i < meta_->alive_players_idx_.nAlive(); ++ap_i) {
-        int player_idx = meta_->alive_players_idx_.alivePlayers()[ap_i];
-        array<uint16_t, 1326>& map_1326_to_data = meta_->hand_to_data_idx_[ap_i];
-        vector<Hand>& data_to_hand = meta_->data_idx_to_hand_[ap_i];
-
-        map_1326_to_data.fill(k_invalid_u16);
-
-        array<double, 1326> range_prob = ranges[player_idx]->getProbabilities();
-
-        for (size_t ix = 0; ix < 1326; ++ix) {
-            if (range_prob[ix] <= 0.0) { continue; }
-            const uint16_t data_idx = data_to_hand.size();
-            map_1326_to_data[ix] = data_idx;
-            Hand h = Hand::from1326Index(ix);
-            data_to_hand.push_back(h);
-        }
-
-        meta_->n_hands_in_range_[ap_i] = data_to_hand.size();
-    }
-
-    size_t total = 1;
-    for (size_t ap_i = 0; ap_i < meta_->alive_players_idx_.nAlive(); ++ap_i) {
-        if (meta_->n_hands_in_range_[ap_i] == 0) {
-            throw logic_error("JointHandRange: zero dimension");
-        }
-        if (total > numeric_limits<size_t>::max() / meta_->n_hands_in_range_[ap_i]) {
-            throw overflow_error("JointHandRange: joint space too large");
-        }
-        total *= meta_->n_hands_in_range_[ap_i];
-    }
-
-    // initialise the main data object
-    probabilities_ = xt::zeros<double>(meta_->n_hands_in_range_);
-
-    // Build the joint distribution over *compatible* hands (no shared cards),
-    // proportional to the product of per-player hand weights.
-    // getJointProbability already normalizes to sum=1.
-    vector<const HandRange*> alive_ranges;
-    for (size_t ap_i = 0; ap_i < meta_->alive_players_idx_.nAlive(); ++ap_i) {
-        int player_idx = meta_->alive_players_idx_.alivePlayers()[ap_i];
-        alive_ranges.push_back(&(ranges[player_idx].value()));
-    }
-    const auto jp_map = getJointProbability(alive_ranges, dead_cards_);
-
-    for (const auto& [hands, p_joint] : jp_map) {
-        vector<size_t> data_idxs = handsToDataIndex(hands);
-        if (data_idxs.empty()) {
-            throw logic_error("JointHandRange: joint map returned invalid index");
-        }
-        meta_->alive_data_idxs_.push_back(data_idxs);
-        probabilities_[data_idxs] = p_joint;
-    }
-    // getJointProbability already normalizes to sum=1, so no need to renormalize
+    // weights are not normalized yet, normalize them now
+    renormalize();
 }
 
 double JointHandRange::getProbability(const vector<Hand>& hands) const {
-    if (hands.size() != meta_->alive_players_idx_.nAlive()) {
+    if (hands.size() != cube_indexing_->alivePlayersIdx().nAlive()) {
         throw invalid_argument("JointHandRange::getProbability: wrong number of hands");
     }
 
-    vector<size_t> data_idxs = handsToDataIndex(hands);
+    vector<size_t> data_idxs = cube_indexing_->handsToDataIndex(hands);
     if (data_idxs.empty()) { return 0.0; }
 
     return probabilities_[data_idxs];
-}
-
-vector<size_t> JointHandRange::handsToDataIndex(const vector<Hand>& hands) const {
-    vector<size_t> data_idxs;
-    for (size_t p = 0; p < meta_->alive_players_idx_.nAlive(); ++p) {
-        const size_t ix1326 = Hand::to1326Index(hands[p]);
-        const uint16_t data_idx = meta_->hand_to_data_idx_[p][ix1326];
-        if (data_idx == k_invalid_u16) { return {}; }
-        data_idxs.push_back(data_idx);
-    }
-    return data_idxs;
 }
 
 vector<Hand> JointHandRange::sampleHelper(double uniform_01_sample) const {
@@ -380,34 +310,28 @@ vector<Hand> JointHandRange::sampleHelper(double uniform_01_sample) const {
     double accumulated = 0.0;
     size_t chosen_flat_idx = probabilities_.size() - 1;
     for (size_t i = 0; i < probabilities_.size(); ++i) {
-        accumulated += probabilities_.flat(i);
+        const double p = probabilities_.flat(i);
+        if (p == 0.0) { continue; }
+        accumulated += p;
         if (accumulated >= target) {
             chosen_flat_idx = i;
             break;
         }
     }
 
-    const vector<size_t> data_idxs = row_major_linear_to_coords(
-        chosen_flat_idx, probabilities_
-    );
-    
-    vector<Hand> out;
-    for (size_t p = 0; p < meta_->alive_players_idx_.nAlive(); ++p) {
-        Hand h = meta_->data_idx_to_hand_[p][data_idxs[p]];
-        out.push_back(h);
-    }
-    return out;
+    const vector<size_t> data_idxs = cube_indexing_->flatToCoords(chosen_flat_idx);
+    return cube_indexing_->cubeCoordsToJointHands(data_idxs);
 }
 
 const vector<Hand>& JointHandRange::getPlayerHands(int player_idx) const {
-    return meta_->data_idx_to_hand_[meta_->alive_players_idx_.aIdx(player_idx)];
+    return cube_indexing_->getPlayerHands(player_idx);
 }
 
 vector<double> JointHandRange::getPlayerHandProbabilities(int player_idx) const {
     // sum over all axes except the player index
-    size_t alive_player_index = meta_->alive_players_idx_.aIdx(player_idx);
+    size_t alive_player_index = cube_indexing_->alivePlayersIdx().aIdx(player_idx);
     vector<size_t> axes_to_marginalize;
-    for (size_t i = 0; i < meta_->alive_players_idx_.nAlive(); ++i) {
+    for (size_t i = 0; i < cube_indexing_->alivePlayersIdx().nAlive(); ++i) {
         if (i != alive_player_index) {
             axes_to_marginalize.push_back(i);
         }
@@ -426,12 +350,12 @@ void JointHandRange::updateGivenAction(
     int player_idx,
     const vector<double>& p_of_action_given_hand
 ) {
-    if (player_idx >= meta_->alive_players_idx_.nPlayers()) {
+    if (player_idx >= cube_indexing_->alivePlayersIdx().nPlayers()) {
         throw invalid_argument("JointHandRange::updateGivenAction: player_idx out of range");
     }
 
-    int ap_i = meta_->alive_players_idx_.aIdx(player_idx);
-    if (meta_->n_hands_in_range_[ap_i] != p_of_action_given_hand.size()) {
+    int ap_i = cube_indexing_->alivePlayersIdx().aIdx(player_idx);
+    if (cube_indexing_->nHandsInRange(ap_i) != p_of_action_given_hand.size()) {
         throw invalid_argument("JointHandRange::updateGivenAction: size mismatch");
     }
 
@@ -440,11 +364,11 @@ void JointHandRange::updateGivenAction(
     
     // convert vector to 1D xarray
     xt::xarray<double> likelihood_1d = xt::adapt(
-        p_of_action_given_hand, {meta_->n_hands_in_range_[ap_i]}
+        p_of_action_given_hand, {cube_indexing_->nHandsInRange(ap_i)}
     );
 
-    vector<size_t> broadcast_idx(meta_->alive_players_idx_.nAlive(), 1);
-    broadcast_idx[ap_i] = meta_->n_hands_in_range_[ap_i];
+    vector<size_t> broadcast_idx(cube_indexing_->alivePlayersIdx().nAlive(), 1);
+    broadcast_idx[ap_i] = cube_indexing_->nHandsInRange(ap_i);
 
     // reshape 1D xarray to xarray with the broadcast dimensions
     // all dimensions are 1 except the player index
@@ -462,8 +386,8 @@ void JointHandRange::updateGivenDeadCard(uint8_t card_idx) {
 
     dead_cards_.push_back(card_idx);
 
-    for (size_t pl = 0; pl < meta_->alive_players_idx_.nAlive(); ++pl) {
-        const vector<Hand>& data_idx_to_hand = meta_->data_idx_to_hand_[pl];
+    for (size_t pl = 0; pl < cube_indexing_->alivePlayersIdx().nAlive(); ++pl) {
+        const vector<Hand>& data_idx_to_hand = cube_indexing_->dataIdxToHand(pl);
 
         vector<size_t> hands_to_remove;
         for (size_t data_idx = 0; data_idx < data_idx_to_hand.size(); ++data_idx) {
@@ -493,19 +417,19 @@ array<double, 52> JointHandRange::getDeckProbabilities() const {
     // we consider all possible joint range situations
     // we consider the next deck card distribution for the situation
     // and then we produce a weighted average of the next deck card distributions
-    for (const vector<size_t>& data_idxs : meta_->alive_data_idxs_) {
+    for (const vector<size_t>& data_idxs : cube_indexing_->aliveDataIdxs()) {
         double situation_prob = probabilities_[data_idxs];
 
         array<bool, 52> situation_alive_mask = alive_cards_mask;
-        for (size_t pl = 0; pl < meta_->alive_players_idx_.nAlive(); ++pl) {
+        for (size_t pl = 0; pl < cube_indexing_->alivePlayersIdx().nAlive(); ++pl) {
             const size_t pl_data_idx = data_idxs[pl];
-            const vector<Hand>& data_idx_to_hand = meta_->data_idx_to_hand_[pl];
+            const vector<Hand>& data_idx_to_hand = cube_indexing_->dataIdxToHand(pl);
             const Hand h = data_idx_to_hand[pl_data_idx];
             situation_alive_mask[h[0]] = false;
             situation_alive_mask[h[1]] = false;
         }
 
-        double remaining = 52.0 - meta_->alive_players_idx_.nAlive() * 2.0 - double(dead_cards_.size());
+        double remaining = 52.0 - cube_indexing_->alivePlayersIdx().nAlive() * 2.0 - double(dead_cards_.size());
         if (remaining <= 0.0) {
             throw logic_error("JointHandRange::getDeckProbabilities: no remaining cards");
         }
@@ -531,23 +455,42 @@ JointHandRange::HandRangeData JointHandRange::getHandRangeData(
     hand_range_data.player_idxs = player_idxs;
 
     // Convert seats to alive indices; 
-    // marginalized tensor axis `axis` is the axis-th selected player
     vector<size_t> selected_players_alive_idxs;
     for (int player_idx : player_idxs) {
-        selected_players_alive_idxs.push_back(meta_->alive_players_idx_.aIdx(player_idx));
+        selected_players_alive_idxs.push_back(
+            cube_indexing_->alivePlayersIdx().aIdx(player_idx)
+        );
     }
-    auto selected_players_first_view = xt::transpose(probabilities_, selected_players_alive_idxs);
+
+    // xt::transpose requires a full axis permutation (length == nAlive), with kept
+    // axes moved to the front so we can sum over the trailing dimensions.
+    const size_t n_axes = cube_indexing_->alivePlayersIdx().nAlive();
+    vector<size_t> axis_permutation = selected_players_alive_idxs;
+    vector<bool> perm_used(n_axes, false);
+    for (size_t ax : selected_players_alive_idxs) {
+        perm_used[ax] = true;
+    }
+    for (size_t i = 0; i < n_axes; ++i) {
+        if (!perm_used[i]) {
+            axis_permutation.push_back(i);
+        }
+    }
+
+    auto selected_players_first_view = xt::transpose(probabilities_, axis_permutation);
     // marginalize over the players not in player_idxs
     // create a lower-dimensional xarray with the dimensions of the players in player_idxs
-
+    
+    // marginalize over the last dimensions
     vector<size_t> axes_to_marginalize;
-    for (size_t i = selected_players_alive_idxs.size(); i < meta_->alive_players_idx_.nAlive(); ++i) {
+    const size_t last_axis_to_keep = selected_players_alive_idxs.size();
+    for (size_t i = last_axis_to_keep; i < n_axes; ++i) {
         axes_to_marginalize.push_back(i);
     }
 
+    // the axes correspond to player_idxs
     auto marginalized_probabilities = \
         xt::eval(xt::sum(selected_players_first_view, axes_to_marginalize));
-
+    
     // iterate over flat data, convert flat index to hands, record hands and the probability
     // todo maybe there is a more efficient way to do this, skip sure zero probability hands
     for (size_t flat_i = 0; flat_i < marginalized_probabilities.size(); ++flat_i) {
@@ -555,19 +498,9 @@ JointHandRange::HandRangeData JointHandRange::getHandRangeData(
         // some hands may have probability 0 due to dead cards, filter them here
         if (probability == 0.0) { continue; }
 
-        vector<Hand> hands;
-        // flat_i indexes a joint cell; axis_coords[axis] is the hand slot on the axis-th selected-player dimension
-        const vector<size_t> axis_coords =
-            row_major_linear_to_coords(flat_i, marginalized_probabilities);
-        for (size_t axis = 0; axis < selected_players_alive_idxs.size(); ++axis) {
-            // selected alive player (pl_alive_idx is the full-tensor alive index, not always equal to axis)
-            const size_t pl_alive_idx = selected_players_alive_idxs[axis];
-            // hand slot corresponding to the axis = the index of the hand on the axis
-            const size_t hand_slot = axis_coords[axis];
-            const vector<Hand>& data_idx_to_hand = meta_->data_idx_to_hand_[pl_alive_idx];
-            Hand h = data_idx_to_hand[hand_slot];
-            hands.push_back(h);
-        }
+        // flat_i indexes a joint cell over the selected players (player_idxs order)
+        const vector<size_t> axis_coords = cube_indexing_->flatToCoords(flat_i, player_idxs);
+        vector<Hand> hands = cube_indexing_->cubeCoordsToJointHands(axis_coords, player_idxs);
         hand_range_data.joint_hands.push_back(std::move(hands));
         hand_range_data.probabilities.push_back(probability);
     }
@@ -581,33 +514,17 @@ JointHandRange::HandRangeData JointHandRange::getHandRangeData() const {
     
     // use all players, no need to marginalize
     HandRangeData hand_range_data;
-    hand_range_data.player_idxs = meta_->alive_players_idx_.alivePlayers();
+    hand_range_data.player_idxs = cube_indexing_->alivePlayersIdx().alivePlayers();
 
-    // Full tensor axes are 0..nAlive-1, so alive index equals to index over the data axis
-    vector<size_t> selected_players_alive_idxs;
-    for (int player_seat : hand_range_data.player_idxs) {
-        selected_players_alive_idxs.push_back(meta_->alive_players_idx_.aIdx(player_seat));
-    }
-    
-    // iterate over flat data, convert flat index to hands, record hands and the probability
-    // todo maybe there is a more efficient way to do this, skip sure zero probability hands
-    for (size_t flat_i = 0; flat_i < probabilities_.size(); ++flat_i) {
-        double probability = probabilities_.flat(flat_i);
-        // some hands may have probability 0, filter them here
+    // iterate only over the disjoint joint support (non-colliding deals); this skips
+    // all the structurally-zero collision cells of the cube without visiting them.
+    for (const vector<size_t>& data_idxs : cube_indexing_->aliveDataIdxs()) {
+        double probability = probabilities_[data_idxs];
+        // cells can still be zero from mathematical updates
         if (probability == 0.0) { continue; }
 
-        vector<Hand> hands;
-        // flat_i indexes a joint cell; axis_coords[axis] is the hand slot on tensor axis `axis`
-        const vector<size_t> axis_coords = row_major_linear_to_coords(flat_i, probabilities_);
-        for (size_t axis = 0; axis < selected_players_alive_idxs.size(); ++axis) {
-            // alive player corresponds to the axis
-            const size_t pl_alive_idx = selected_players_alive_idxs[axis];
-            // hand slot corresponding to the axis = the index of the hand on the axis
-            const size_t hand_slot = axis_coords[axis];
-            const vector<Hand>& data_idx_to_hand = meta_->data_idx_to_hand_[pl_alive_idx];
-            Hand h = data_idx_to_hand[hand_slot];
-            hands.push_back(h);
-        }
+        // data_idxs are the per-player axis coords (axes 0..nAlive-1 map to alive players)
+        vector<Hand> hands = cube_indexing_->cubeCoordsToJointHands(data_idxs);
         hand_range_data.joint_hands.push_back(std::move(hands));
         hand_range_data.probabilities.push_back(probability);
     }

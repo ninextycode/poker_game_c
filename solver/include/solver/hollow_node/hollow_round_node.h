@@ -1,5 +1,6 @@
 #pragma once
 
+#include <span>
 #include <vector>
 #include <memory>
 #include <cstddef>
@@ -11,14 +12,12 @@
 #include "solver/straregy_key/strategy_key.h"
 #include "solver/shared_data/player_equity_store.h"
 #include "solver/serialization/game_header.h"
-
+#include "solver/round_cards/cards_data_interface.h"
 
 // nodes to build a tree where all chance nodes are collapsed
 // and only one chance action is picked
 // the pick itself must be done outside of the tree
 // the nodes just give the skeleton 
-
-
 
 using namespace std;
 
@@ -28,7 +27,8 @@ class HollowRoundNode {
 public:
     virtual ~HollowRoundNode() = default;
 
-    virtual bool isTerminal() const = 0;
+    virtual bool isTerminal() const { return false; }
+    virtual bool isShowdown() const { return false; }
 
     virtual vector<byte> serialize() const = 0;
 
@@ -89,7 +89,9 @@ public:
 
     void addChild(int action, shared_ptr<HollowRoundNode> child);
 
-    SKey getInfoSetKey() const;
+    // function that depends on the cards_key_store_
+    SKey getStrategyKey() const;
+
     const ActionHashKey& getActionKey() const;
     const vector<shared_ptr<HollowRoundNode>>& getChildren() const;
     const vector<int>& getChildrenActions() const;
@@ -97,6 +99,7 @@ public:
     shared_ptr<HollowRoundNode> getChildByIndex(size_t idx) const;
     int getCurrentPlayer() const;
     bool isTerminal() const override { return false; }
+    Stage getCurrentStage() const;
 
     uint8_t getTypeTag() const override { return TYPE_TAG; }
 
@@ -133,6 +136,8 @@ public:
 class HollowTerminalNodePotEquity : public HollowTerminalNode {
 public:
     static constexpr uint8_t TYPE_TAG = 1;
+    
+    bool isShowdown() const override { return true; }
 
     HollowTerminalNodePotEquity(
         Stage stage,
@@ -142,6 +147,18 @@ public:
     );
 
     vector<double> getRoundEV() const override;
+    vector<double> getRoundEV(
+        const vector<Hand>& seat_hands,
+        span<const uint8_t> community_cards,
+        const IEquityMap& equity_map
+    ) const;
+
+    double getPlayerEV(
+        int player_idx,
+        const vector<Hand>& seat_hands,
+        span<const uint8_t> community_cards,
+        const IEquityMap& equity_map
+    ) const;
 
     uint8_t getTypeTag() const override { return TYPE_TAG; }
 
@@ -151,6 +168,7 @@ public:
         shared_ptr<PlayerEquityStore> player_equity_store
     );
 
+    Stage getCurrentStage() const { return stage_; }
     /** Includes `player_equity_store_` shared_ptr identity (`operator==` on shared_ptr). */
     bool operator==(const HollowTerminalNodePotEquity& other) const;
 private:
@@ -173,6 +191,7 @@ public:
     );
 
     vector<double> getRoundEV() const override;
+    double getPlayerEV(int player_idx) const;
 
     uint8_t getTypeTag() const override { return TYPE_TAG; }
 

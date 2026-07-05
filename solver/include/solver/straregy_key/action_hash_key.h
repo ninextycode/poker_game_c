@@ -21,7 +21,10 @@ public:
     static ActionHashKey deserialize(const vector<byte>& bytes);
 
 private:
+    static size_t computeHash(const RoundActions& actions);
+
     RoundActions action_history_;
+    size_t hash_ = 0;
 };
 
 static_assert(ActionKey<ActionHashKey>, "HashActionKey must implement ActionKey concept");
