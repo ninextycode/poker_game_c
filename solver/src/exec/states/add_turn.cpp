@@ -103,7 +103,7 @@ int main(int argc, char** argv) {
 
     uint64_t n = 0;
     try {
-        n = BinaryUtils::readU64(in);
+        n = BinaryUtils::read<uint64_t>(in);
     } catch (const exception& e) {
         cerr << "add_turn: " << e.what() << '\n';
         return 1;
@@ -195,7 +195,7 @@ int main(int argc, char** argv) {
     BinaryUtils::writeMagic8(out, k_turn_magic);
     out.put(static_cast<char>(static_cast<unsigned char>(k_n_players)));
     out.put(static_cast<char>(static_cast<unsigned char>(k_n_community_turn)));
-    BinaryUtils::writeU64(out, uniq);
+    BinaryUtils::write<uint64_t>(out, uniq);
 
     vector<array<uint8_t, 8>> rows(canon_set.begin(), canon_set.end());
     sort(rows.begin(), rows.end(), [](array<uint8_t, 8> const& a, array<uint8_t, 8> const& b) {

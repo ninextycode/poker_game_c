@@ -334,7 +334,7 @@ int main(int argc, char** argv) {
         throw runtime_error("row card count in header exceeds deck size");
     }
 
-    const uint64_t n = BinaryUtils::readU64(in);
+    const uint64_t n = BinaryUtils::read<uint64_t>(in);
     if (!in) {
         throw runtime_error("failed to read entry count");
     }
@@ -369,7 +369,7 @@ int main(int argc, char** argv) {
          << "equities follow in row order via writer thread\n";
 
     BinaryUtils::writeMagic8(out, k_output_magic);
-    BinaryUtils::writeU64(out, n);
+    BinaryUtils::write<uint64_t>(out, n);
     if (!out) {
         throw runtime_error("failed to write output header");
     }
@@ -476,7 +476,7 @@ int main(int argc, char** argv) {
                 while (pending.contains(next_write)) {
                     const float eqw = pending[next_write];
                     pending.erase(next_write);
-                    BinaryUtils::writeF32(out, eqw);
+                    BinaryUtils::write<float>(out, eqw);
                     if (!out) {
                         throw runtime_error("failed to write equity at row " + to_string(next_write));
                     }

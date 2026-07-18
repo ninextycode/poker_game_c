@@ -8,7 +8,8 @@
 #include <unordered_map>
 #include "hand_data/pot.h"
 #include "solver/shared_data/cards_key_store.h"
-#include "solver/straregy_key/action_hash_key.h"
+#include "solver/straregy_key/action_history_key.h"
+#include "solver/straregy_key/action_key_registry.h"
 #include "solver/straregy_key/strategy_key.h"
 #include "solver/shared_data/player_equity_store.h"
 #include "solver/serialization/game_header.h"
@@ -69,7 +70,7 @@ class HollowActionNode : public HollowRoundNode {
 public:
     static constexpr uint8_t TYPE_TAG = 0;
 
-    using SKey = StrategyKey<CardsClusterKey, ActionHashKey>;
+    using SKey = StrategyKey<CardsClusterKey, ActionHistoryKey>;
     using CKeyStore = ClusterCardsKeyStore;
 
     HollowActionNode(
@@ -92,7 +93,9 @@ public:
     // function that depends on the cards_key_store_
     SKey getStrategyKey() const;
 
-    const ActionHashKey& getActionKey() const;
+    const ActionHistoryKey& getActionKey() const;
+    ActionId getActionId() const { return action_id_; }
+    void setActionId(ActionId action_id) { action_id_ = action_id; }
     const vector<shared_ptr<HollowRoundNode>>& getChildren() const;
     const vector<int>& getChildrenActions() const;
     shared_ptr<HollowRoundNode> getChildByAction(int action) const;
@@ -116,11 +119,11 @@ private:
     Stage current_stage_;
     int current_player_idx_;
 
-    ActionHashKey action_key_;
+    ActionHistoryKey action_key_;
+    ActionId action_id_ = ActionKeyRegistry::INVALID_ID;
     shared_ptr<ClusterCardsKeyStore> cards_key_store_;
 
     vector<int> children_actions_;
-    // unordered_map<int, shared_ptr<HollowRoundNode>> children_;
     vector<shared_ptr<HollowRoundNode>> children_;
 };
 

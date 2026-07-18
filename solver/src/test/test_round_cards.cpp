@@ -378,9 +378,9 @@ TEST(RoundCardsCanonicalTest, DeadPlayerSkipsHandAndCanonicalIndexing) {
     RoundCards rc(3, vector<int>{1});
 
     EXPECT_EQ(rc.getNumberOfPlayers(), 3);
-    EXPECT_TRUE(rc.isPlayerDead(1));
-    EXPECT_FALSE(rc.isPlayerDead(0));
-    EXPECT_FALSE(rc.isPlayerDead(2));
+    EXPECT_TRUE(rc.alivePlayersIdx().isDead(1));
+    EXPECT_FALSE(rc.alivePlayersIdx().isDead(0));
+    EXPECT_FALSE(rc.alivePlayersIdx().isDead(2));
 
     EXPECT_THROW(rc.setHand(1, Hand{Card::cardStringToIndex("As"), Card::cardStringToIndex("Kd")}), invalid_argument);
 

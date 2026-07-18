@@ -57,10 +57,9 @@ ICardsClusterKeyMap::KeysByStages ICardsClusterKeyMap::getClusterCardsKeys(
 
     span<const uint8_t> board = community_cards.subspan(0, n_board);
     CardsClusterKey last_key = getClusterCardsKey(hand, board);
-    span<const uint32_t> clusters = last_key.getClustersOnObservedStages();
 
     size_t expected_clusters = size_t(last_stage) + 1;
-    if (clusters.size() != expected_clusters) {
+    if (last_key.size() != expected_clusters) {
         throw logic_error(
             "ICardsClusterKeyMap::getClusterCardsKeys: "
             "key for last stage must contain clusters for all stages up to last_stage"
@@ -69,7 +68,7 @@ ICardsClusterKeyMap::KeysByStages ICardsClusterKeyMap::getClusterCardsKeys(
 
     KeysByStages keys;
     for (Stage stage = first_stage; stage < last_stage; stage = Stage(stage + 1)) {
-        keys.at(stage) = CardsClusterKey(clusters.subspan(0, size_t(stage) + 1));
+        keys.at(stage) = last_key.getSubKey(stage);
     }
     keys.at(last_stage) = std::move(last_key);
     return keys;

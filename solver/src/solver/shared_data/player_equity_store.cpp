@@ -26,7 +26,9 @@ void PlayerEquityStore::setLastEquityStage(Stage s) {
 }
 
 void PlayerEquityStore::updateCards(const RoundCards& round_cards) {
-    for (int p : round_cards.getAlivePlayers()) {
+    const LivePlayersIdx& alive = round_cards.alivePlayersIdx();
+    for (size_t alive_i = 0; alive_i < alive.nAlive(); ++alive_i) {
+        int p = alive.sIdx(alive_i);
         if (!round_cards.isHandSet(p)) {
             throw invalid_argument(
                 "PlayerEquityStore::updateCards: alive player has no hole cards set"
@@ -35,8 +37,8 @@ void PlayerEquityStore::updateCards(const RoundCards& round_cards) {
     }
 
     vector<Hand> hands_by_player_index;
-    for (int p = 0; p < round_cards.getNumberOfPlayers(); ++p) {
-        if (round_cards.isPlayerAlive(p)) {
+    for (int p = 0; p < alive.nPlayers(); ++p) {
+        if (alive.isAlive(p)) {
             hands_by_player_index.push_back(round_cards.getPlayerHand(p));
         } else {
             hands_by_player_index.push_back(EMPTY_HAND);
@@ -109,7 +111,7 @@ void PlayerEquityStore::updateCards(
                 game_state_hands.push_back(hands_by_player_index[p]);
             }
 
-            vector<double> game_state_equity_vec = equity_calc.calculateEquity(game_state_hands, board);
+            vector<double> game_state_equity_vec = equity_calc.calculateEquity(game_state_hands, span(board));
             stage_to_player_equity_[stage][player_mask] = std::move(game_state_equity_vec);
             ++street_equity_calls;
         }

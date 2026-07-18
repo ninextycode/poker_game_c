@@ -105,7 +105,7 @@ int main(int argc, char** argv) {
         export_file->put(static_cast<char>(static_cast<unsigned char>(n_players)));
         export_file->put(static_cast<char>(static_cast<unsigned char>(n_community)));
         export_count_pos = export_file->tellp();
-        BinaryUtils::writeU64(*export_file, 0);
+        BinaryUtils::write<uint64_t>(*export_file, 0);
     }
 
     vector<uint8_t> full_deck(52);
@@ -199,7 +199,7 @@ int main(int argc, char** argv) {
 
     if (export_file && export_file->good()) {
         export_file->seekp(export_count_pos);
-        BinaryUtils::writeU64(*export_file, count_canonical);
+        BinaryUtils::write<uint64_t>(*export_file, count_canonical);
         export_file->close();
     }
 

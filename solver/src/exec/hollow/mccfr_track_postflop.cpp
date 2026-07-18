@@ -1,6 +1,7 @@
 #include "solver/exec/bet_rules.h"
 #include "solver/exec/postflop_deal_ranges.h"
 #include "solver/game_node/action_id_as_chips_rules.h"
+#include "solver/mccfr/bucketed_cfr_data.h"
 #include "solver/mccfr/parallel_mccfr.h"
 #include "solver/misc_utils/log_utils.h"
 #include "solver/misc_utils/regret_snapshot_paths.h"
@@ -39,6 +40,7 @@
 #include <vector>
 
 using namespace std;
+using namespace hollow_mccfr;
 
 namespace {
 
@@ -101,6 +103,44 @@ RegretMetrics getRegretMetrics(const StrategyRegretMap<HollowMCCFR::SKey>& regre
             } else {
                 metrics.max_regret = max(metrics.max_regret, r);
                 metrics.min_regret = min(metrics.min_regret, r);
+            }
+        }
+    }
+
+    if (metrics.num_infosets > 0) {
+        metrics.avg_positive_regret = sum_positive
+            / static_cast<double>(metrics.num_infosets);
+    }
+
+    return metrics;
+}
+
+RegretMetrics getRegretMetrics(const BucketedCFRData& cfr_data) {
+    RegretMetrics metrics{};
+    metrics.num_infosets = cfr_data.numInfosets();
+
+    double sum_positive = 0.0;
+    bool have_regret = false;
+
+    for (const ActionBucket& bucket : cfr_data.actionBuckets()) {
+        for (const auto& [_, regret] : bucket) {
+            const vector<double>& regret_sum = regret.getRegretSum();
+
+            for (double r : regret_sum) {
+                ++metrics.total_actions;
+
+                if (r > 0) {
+                    sum_positive += r;
+                }
+
+                if (!have_regret) {
+                    metrics.max_regret = r;
+                    metrics.min_regret = r;
+                    have_regret = true;
+                } else {
+                    metrics.max_regret = max(metrics.max_regret, r);
+                    metrics.min_regret = min(metrics.min_regret, r);
+                }
             }
         }
     }
@@ -376,7 +416,8 @@ int main(int argc, char** argv) {
     filesystem::path strategy_dir = output_dir_path / kStrategySubdir;
     filesystem::path game_information_dir = output_dir_path / kGameInformationSubdir;
 
-    auto cfr_store = make_shared<CFRData<HollowMCCFR::SKey>>();
+    // optionally we will try to load the flat regret data, then use it to build bucketed regret data
+    optional<StrategyRegretMap<HollowMCCFR::SKey>> loaded_regret_data;
     size_t latest_snapshot_idx = 0;
     GameInfo game_info;
     
@@ -407,11 +448,11 @@ int main(int argc, char** argv) {
         latest_snapshot_idx = snapshots.back().second;
         
         ifstream regret_in(latest_snapshot_path, ios::binary);
-        cfr_store->regret_data_ =
+        loaded_regret_data =
             SerializationUtils::deserializeStrategyRegretMap<HollowMCCFR::SKey>(regret_in);
 
         cout << "Loaded regret checkpoint " << latest_snapshot_path;
-        cout << " (" << cfr_store->regret_data_.size() << " infosets);";
+        cout << " (" << loaded_regret_data->size() << " infosets);";
         cout << " iteration continues from " << latest_snapshot_idx << endl;
     } else {
         flop_cards = parseFlopCards(*opts.flop);
@@ -598,9 +639,14 @@ int main(int argc, char** argv) {
     shared_ptr<CardsClusterKeyFromCanonCache> cluster_keys =
         make_shared<CardsClusterKeyFromCanonCache>(cluster_map, canon_cache);
 
+    auto bucketed_cfr_store = make_shared<BucketedCFRData>(BucketedCFRData::forTree(*hollow_root));
+    if (loaded_regret_data.has_value()) {
+        bucketed_cfr_store->importFlatRegretMap(std::move(*loaded_regret_data));
+    }
+
     ParallelHollowMCCFR parallel_mccfr(
         hollow_root,
-        cfr_store,
+        bucketed_cfr_store,
         deal_ranges,
         flop_vec,
         cluster_keys,
@@ -634,7 +680,7 @@ int main(int argc, char** argv) {
         saveRegretData(
             strategy_dir,
             global_run_count,
-            cfr_store->regret_data_
+            bucketed_cfr_store->buildFlatRegretMap()
         );
     
         auto now = chrono::steady_clock::now();
@@ -647,7 +693,7 @@ int main(int argc, char** argv) {
         ostringstream time_oss;
         time_oss << total_m << ':' << setfill('0') << setw(2) << total_s;
 
-        RegretMetrics m = getRegretMetrics(cfr_store->regret_data_);
+        RegretMetrics m = getRegretMetrics(*bucketed_cfr_store);
         cout << setw(10) << log_utils::formatLongInt(global_run_count)
                 << setw(12) << m.num_infosets
                 << setw(12) << m.total_actions
@@ -667,6 +713,13 @@ int main(int argc, char** argv) {
     cout << log_utils::formatDouble(main_loop_sec, 3) << " s" << endl;
     cout << "Training (ParallelHollowMCCFR::run only) in ";
     cout << log_utils::formatDouble(training_run_only_sec, 3) << " s" << endl;
+
+    const ParallelHollowMCCFR::Stats& train_stats = parallel_mccfr.stats();
+    cout << "  traversal compute in ";
+    cout << log_utils::formatDouble(train_stats.traversal_compute_time_s, 3) << " s" << endl;
+    cout << "  update accumulation in ";
+    cout << log_utils::formatDouble(train_stats.updates_accumulation_time_s, 3) << " s" << endl;
+
     size_t n_alive_players = count_if(
         deal_ranges.begin(), deal_ranges.end(), [](const optional<HandRange>& range) {
             return range.has_value();

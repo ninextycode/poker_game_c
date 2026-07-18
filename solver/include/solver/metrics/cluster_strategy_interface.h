@@ -3,7 +3,7 @@
 #include "solver/metrics/strategy_interface.h"
 #include "solver/mixed_cards_node/range_cards_data.h"
 #include "solver/straregy_key/cards_cluster_key.h"
-#include "solver/straregy_key/action_hash_key.h"
+#include "solver/straregy_key/action_history_key.h"
 #include "solver/straregy_key/strategy_key.h"
 #include "solver/mccfr/cfr_data.h"
 
@@ -12,7 +12,7 @@ namespace mc = mixed_cards;
 
 class ClusterStrategyInterface : public StrategyInterface {
 public:
-    using SKey = StrategyKey<CardsClusterKey, ActionHashKey>;
+    using SKey = StrategyKey<CardsClusterKey, ActionHistoryKey>;
 
     ClusterStrategyInterface(
         CumulativeStrategyMap<SKey>&& strategy_map,

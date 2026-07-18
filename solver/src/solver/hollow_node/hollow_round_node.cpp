@@ -32,7 +32,7 @@ HollowActionNode::HollowActionNode(
 ) : 
     current_stage_(current_stage),
     current_player_idx_(current_player_idx),
-    action_key_(ActionHashKey::fromRoundActions(action_history)),
+    action_key_(ActionHistoryKey::fromRoundActions(action_history)),
     cards_key_store_(cards_key_store),
     children_actions_(),
     children_()
@@ -72,7 +72,7 @@ HollowActionNode::SKey HollowActionNode::getStrategyKey() const {
 }
 
 
-const ActionHashKey& HollowActionNode::getActionKey() const {
+const ActionHistoryKey& HollowActionNode::getActionKey() const {
     return action_key_;
 }
 

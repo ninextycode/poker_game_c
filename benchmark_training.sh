@@ -49,7 +49,7 @@ while (( $# > 0 )); do
     esac
 done
 
-BUILD_DIR=${BUILD_DIR:-build-release}
+BUILD_DIR=${BUILD_DIR:-build}
 BIN="$BUILD_DIR/bin/hollow_mccfr_track_postflop_solver_exec"
 # One deal sample now runs both target-player traversals in the heads-up workload.
 # 2.5M samples therefore remains comparable with the historical 5M-traversal profiles.

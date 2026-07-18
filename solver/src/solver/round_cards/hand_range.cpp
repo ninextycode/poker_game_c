@@ -29,11 +29,11 @@ void write_f64_le(ostream& out, double v) {
     uint64_t u = 0;
     static_assert(sizeof(double) == sizeof(uint64_t));
     memcpy(&u, &v, sizeof(v));
-    BinaryUtils::writeU64(out, u);
+    BinaryUtils::write<uint64_t>(out, u);
 }
 
 double read_f64_le(istream& in) {
-    const uint64_t u = BinaryUtils::readU64(in);
+    const uint64_t u = BinaryUtils::read<uint64_t>(in);
     double v{};
     memcpy(&v, &u, sizeof(v));
     return v;

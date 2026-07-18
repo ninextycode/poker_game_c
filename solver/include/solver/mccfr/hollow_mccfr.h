@@ -3,7 +3,7 @@
 #include "solver/mccfr/cfr_data.h"
 #include "solver/hollow_node/hollow_round_node.h"
 #include "solver/straregy_key/cards_cluster_key.h"
-#include "solver/straregy_key/action_hash_key.h"
+#include "solver/straregy_key/action_history_key.h"
 #include "solver/straregy_key/strategy_key.h"
 #include <memory>
 #include <variant>
@@ -30,7 +30,7 @@ using RNGVariant = variant<
 
 class HollowMCCFR {
 public:
-    using SKey = StrategyKey<CardsClusterKey, ActionHashKey>;
+    using SKey = StrategyKey<CardsClusterKey, ActionHistoryKey>;
 
     HollowMCCFR(
         shared_ptr<HollowActionNode> root_node,

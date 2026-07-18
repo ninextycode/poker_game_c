@@ -10,6 +10,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <vector>
 
 using namespace std;
@@ -44,14 +45,14 @@ public:
     static const shared_ptr<EquityCalc>& instance_ptr();
 
     vector<double> calculateEquity(
-        const vector<Hand>& hands,
-        const vector<uint8_t>& community_cards,
+        span<const Hand> hands,
+        span<const uint8_t> community_cards,
         bool is_canonical = false
     ) const;
 
     double calculateEquityFirstPlayer(
         const Hand& hand_1, const Hand& hand_2,
-        const vector<uint8_t>& community_cards,
+        span<const uint8_t> community_cards,
         bool is_canonical = false
     ) const;
 
@@ -62,19 +63,19 @@ public:
 
     double calculateEquityFlopFirstPlayer(
         const Hand& hand_1, const Hand& hand_2,
-        const vector<uint8_t>& community_cards,
+        span<const uint8_t> community_cards,
         bool is_canonical = false
     ) const;
 
     double calculateEquityTurnFirstPlayer(
         const Hand& hand_1, const Hand& hand_2,
-        const vector<uint8_t>& community_cards,
+        span<const uint8_t> community_cards,
         bool is_canonical = false
     ) const;
 
     double calculateEquityRiverFirstPlayer(
         const Hand& hand_1, const Hand& hand_2,
-        const vector<uint8_t>& community_cards
+        span<const uint8_t> community_cards
     ) const;
 
 private:
@@ -85,18 +86,18 @@ private:
     );
 
     vector<double> calculateEquityPreTurn(
-        const vector<Hand>& hands,
-        const vector<uint8_t>& community_cards
+        span<const Hand> hands,
+        span<const uint8_t> community_cards
     ) const;
 
     vector<double> calculateEquityTurn(
-        const vector<Hand>& hands,
-        const vector<uint8_t>& community_cards
+        span<const Hand> hands,
+        span<const uint8_t> community_cards
     ) const;
 
     vector<double> calculateEquityRiver(
-        const vector<Hand>& hands,
-        const vector<uint8_t>& community_cards
+        span<const Hand> hands,
+        span<const uint8_t> community_cards
     ) const;
 
     inline static mutex singleton_mutex_{};

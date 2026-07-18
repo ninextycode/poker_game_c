@@ -45,8 +45,9 @@ public:
 
     void updateCards(const RoundCards& round_cards) {
         for (Stage stage = Stage::PREFLOP; stage <= Stage::RIVER; stage = Stage(stage + 1)) {
-            for (int player_idx = 0; player_idx < round_cards.getNumberOfPlayers(); player_idx++) {
-                if (round_cards.isPlayerDead(player_idx)) {
+            const LivePlayersIdx& alive = round_cards.alivePlayersIdx();
+            for (int player_idx = 0; player_idx < alive.nPlayers(); player_idx++) {
+                if (alive.isDead(player_idx)) {
                     stage_to_player_cards_key_map_[stage].erase(player_idx);
                     continue;
                 }

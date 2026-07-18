@@ -61,7 +61,7 @@ int main(int argc, char** argv) {
             k_flat_equity_magic,
             "flat_equity: bad magic (expected FLEQTBL1): " + in_file.string()
         );
-        const uint64_t n = BinaryUtils::readU64(in);
+        const uint64_t n = BinaryUtils::read<uint64_t>(in);
         if (!in) {
             throw runtime_error("flat_equity: short read (count): " + in_file.string());
         }
@@ -82,7 +82,7 @@ int main(int argc, char** argv) {
             throw runtime_error("cannot open for write: " + out_file.string());
         }
         BinaryUtils::writeMagic8(out, k_flat_equity_magic);
-        BinaryUtils::writeU64(out, n);
+        BinaryUtils::write<uint64_t>(out, n);
         for (size_t i = 0; i < n_sz; ++i) {
             const _Float16 h = static_cast<_Float16>(f32[i]);
             out.write(reinterpret_cast<char const*>(&h), sizeof(_Float16));

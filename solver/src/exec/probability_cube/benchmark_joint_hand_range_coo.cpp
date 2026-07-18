@@ -82,7 +82,7 @@ JointHandRangeCOO::JointHandRangeCOO(
     for (const vector<size_t>& data_idxs : alive_data_idxs) {
         double weight_product = 1.0;
         for (size_t ap_i = 0; ap_i < alive_players_idx.nAlive(); ++ap_i) {
-            const int player_idx = alive_players_idx.alivePlayers()[ap_i];
+            const int player_idx = alive_players_idx.sIdx(ap_i);
             const Hand& h = cube_indexing_->dataIdxToHand(ap_i, data_idxs[ap_i]);
             weight_product *= ranges[player_idx]->getWeightByIndex(Hand::to1326Index(h));
         }
@@ -304,7 +304,11 @@ JointHandRangeCOO::HandRangeData JointHandRangeCOO::getHandRangeData(
 
 JointHandRangeCOO::HandRangeData JointHandRangeCOO::getHandRangeData() const {
     HandRangeData hand_range_data;
-    hand_range_data.player_idxs = cube_indexing_->alivePlayersIdx().alivePlayers();
+    const LivePlayersIdx& alive = cube_indexing_->alivePlayersIdx();
+    hand_range_data.player_idxs.reserve(alive.nAlive());
+    for (size_t alive_i = 0; alive_i < alive.nAlive(); ++alive_i) {
+        hand_range_data.player_idxs.push_back(alive.sIdx(alive_i));
+    }
 
     for (size_t i = 0; i < support_probs_.size(); ++i) {
         const double probability = support_probs_[i];

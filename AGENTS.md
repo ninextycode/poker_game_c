@@ -12,3 +12,5 @@ Never attemp to edit files using a terminal command (like "sed", but also others
 Never edit CMakeLists.txt files wihtout an explicit request
 
 Avoid unnecessarily declaring local variables "const"
+
+Aim to preserve comments that describe the logic of the algorithm or computation, as long as it remains relevant

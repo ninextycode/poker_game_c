@@ -71,7 +71,7 @@ CardsFileInfo open_cards_at_payload(ifstream& in, const filesystem::path& path) 
         throw runtime_error("cards file: invalid n_community / row size: " + path.string());
     }
 
-    const uint64_t n = BinaryUtils::readU64(in);
+    const uint64_t n = BinaryUtils::read<uint64_t>(in);
     if (!in) {
         throw runtime_error("cards file: failed to read row count: " + path.string());
     }
@@ -108,7 +108,7 @@ void validate_eq_header(ifstream& in, const filesystem::path& path, uint64_t exp
         k_flat_equity_magic,
         "eq file: bad magic (expected FLEQTBL1): " + path.string()
     );
-    const uint64_t n = BinaryUtils::readU64(in);
+    const uint64_t n = BinaryUtils::read<uint64_t>(in);
     if (!in) {
         throw runtime_error("eq file: short count: " + path.string());
     }
@@ -324,7 +324,7 @@ uint64_t scan_print_by_canonical_form_id(
             board[static_cast<size_t>(b)] = p[off + static_cast<size_t>(b)];
         }
 
-        const float eq_file = BinaryUtils::readF32(eq_in);
+        const float eq_file = BinaryUtils::read<float>(eq_in);
         if (!eq_in) {
             throw runtime_error("eq file: short read at row " + to_string(row_index) + ": " + eq_path);
         }
@@ -502,7 +502,7 @@ int main(int argc, char** argv) {
             board[static_cast<size_t>(b)] = p[off + static_cast<size_t>(b)];
         }
 
-        const float eq_file = BinaryUtils::readF32(eq_in);
+        const float eq_file = BinaryUtils::read<float>(eq_in);
         if (!eq_in) {
             throw runtime_error("eq file: short read at row " + to_string(i) + ": " + eq_path);
         }

@@ -54,11 +54,7 @@ class RoundCards {
 
         int getNumberOfPlayers() const;
 
-        const vector<int>& getDeadPlayers() const;
-        const vector<int>& getAlivePlayers() const;
-        bool isPlayerDead(int player_idx) const;
-        bool isPlayerAlive(int player_idx) const;
-        const vector<bool>& getPlayerAliveMask() const;
+        const LivePlayersIdx& alivePlayersIdx() const { return alive_idx_; }
 
         const vector<uint8_t>& getStageIndepCanonicalCards(Stage stage, int player_idx) const;
         const vector<uint8_t>& getStageDepCanonicalCards(Stage stage, int player_idx) const;

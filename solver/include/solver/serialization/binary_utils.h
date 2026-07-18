@@ -1,9 +1,9 @@
 #pragma once
 
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <fstream>
 #include <istream>
 #include <ostream>
 #include <span>
@@ -12,6 +12,11 @@
 #include "round_view/action_history.h"
 
 using namespace std;
+
+// Serialization relies on the host's native byte order matching the
+// little-endian file format (bit_cast/reinterpret_cast of raw bytes).
+static_assert(endian::native == endian::little,
+              "BinaryUtils requires a little-endian target");
 
 class BinaryUtils {
 public:
@@ -31,15 +36,13 @@ public:
     static void appendRoundActions(vector<byte>& buf, const RoundActions& actions);
     static RoundActions readRoundActions(const vector<byte>& buf, size_t& idx);
 
-    static void writeBlob(ofstream& out, const vector<byte>& buf);
-    static vector<byte> readBlob(ifstream& in);
+    static void writeBlob(ostream& out, const vector<byte>& buf);
+    static vector<byte> readBlob(istream& in);
 
-    static uint64_t readU64(istream& in);
-    static void writeU64(ostream& out, uint64_t v);
-    static uint32_t readU32(istream& in);
-    static void writeU32(ostream& out, uint32_t v);
-    static float readF32(istream& in);
-    static void writeF32(ostream& out, float v);
+    template <typename T>
+    static T read(istream& in);
+    template <typename T>
+    static void write(ostream& out, T value);
 
     static void readExpectMagic8(istream& in, array<char, 8> const& expected, string_view context);
     static bool readCheckMagic8(istream& in, array<char, 8> const& expected);
@@ -59,5 +62,6 @@ public:
     template <size_t N>
     static uint64_t unpackUint(array<uint8_t, N> const& k) noexcept;
 };
+
 
 #include "solver/serialization/binary_utils.hpp"

@@ -36,10 +36,10 @@ void expectStagePrefix(
     size_t expected_stage_idx
 ) {
     ASSERT_TRUE(key.has_value());
-    const span<const uint32_t> clusters = key->getClustersOnObservedStages();
-    ASSERT_EQ(clusters.size(), expected_stage_idx + 1);
+    // const span<const uint32_t> clusters = key->getClustersOnObservedStages();
+    ASSERT_EQ(key->size(), expected_stage_idx + 1);
     for (size_t i = 0; i <= expected_stage_idx; ++i) {
-        EXPECT_EQ(clusters[i], (i + 1) * 11);
+        EXPECT_EQ(key->getCluster(Stage(i)), (i + 1) * 11);
     }
 }
 

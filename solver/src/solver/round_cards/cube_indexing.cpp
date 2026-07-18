@@ -153,7 +153,7 @@ CubeIndexing::CubeIndexing(
     // cells where two players pick hands that share a card
     // First, iterate over players
     for (size_t ap_i = 0; ap_i < alive_players_idx_.nAlive(); ++ap_i) {
-        int player_idx = alive_players_idx_.alivePlayers()[ap_i];
+        int player_idx = alive_players_idx_.sIdx(ap_i);
         array<uint16_t, 1326>& map_1326_to_data = hand_to_data_idx_[ap_i];
         vector<Hand>& data_to_hand = data_idx_to_hand_[ap_i];
 

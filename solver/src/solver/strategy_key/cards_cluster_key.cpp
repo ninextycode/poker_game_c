@@ -10,42 +10,57 @@ CardsClusterKey::CardsClusterKey(span<const uint32_t> clusters_on_observed_stage
         throw invalid_argument("CardsClusterKey: invalid cluster count");
     }
 
-    n_clusters_ = uint8_t(clusters_on_observed_stages.size());
-    copy(
-        clusters_on_observed_stages.begin(),
-        clusters_on_observed_stages.end(),
-        clusters_.begin()
-    );
+    uint16_t n_clusters = uint16_t(clusters_on_observed_stages.size());
+    key_bits |= n_clusters;
+
+    if (n_clusters > 0) {
+        key_bits |= (clusters_on_observed_stages[0] << 16);
+    
+        for (size_t i = 1; i < n_clusters; i++) {
+            key_bits |= __uint128_t(clusters_on_observed_stages[i]) << 32 * i;
+        }
+    }
+}
+
+CardsClusterKey::CardsClusterKey(__uint128_t key_bits) : key_bits(key_bits) {
+}
+
+CardsClusterKey CardsClusterKey::getSubKey(Stage last_stage) const {
+    if (last_stage > stage()) {
+        throw invalid_argument("CardsClusterKey::getSubKey: last stage is greater than the last stage of the key");
+    }
+    if (last_stage == stage()) {
+        return *this;
+    }
+
+    __uint128_t sub_key_bits = key_bits;
+    // zero young stage bits with AND, then set last stage with OR
+    sub_key_bits = (sub_key_bits & ~((1 << 16) - 1)) | last_stage;
+
+    // zero old clusters bits over the last stage with AND
+    sub_key_bits = sub_key_bits & ((1 << 32 * (last_stage + 1)) - 1);
+
+    return CardsClusterKey(sub_key_bits);
 }
 
 vector<byte> CardsClusterKey::serialize() const {
     vector<byte> out;
-    BinaryUtils::appendSpan(out, getClustersOnObservedStages());
+    BinaryUtils::append<__uint128_t>(out, key_bits);
     return out;
 }
 
 CardsClusterKey CardsClusterKey::deserialize(const vector<byte>& bytes) {
     size_t idx = 0;
-    vector<uint32_t> clusters = BinaryUtils::readVec<uint32_t>(bytes, idx);
-    if (idx != bytes.size()) {
-        throw invalid_argument("CardsClusterKey::deserialize: trailing bytes");
-    }
-    return CardsClusterKey(clusters);
+    __uint128_t key_bits = BinaryUtils::read<__uint128_t>(bytes, idx);
+    return CardsClusterKey(key_bits);
 }
 
 size_t CardsClusterKey::getHash() const {
     size_t hash = 0;
-    hash = HashUtils::hashCombineWithSpan<uint32_t>(hash, getClustersOnObservedStages());
+    hash = HashUtils::hashCombineWithValue<__uint128_t>(hash, key_bits);
     return hash;
 }
 
 bool CardsClusterKey::operator==(const CardsClusterKey& other) const {
-    if (n_clusters_ != other.n_clusters_) {
-        return false;
-    }
-    return std::equal(
-        clusters_.begin(),
-        clusters_.begin() + n_clusters_,
-        other.clusters_.begin()
-    );
+    return key_bits == other.key_bits;
 }

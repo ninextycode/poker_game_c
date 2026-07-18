@@ -101,12 +101,13 @@ vector<uint64_t> observedStagesSlow(
 }
 
 void checkCase(const Hand& hand, const vector<uint8_t>& community_cards) {
-    const vector<uint64_t> fast =
-        SinglePlayerCanonCache::getIntermKeysObservedStages(hand, community_cards);
+    const SinglePlayerCanonCache::StageValues fast =
+        SinglePlayerCanonCache::getIntermKeysObservedStages(hand, community_cards, false);
     const vector<uint64_t> slow = observedStagesSlow(hand, community_cards);
+    const vector<uint64_t> fast_vec(fast.observed().begin(), fast.observed().end());
 
-    if (fast != slow) {
-        throw runtime_error(formatKeyMismatch(hand, community_cards, fast, slow));
+    if (fast_vec != slow) {
+        throw runtime_error(formatKeyMismatch(hand, community_cards, fast_vec, slow));
     }
 
     vector<uint8_t> permuted = community_cards;
@@ -118,12 +119,15 @@ void checkCase(const Hand& hand, const vector<uint8_t>& community_cards) {
     if (permuted.size() >= 5) {
         shuffle(permuted.begin() + 4, permuted.begin() + 5, rng);
     }
-    const vector<uint64_t> permuted_fast =
-        SinglePlayerCanonCache::getIntermKeysObservedStages(hand, permuted);
-    if (permuted_fast != fast) {
+    const SinglePlayerCanonCache::StageValues permuted_fast =
+        SinglePlayerCanonCache::getIntermKeysObservedStages(hand, permuted, false);
+    const vector<uint64_t> permuted_fast_vec(
+        permuted_fast.observed().begin(), permuted_fast.observed().end()
+    );
+    if (permuted_fast_vec != fast_vec) {
         throw runtime_error(
             "prefix card order changed keys\n"
-            + formatKeyMismatch(hand, community_cards, fast, permuted_fast)
+            + formatKeyMismatch(hand, community_cards, fast_vec, permuted_fast_vec)
             + "  permuted board=[" + formatCards(permuted) + "]\n"
         );
     }
@@ -146,11 +150,11 @@ double benchFast(const vector<Sample>& pool, int n_iters) {
     auto t0 = Clock::now();
     for (int i = 0; i < n_iters; ++i) {
         const Sample& sample = pool[static_cast<size_t>(i) % pool_size];
-        const vector<uint64_t> keys =
+        const SinglePlayerCanonCache::StageValues keys =
             SinglePlayerCanonCache::getIntermKeysObservedStages(
-                sample.hand, sample.board
+                sample.hand, sample.board, false
             );
-        g_sink ^= keys.back();
+        g_sink ^= keys.stage_values[keys.n_observed - 1];
     }
     auto t1 = Clock::now();
     return chrono::duration<double>(t1 - t0).count();

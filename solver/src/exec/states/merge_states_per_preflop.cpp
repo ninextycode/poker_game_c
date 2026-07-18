@@ -106,7 +106,7 @@ void fillSliceFromFile(uint8_t* blob_base, const FileSlice& s) {
     if (*k_read != s.k) {
         throw runtime_error("header k mismatch re-reading " + s.path.string());
     }
-    const uint64_t n = BinaryUtils::readU64(in);
+    const uint64_t n = BinaryUtils::read<uint64_t>(in);
     if (n != s.n_rows) {
         throw runtime_error("row count mismatch re-reading " + s.path.string());
     }
@@ -219,7 +219,7 @@ int main(int argc, char** argv) {
                 throw runtime_error("cannot open: " + fp.string());
             }
             readAndValidateHeader(in, fp, k_community);
-            const uint64_t n = BinaryUtils::readU64(in);
+            const uint64_t n = BinaryUtils::read<uint64_t>(in);
             const uint8_t k = *k_community;
             slices.push_back(FileSlice{fp, hh1, hh2, n, payload_size, k});
             const uint64_t row_bytes = 4 + static_cast<uint64_t>(k);
@@ -284,7 +284,7 @@ int main(int argc, char** argv) {
         BinaryUtils::writeMagic8(out, k_2pfc_magic);
         out.put(static_cast<char>(static_cast<unsigned char>(2)));
         out.put(static_cast<char>(*k_community));
-        BinaryUtils::writeU64(out, total_rows);
+        BinaryUtils::write<uint64_t>(out, total_rows);
         cerr << "[merge_states_per_preflop] writing output (" << blob.size() << " payload bytes)...\n";
         out.write(reinterpret_cast<const char*>(blob.data()), static_cast<streamsize>(blob.size()));
         out.close();
@@ -321,7 +321,7 @@ int main(int argc, char** argv) {
     out.put(static_cast<char>(0));
 
     count_pos = out.tellp();
-    BinaryUtils::writeU64(out, 0);
+    BinaryUtils::write<uint64_t>(out, 0);
 
     auto flush_chunk = [&]() {
         if (!chunk.empty()) {
@@ -356,7 +356,7 @@ int main(int argc, char** argv) {
             patched_n_community = true;
         }
 
-        const uint64_t n = BinaryUtils::readU64(in);
+        const uint64_t n = BinaryUtils::read<uint64_t>(in);
         const auto k = static_cast<size_t>(*k_community);
 
         vector<uint8_t> row(k);
@@ -383,7 +383,7 @@ int main(int argc, char** argv) {
 
     flush_chunk();
     out.seekp(count_pos);
-    BinaryUtils::writeU64(out, total_rows);
+    BinaryUtils::write<uint64_t>(out, total_rows);
     out.close();
 
     if (!out.good()) {

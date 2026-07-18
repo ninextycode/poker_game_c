@@ -93,7 +93,7 @@ void writeBoardsForPair(
     out.write(k_boards_magic.data(), static_cast<streamsize>(k_boards_magic.size()));
     out.put(static_cast<char>(static_cast<unsigned char>(n_community)));
     const streamoff count_pos = out.tellp();
-    BinaryUtils::writeU64(out, 0);
+    BinaryUtils::write<uint64_t>(out, 0);
 
     vector<bool> dead(52, false);
     flagBurnedCards(dead, vector<uint8_t>{h1[0], h1[1]});
@@ -122,7 +122,7 @@ void writeBoardsForPair(
     }
 
     out.seekp(count_pos);
-    BinaryUtils::writeU64(out, n);
+    BinaryUtils::write<uint64_t>(out, n);
     out.close();
     if (!out.good()) {
         throw runtime_error("write failed: " + path.string());

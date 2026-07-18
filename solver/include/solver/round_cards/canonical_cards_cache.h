@@ -18,6 +18,14 @@ class SinglePlayerCanonCache {
 public:
     using IdMap = gtl::flat_hash_map<uint64_t, uint64_t>;
 
+    struct StageValues {
+        array<uint64_t, N_BETTING_STAGES> stage_values{};
+        uint8_t n_observed = 0;
+    
+        span<const uint64_t> observed() const;
+        void add(uint64_t value);
+    };
+
     SinglePlayerCanonCache() = default;
     ~SinglePlayerCanonCache() = default;
 
@@ -26,7 +34,7 @@ public:
         span<const uint8_t> community_cards
     ) const;
 
-    vector<uint64_t> getCanonicalIdsObservedStages(
+    StageValues getCanonicalIdsObservedStages(
         const Hand& hand,
         span<const uint8_t> community_cards,
         bool skip_preflop = false
@@ -42,7 +50,7 @@ public:
         span<const uint8_t> community_cards
     );
 
-    static vector<uint64_t> getIntermKeysObservedStages(
+    static StageValues getIntermKeysObservedStages(
         const Hand& hand,
         span<const uint8_t> community_cards,
         bool skip_preflop = true

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <stdexcept>
+#include <type_traits>
 
 #include "solver/serialization/binary_utils.h"
 
@@ -13,6 +14,9 @@ void BinaryUtils::append(vector<byte>& buf, T value) {
 
 template <typename T>
 T BinaryUtils::read(const vector<byte>& buf, size_t& idx) {
+    if (idx + sizeof(T) > buf.size()) {
+        throw runtime_error("BinaryUtils::read: buffer out of range");
+    }
     array<byte, sizeof(T)> bytes;
     copy_n(&buf[idx], sizeof(T), bytes.begin());
     idx += sizeof(T);
@@ -21,8 +25,10 @@ T BinaryUtils::read(const vector<byte>& buf, size_t& idx) {
 
 template <typename T>
 void BinaryUtils::appendSpan(vector<byte>& buf, span<const T> v) {
+    static_assert(is_trivially_copyable_v<T>);
     append<int>(buf, static_cast<int>(v.size()));
-    for (const T& elem : v) { append<T>(buf, elem); }
+    const byte* p = reinterpret_cast<const byte*>(v.data());
+    buf.insert(buf.end(), p, p + v.size_bytes());
 }
 
 template <typename T>
@@ -32,8 +38,11 @@ void BinaryUtils::appendVec(vector<byte>& buf, const vector<T>& v) {
 
 template <typename T>
 vector<T> BinaryUtils::readVec(const vector<byte>& buf, size_t& idx) {
-    int n = read<int>(buf, idx);
-    vector<T> v(n);
+    const int n = read<int>(buf, idx);
+    if (n < 0) {
+        throw runtime_error("BinaryUtils::readVec: negative count");
+    }
+    vector<T> v(static_cast<size_t>(n));
     for (int i = 0; i < n; i++) { v[i] = read<T>(buf, idx); }
     return v;
 }
@@ -41,11 +50,7 @@ vector<T> BinaryUtils::readVec(const vector<byte>& buf, size_t& idx) {
 template <size_t N>
 uint64_t BinaryUtils::uintFromBytes(uint8_t const* p) noexcept {
     static_assert(N > 0 && N <= 8);
-    uint64_t v = 0;
-    for (size_t i = 0; i < N; ++i) {
-        v |= static_cast<uint64_t>(p[i]) << (8 * i);
-    }
-    return v;
+    return uintFromBytes(p, N);
 }
 
 template <size_t N>
@@ -74,4 +79,22 @@ template <size_t N>
 uint64_t BinaryUtils::unpackUint(array<uint8_t, N> const& k) noexcept {
     static_assert(N > 0 && N <= 8);
     return uintFromBytes<N>(k.data());
+}
+
+
+template <typename T>
+T BinaryUtils::read(istream& in) {
+    static_assert(is_trivially_copyable_v<T>);
+    array<char, sizeof(T)> bytes;
+    if (!in.read(bytes.data(), sizeof(T))) {
+        throw runtime_error("BinaryUtils::read: short read");
+    }
+    return bit_cast<T>(bytes);
+}
+
+template <typename T>
+void BinaryUtils::write(ostream& out, T value) {
+    static_assert(is_trivially_copyable_v<T>);
+    const auto bytes = bit_cast<array<char, sizeof(T)>>(value);
+    out.write(bytes.data(), sizeof(T));
 }

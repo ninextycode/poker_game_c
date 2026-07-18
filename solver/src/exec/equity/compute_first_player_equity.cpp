@@ -109,7 +109,7 @@ int main(int argc, char** argv) {
         throw runtime_error("row card count in header exceeds deck size");
     }
 
-    const uint64_t n = BinaryUtils::readU64(in);
+    const uint64_t n = BinaryUtils::read<uint64_t>(in);
     if (!in) {
         throw runtime_error("failed to read entry count");
     }
@@ -202,9 +202,9 @@ int main(int argc, char** argv) {
     }
 
     BinaryUtils::writeMagic8(out, k_output_magic);
-    BinaryUtils::writeU64(out, n);
+    BinaryUtils::write<uint64_t>(out, n);
     for (uint64_t i = 0; i < n; ++i) {
-        BinaryUtils::writeF32(out, eq_f32[static_cast<size_t>(i)]);
+        BinaryUtils::write<float>(out, eq_f32[static_cast<size_t>(i)]);
     }
     out.close();
 

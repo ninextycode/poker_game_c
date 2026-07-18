@@ -19,7 +19,7 @@ void SerializationUtils::serializeStrategyRegretMap(
         throw invalid_argument("serialization_utils: serializeStrategyRegretMap: stream not open");
     }
 
-    BinaryUtils::writeU64(out, regret_data.size());
+    BinaryUtils::write<uint64_t>(out, regret_data.size());
     for (const auto& [key, val] : regret_data) {
         BinaryUtils::writeBlob(out, key.serialize());
         BinaryUtils::writeBlob(out, serializeRegretData(val));
@@ -32,7 +32,7 @@ StrategyRegretMap<K> SerializationUtils::deserializeStrategyRegretMap(ifstream& 
         throw invalid_argument("serialization_utils: deserializeStrategyRegretMap: stream not open");
     }
 
-    const uint64_t n = BinaryUtils::readU64(in);
+    const uint64_t n = BinaryUtils::read<uint64_t>(in);
 
     StrategyRegretMap<K> m;
     m.reserve(n);
@@ -54,7 +54,7 @@ StrategyRegretMap<K> SerializationUtils::deserializeStrategyRegretMap(ifstream& 
 
 template <SerializableKey K>
 CumulativeStrategyMap<K> SerializationUtils::deserializeCumulativeStrategyMap(ifstream& in) {
-    const uint64_t n = BinaryUtils::readU64(in);
+    const uint64_t n = BinaryUtils::read<uint64_t>(in);
     
     CumulativeStrategyMap<K> m;
     m.reserve(n);
@@ -81,7 +81,7 @@ CumulativeStrategyMap<K> SerializationUtils::deserializeCumulativeStrategyMap(if
 
 template <SerializableKey K>
 void SerializationUtils::serializeStrategyMetaMap(const StrategyMetaMap<K>& strategy_meta, ofstream& out) {
-    BinaryUtils::writeU64(out, strategy_meta.size());
+    BinaryUtils::write<uint64_t>(out, strategy_meta.size());
     for (const auto& [key, meta] : strategy_meta) {
         BinaryUtils::writeBlob(out, key.serialize());
         BinaryUtils::writeBlob(out, serializeStrategyMetaPayload(meta));
@@ -90,7 +90,7 @@ void SerializationUtils::serializeStrategyMetaMap(const StrategyMetaMap<K>& stra
 
 template <SerializableKey K>
 StrategyMetaMap<K> SerializationUtils::deserializeStrategyMetaMap(ifstream& in) {
-    const uint64_t n = BinaryUtils::readU64(in);
+    const uint64_t n = BinaryUtils::read<uint64_t>(in);
 
     StrategyMetaMap<K> m;
     m.reserve(n);

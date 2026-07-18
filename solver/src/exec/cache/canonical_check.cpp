@@ -13,6 +13,7 @@
 
 #include <CLI/CLI.hpp>
 
+#include <algorithm>
 #include <array>
 #include <iostream>
 #include <optional>
@@ -135,16 +136,16 @@ void checkLookupMatchesDirect(
     const Hand& hand,
     const vector<uint8_t>& community_cards
 ) {
-    const vector<uint64_t> interm_keys =
+    const SinglePlayerCanonCache::StageValues interm_keys =
         SinglePlayerCanonCache::getIntermKeysObservedStages(hand, community_cards, false);
-    const vector<uint64_t> cached_ids =
+    const SinglePlayerCanonCache::StageValues cached_ids =
         cache.getCanonicalIdsObservedStages(hand, community_cards, false);
 
-    if (cached_ids.size() != interm_keys.size()) {
+    if (cached_ids.n_observed != interm_keys.n_observed) {
         throw runtime_error("canonical_check: observed stage count mismatch");
     }
 
-    for (size_t stage_idx = 0; stage_idx < interm_keys.size(); ++stage_idx) {
+    for (size_t stage_idx = 0; stage_idx < interm_keys.n_observed; ++stage_idx) {
         const size_t n_community = stage_idx == 0 ? 0 : stage_idx + 2;
         vector<uint8_t> prefix;
         if (n_community > 0) {
@@ -154,12 +155,12 @@ void checkLookupMatchesDirect(
             );
         }
         const uint64_t expected_id = expectedCanonicalId(hand, prefix);
-        if (cached_ids[stage_idx] != expected_id) {
+        if (cached_ids.stage_values[stage_idx] != expected_id) {
             ostringstream oss;
             oss << "canonical_check: cached canonical id mismatch at stage " << stage_idx
                 << " hand=" << hand.toString()
                 << " community_size=" << n_community
-                << " cached=" << cached_ids[stage_idx]
+                << " cached=" << cached_ids.stage_values[stage_idx]
                 << " expected=" << expected_id;
             throw runtime_error(oss.str());
         }
@@ -184,9 +185,9 @@ void checkBoardOrderInvariant(
     const Hand& hand,
     const vector<uint8_t>& community_cards
 ) {
-    const vector<uint64_t> base_keys =
+    const SinglePlayerCanonCache::StageValues base_keys =
         SinglePlayerCanonCache::getIntermKeysObservedStages(hand, community_cards, false);
-    const vector<uint64_t> base_ids =
+    const SinglePlayerCanonCache::StageValues base_ids =
         cache.getCanonicalIdsObservedStages(hand, community_cards, false);
 
     vector<uint8_t> permuted = community_cards;
@@ -201,12 +202,19 @@ void checkBoardOrderInvariant(
         shuffle(permuted.begin() + 4, permuted.begin() + 5, rng);
     }
 
-    const vector<uint64_t> permuted_keys =
+    const SinglePlayerCanonCache::StageValues permuted_keys =
         SinglePlayerCanonCache::getIntermKeysObservedStages(hand, permuted, false);
-    const vector<uint64_t> permuted_ids =
+    const SinglePlayerCanonCache::StageValues permuted_ids =
         cache.getCanonicalIdsObservedStages(hand, permuted, false);
 
-    if (permuted_keys != base_keys || permuted_ids != base_ids) {
+    if (permuted_keys.n_observed != base_keys.n_observed
+        || permuted_ids.n_observed != base_ids.n_observed
+        || !equal(
+            permuted_keys.observed().begin(), permuted_keys.observed().end(), base_keys.observed().begin()
+        )
+        || !equal(
+            permuted_ids.observed().begin(), permuted_ids.observed().end(), base_ids.observed().begin()
+        )) {
         throw runtime_error(
             "canonical_check: board card order changed observed-stage keys or canonical ids"
         );

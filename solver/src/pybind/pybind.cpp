@@ -11,7 +11,7 @@
 #include "solver/straregy_key/cards_cluster_map.h"
 #include "solver/straregy_key/cards_cluster_key.h"
 #include "solver/straregy_key/cluster_cards_key_factory.h"
-#include "solver/straregy_key/action_hash_key.h"
+#include "solver/straregy_key/action_history_key.h"
 #include "solver/straregy_key/strategy_key.h"
 #include "solver/round_cards/card_sampler.h"
 #include "solver/round_cards/hand_range.h"
@@ -35,7 +35,7 @@ namespace py = pybind11;
 
 using namespace std;
 
-using ClusterInfosetKey = StrategyKey<CardsClusterKey, ActionHashKey>;
+using ClusterInfosetKey = StrategyKey<CardsClusterKey, ActionHistoryKey>;
 
 namespace {
 
@@ -63,18 +63,14 @@ string roundActionsToString(const RoundActions& streets) {
 string clusterCardsKeyToString(const CardsClusterKey& k) {
     ostringstream oss;
     oss << "CardsClusterKey(hash=" << k.getHash() << ", clusters=[";
-    const span<const uint32_t> clusters = k.getClustersOnObservedStages();
-    for (size_t i = 0; i < clusters.size(); ++i) {
-        if (i > 0) {
-            oss << ',';
-        }
-        oss << clusters[i];
+    for (Stage stage = PREFLOP; stage <= RIVER; stage = Stage(stage + 1)) {
+        oss << k.getCluster(stage) << ",";
     }
     oss << "])";
     return oss.str();
 }
 
-string hashActionKeyToString(const ActionHashKey& k) {
+string hashActionKeyToString(const ActionHistoryKey& k) {
     ostringstream oss;
     oss << "HashActionKey(hash=" << k.getHash() << ", action_history=" << roundActionsToString(k.getActionHistory())
         << ")";
@@ -337,14 +333,6 @@ PYBIND11_MODULE(solver_py, m) {
         .def("__str__", [](const CardsClusterKey& k) { return clusterCardsKeyToString(k); })
         .def("__repr__", [](const CardsClusterKey& k) { return clusterCardsKeyToString(k); })
         .def(
-            "get_clusters_on_observed_stages",
-            [](const CardsClusterKey& k) {
-                span<const uint32_t> clusters = k.getClustersOnObservedStages();
-                return vector<uint32_t>(clusters.begin(), clusters.end());
-            },
-            "Cluster id per observed street (preflop through current), same order as training."
-        )
-        .def(
             "serialize",
             [](const CardsClusterKey& k) { return py_bytes_from_byte_vec(k.serialize()); }
         )
@@ -353,7 +341,7 @@ PYBIND11_MODULE(solver_py, m) {
             [](py::bytes b) { return CardsClusterKey::deserialize(byte_vec_from_py_bytes(b)); }
         );
 
-    py::class_<ActionHashKey>(m, "HashActionKey")
+    py::class_<ActionHistoryKey>(m, "HashActionKey")
         .def(py::init<const RoundActions&>(), py::arg("round_actions"))
         .def_static(
             "from_round_actions",
@@ -365,26 +353,26 @@ PYBIND11_MODULE(solver_py, m) {
                 for (int i = 0; i < 4; ++i) {
                     a[static_cast<size_t>(i)] = streets[static_cast<size_t>(i)];
                 }
-                return ActionHashKey::fromRoundActions(a);
+                return ActionHistoryKey::fromRoundActions(a);
             }
         )
         .def(
             "get_hash",
-            [](const ActionHashKey& k) { return static_cast<size_t>(k.getHash()); }
+            [](const ActionHistoryKey& k) { return static_cast<size_t>(k.getHash()); }
         )
         .def(
             "__hash__",
-            [](const ActionHashKey& k) { return static_cast<size_t>(k.getHash()); }
+            [](const ActionHistoryKey& k) { return static_cast<size_t>(k.getHash()); }
         )
         .def(
             "__eq__",
-            [](const ActionHashKey& a, const ActionHashKey& b) { return a == b; }
+            [](const ActionHistoryKey& a, const ActionHistoryKey& b) { return a == b; }
         )
-        .def("__str__", [](const ActionHashKey& k) { return hashActionKeyToString(k); })
-        .def("__repr__", [](const ActionHashKey& k) { return hashActionKeyToString(k); })
+        .def("__str__", [](const ActionHistoryKey& k) { return hashActionKeyToString(k); })
+        .def("__repr__", [](const ActionHistoryKey& k) { return hashActionKeyToString(k); })
         .def(
             "get_action_history",
-            [](const ActionHashKey& h) {
+            [](const ActionHistoryKey& h) {
                 const RoundActions& r = h.getActionHistory();
                 vector<vector<int>> out;
                 out.reserve(4);
@@ -396,17 +384,17 @@ PYBIND11_MODULE(solver_py, m) {
         )
         .def(
             "serialize",
-            [](const ActionHashKey& k) { return py_bytes_from_byte_vec(k.serialize()); }
+            [](const ActionHistoryKey& k) { return py_bytes_from_byte_vec(k.serialize()); }
         )
         .def_static(
             "deserialize",
-            [](py::bytes b) { return ActionHashKey::deserialize(byte_vec_from_py_bytes(b)); }
+            [](py::bytes b) { return ActionHistoryKey::deserialize(byte_vec_from_py_bytes(b)); }
         );
 
     py::class_<ClusterInfosetKey>(m, "ClusterInfosetKey")
-        .def(py::init<const CardsClusterKey&, const ActionHashKey&>(), py::arg("cards_key"), py::arg("action_key"))
+        .def(py::init<const CardsClusterKey&, const ActionHistoryKey&>(), py::arg("cards_key"), py::arg("action_key"))
         .def("cards_key", [](const ClusterInfosetKey& k) -> const CardsClusterKey& { return k.cardsKey(); })
-        .def("action_key", [](const ClusterInfosetKey& k) -> const ActionHashKey& { return k.actionKey(); })
+        .def("action_key", [](const ClusterInfosetKey& k) -> const ActionHistoryKey& { return k.actionKey(); })
         .def(
             "get_hash",
             [](const ClusterInfosetKey& k) { return static_cast<size_t>(k.getHash()); }
@@ -592,7 +580,9 @@ PYBIND11_MODULE(solver_py, m) {
             py::arg("dead_players"),
             "Player indices in dead_players have no hole cards (e.g. folded preflop)."
         )
-        .def("is_dead_player", &RoundCards::isPlayerDead, py::arg("player_idx"))
+        .def("is_dead_player", [](const RoundCards& rc, int player_idx) {
+            return rc.alivePlayersIdx().isDead(player_idx);
+        }, py::arg("player_idx"))
         .def("flop_is_set", &RoundCards::isFlopSet)
         .def("hands_are_set", &RoundCards::areHandsSet)
         .def("turn_card_is_set", &RoundCards::isTurnSet)
@@ -601,7 +591,7 @@ PYBIND11_MODULE(solver_py, m) {
         .def(
             "set_hands",
             [](RoundCards& rc, const vector<vector<uint8_t>>& hands_py) {
-                if (static_cast<int>(hands_py.size()) != static_cast<int>(rc.getAlivePlayers().size())) {
+                if (static_cast<int>(hands_py.size()) != rc.alivePlayersIdx().nAlive()) {
                     throw invalid_argument("set_hands: hands length must match number of alive players");
                 }
                 vector<Hand> hands;
@@ -647,10 +637,36 @@ PYBIND11_MODULE(solver_py, m) {
         )
         .def("set_river", &RoundCards::setRiver, py::arg("river_card"))
         .def("get_number_of_players", &RoundCards::getNumberOfPlayers)
-        .def("get_dead_players", &RoundCards::getDeadPlayers)
-        .def("get_alive_players", &RoundCards::getAlivePlayers)
-        .def("is_player_alive", &RoundCards::isPlayerAlive, py::arg("player_idx"))
-        .def("get_player_alive_mask", &RoundCards::getPlayerAliveMask)
+        .def("get_dead_players", [](const RoundCards& rc) {
+            vector<int> dead;
+            const LivePlayersIdx& alive = rc.alivePlayersIdx();
+            for (int p = 0; p < alive.nPlayers(); ++p) {
+                if (alive.isDead(p)) {
+                    dead.push_back(p);
+                }
+            }
+            return dead;
+        })
+        .def("get_alive_players", [](const RoundCards& rc) {
+            vector<int> seats;
+            const LivePlayersIdx& alive = rc.alivePlayersIdx();
+            seats.reserve(alive.nAlive());
+            for (size_t alive_i = 0; alive_i < alive.nAlive(); ++alive_i) {
+                seats.push_back(alive.sIdx(alive_i));
+            }
+            return seats;
+        })
+        .def("is_player_alive", [](const RoundCards& rc, int player_idx) {
+            return rc.alivePlayersIdx().isAlive(player_idx);
+        }, py::arg("player_idx"))
+        .def("get_player_alive_mask", [](const RoundCards& rc) {
+            const LivePlayersIdx& alive = rc.alivePlayersIdx();
+            vector<bool> mask(alive.nPlayers());
+            for (int p = 0; p < alive.nPlayers(); ++p) {
+                mask[p] = alive.isAlive(p);
+            }
+            return mask;
+        })
         .def(
             "update_cards",
             [](RoundCards& rc, const vector<vector<uint8_t>>& hands_py, const vector<uint8_t>& comm_py) {
@@ -703,10 +719,10 @@ PYBIND11_MODULE(solver_py, m) {
             "get_player_hands",
             [](const RoundCards& rc) {
                 vector<vector<uint8_t>> out;
-                const vector<int>& alive = rc.getAlivePlayers();
-                out.reserve(alive.size());
-                for (int p : alive) {
-                    const Hand& h = rc.getPlayerHand(p);
+                const LivePlayersIdx& alive = rc.alivePlayersIdx();
+                out.reserve(alive.nAlive());
+                for (size_t alive_i = 0; alive_i < alive.nAlive(); ++alive_i) {
+                    const Hand& h = rc.getPlayerHand(alive.sIdx(alive_i));
                     out.push_back(vector<uint8_t>{h[0], h[1]});
                 }
                 return out;

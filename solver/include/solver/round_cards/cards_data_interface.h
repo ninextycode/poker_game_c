@@ -9,18 +9,23 @@
 
 using namespace std;
 
+/**
+    Interface for equity calculation and cards cluster key mapping.
+    Used in CFR solver
+*/
+
 class IEquityMap {
 public:
     virtual ~IEquityMap() = default;
 
     virtual double calculateEquityFirstPlayer(
         const Hand& first_player,
-        const vector<Hand>& opponents,
-        const vector<uint8_t>& community_cards
+        span<const Hand> opponents,
+        span<const uint8_t> community_cards
     ) const = 0;
 
     virtual vector<double> calculateEquity(
-        const vector<Hand>& hands,
+        span<const Hand> hands,
         span<const uint8_t> community_cards
     ) const = 0;
 };

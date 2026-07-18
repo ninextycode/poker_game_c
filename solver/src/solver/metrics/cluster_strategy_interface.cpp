@@ -20,7 +20,7 @@ optional<vector<double>> ClusterStrategyInterface::getStrategy(
     const CardsClusterKey ckey = cluster_cards_keys_map_->getClusterCardsKey(
         hand, community_cards
     );
-    const ActionHashKey akey = ActionHashKey::fromRoundActions(action_history);
+    const ActionHistoryKey akey = ActionHistoryKey::fromRoundActions(action_history);
     const SKey skey = SKey(ckey, akey);
 
     const auto it = strategy_map_.find(skey);

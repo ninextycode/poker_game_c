@@ -206,8 +206,8 @@ CardsClusterKey CardsClusterKeyMap::getClusterCardsKey(
 
 double TwoPlayerEquityMap::calculateEquityFirstPlayer(
     const Hand& first_player,
-    const vector<Hand>& opponents,
-    const vector<uint8_t>& community_cards
+    span<const Hand> opponents,
+    span<const uint8_t> community_cards
 ) const {
     if(opponents.size() != 1) {
         throw invalid_argument("TwoPlayerEquityMap::calculateEquityFirstPlayer: opponents size must be 1");
@@ -215,9 +215,10 @@ double TwoPlayerEquityMap::calculateEquityFirstPlayer(
 
     vector<Hand> hands = {first_player, opponents[0]};
     
+    // TODO update when canonical form is using span
     CanonicalFormCards::RelabeledHandsAndBoard canonical_form =
         CanonicalFormCards::handsAndBoardToCanonical(
-            hands, community_cards,
+            hands, vector<uint8_t>(community_cards.begin(), community_cards.end()),
             CanonicalFormCards::CanonicalFormType::STAGE_INDEPENDENT
         );
     
@@ -259,7 +260,7 @@ double TwoPlayerEquityMap::calculateEquityFirstPlayer(
 }
 
 vector<double> TwoPlayerEquityMap::calculateEquity(
-    const vector<Hand>& hands,
+    span<const Hand> hands,
     span<const uint8_t> community_cards
 ) const {
     if (hands.size() != 2) {
@@ -267,8 +268,7 @@ vector<double> TwoPlayerEquityMap::calculateEquity(
     }
     
     double eq_0 = calculateEquityFirstPlayer(
-        hands[0], vector<Hand>{hands[1]},
-        vector<uint8_t>(community_cards.begin(), community_cards.end())
+        hands[0], hands.subspan(1, 1), community_cards
     );
 
     return {eq_0, 1.0 - eq_0};

@@ -113,7 +113,7 @@ CardsFileInfo open_cards_at_payload(ifstream& in, const filesystem::path& path) 
         throw runtime_error("cards file: invalid n_community / row size: " + path.string());
     }
 
-    const uint64_t n = BinaryUtils::readU64(in);
+    const uint64_t n = BinaryUtils::read<uint64_t>(in);
     if (!in) {
         throw runtime_error("cards file: failed to read row count: " + path.string());
     }
@@ -217,7 +217,7 @@ void validate_eq_header(ifstream& in, const filesystem::path& path, uint64_t exp
         k_flat_equity_magic,
         "eq file: bad magic (expected FLEQTBL1): " + path.string()
     );
-    const uint64_t n = BinaryUtils::readU64(in);
+    const uint64_t n = BinaryUtils::read<uint64_t>(in);
     if (!in) {
         throw runtime_error("eq file: short count: " + path.string());
     }
@@ -277,7 +277,7 @@ void stage2_fill_table(
             );
         }
         const MphKey key = mph_key_from_cards_row(row, cinfo.n_players, cinfo.n_community, hands, board);
-        const float e = BinaryUtils::readF32(eq_in);
+        const float e = BinaryUtils::read<float>(eq_in);
         if (!eq_in) {
             throw runtime_error(
                 "eq file (stage 2): short read at row " + to_string(i) + ": " + eq_path.string()
@@ -499,11 +499,11 @@ int main(int argc, char** argv) {
         }
         BinaryUtils::writeMagic8(flat_out, k_flat_equity_magic);
         const uint64_t n_f32 = static_cast<uint64_t>(table.size());
-        BinaryUtils::writeU64(flat_out, n_f32);
+        BinaryUtils::write<uint64_t>(flat_out, n_f32);
         const uint64_t log_step_f = (n_f32 <= 1) ? 1ull : max<uint64_t>(1ull, n_f32 / 25);
         const auto t_flat_write = chrono::steady_clock::now();
         for (uint64_t i = 0; i < n_f32; ++i) {
-            BinaryUtils::writeF32(flat_out, table[static_cast<size_t>(i)]);
+            BinaryUtils::write<float>(flat_out, table[static_cast<size_t>(i)]);
             const uint64_t done = i + 1;
             if (done == n_f32 || (done % log_step_f == 0)) {
                 const double pct =
@@ -548,7 +548,7 @@ int main(int argc, char** argv) {
                 throw runtime_error("cards file (verify): truncated row: " + cards_file.string());
             }
             const MphKey key = mph_key_from_cards_row(row, cinfo.n_players, cinfo.n_community, hands, board);
-            const float e = BinaryUtils::readF32(eq_in);
+            const float e = BinaryUtils::read<float>(eq_in);
             const size_t idx = static_cast<size_t>(mph(key));
             if (fabs(static_cast<double>(table.at(idx) - e)) > static_cast<double>(k_dup_eq_tol)) {
                 ++bad_fill;

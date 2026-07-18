@@ -1,16 +1,16 @@
-#include "solver/straregy_key/action_hash_key.h"
+#include "solver/straregy_key/action_history_key.h"
 #include "solver/straregy_key/hash_utils.h"
 #include "solver/serialization/binary_utils.h"
 
 #include <stdexcept>
 
-vector<byte> ActionHashKey::serialize() const {
+vector<byte> ActionHistoryKey::serialize() const {
     vector<byte> out;
     BinaryUtils::appendRoundActions(out, action_history_);
     return out;
 }
 
-ActionHashKey ActionHashKey::deserialize(const vector<byte>& bytes) {
+ActionHistoryKey ActionHistoryKey::deserialize(const vector<byte>& bytes) {
     size_t idx = 0;
     RoundActions action_history = BinaryUtils::readRoundActions(bytes, idx);
     if (idx != bytes.size()) {
@@ -19,17 +19,17 @@ ActionHashKey ActionHashKey::deserialize(const vector<byte>& bytes) {
     return fromRoundActions(action_history);
 }
 
-ActionHashKey ActionHashKey::fromRoundActions(const RoundActions& actions) {
-    return ActionHashKey(actions);
+ActionHistoryKey ActionHistoryKey::fromRoundActions(const RoundActions& actions) {
+    return ActionHistoryKey(actions);
 }
 
-ActionHashKey::ActionHashKey(
+ActionHistoryKey::ActionHistoryKey(
     const RoundActions& actions
 ) : action_history_(actions),
     hash_(computeHash(actions)) {
 }
 
-size_t ActionHashKey::computeHash(const RoundActions& actions) {
+size_t ActionHistoryKey::computeHash(const RoundActions& actions) {
     size_t hash = 0;
 
     for (const OneStreetActions& street_actions : actions) {
@@ -38,14 +38,14 @@ size_t ActionHashKey::computeHash(const RoundActions& actions) {
     return hash;
 }
 
-size_t ActionHashKey::getHash() const {
+size_t ActionHistoryKey::getHash() const {
     return hash_;
 }
 
-const RoundActions& ActionHashKey::getActionHistory() const {
+const RoundActions& ActionHistoryKey::getActionHistory() const {
     return action_history_;
 }
 
-bool ActionHashKey::operator==(const ActionHashKey& other) const {
+bool ActionHistoryKey::operator==(const ActionHistoryKey& other) const {
     return action_history_ == other.action_history_;
 }

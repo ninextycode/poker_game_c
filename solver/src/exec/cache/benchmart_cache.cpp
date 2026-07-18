@@ -9,6 +9,7 @@
 #include "solver/game_node/action_id_as_chips_rules.h"
 #include "solver/game_node/round_node.h"
 #include "solver/hollow_node/hollow_tree_builder.h"
+#include "solver/mccfr/bucketed_cfr_data.h"
 #include "solver/mccfr/parallel_mccfr.h"
 #include "solver/misc_utils/log_utils.h"
 #include "solver/mixed_cards_node/range_cards_data.h"
@@ -38,6 +39,7 @@
 
 using namespace std;
 using namespace mixed_cards;
+using namespace hollow_mccfr;
 
 namespace {
 
@@ -105,7 +107,7 @@ BenchResult runOldPath(
     int n_iterations,
     bool mp
 ) {
-    auto cfr_store = make_shared<CFRData<ParallelHollowMCCFR::SKey>>();
+    auto cfr_store = make_shared<BucketedCFRData>(BucketedCFRData::forTree(*hollow_root));
     ParallelHollowMCCFR parallel_mccfr(
         hollow_root,
         cfr_store,
@@ -121,7 +123,7 @@ BenchResult runOldPath(
 
     BenchResult result;
     result.train_sec = chrono::duration<double>(t1 - t0).count();
-    result.num_infosets = cfr_store->regret_data_.size();
+    result.num_infosets = cfr_store->numInfosets();
     return result;
 }
 
@@ -162,7 +164,7 @@ BenchResult runNewPath(
     );
     const auto equity_t1 = Clock::now();
 
-    auto cfr_store = make_shared<CFRData<ParallelHollowMCCFR::SKey>>();
+    auto cfr_store = make_shared<BucketedCFRData>(BucketedCFRData::forTree(*hollow_root));
     ParallelHollowMCCFR parallel_mccfr(
         hollow_root,
         cfr_store,
@@ -180,7 +182,7 @@ BenchResult runNewPath(
     result.precompute_canon_sec = chrono::duration<double>(canon_t1 - canon_t0).count();
     result.precompute_equity_sec = chrono::duration<double>(equity_t1 - equity_t0).count();
     result.train_sec = chrono::duration<double>(train_t1 - train_t0).count();
-    result.num_infosets = cfr_store->regret_data_.size();
+    result.num_infosets = cfr_store->numInfosets();
     return result;
 }
 

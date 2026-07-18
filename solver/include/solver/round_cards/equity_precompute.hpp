@@ -26,7 +26,7 @@ uint64_t read_flat_equity_header(ifstream& in, filesystem::path const& path) {
         k_flat_equity_magic,
         "flat_equity: bad magic (expected FLEQTBL1): " + path.string()
     );
-    const uint64_t n = BinaryUtils::readU64(in);
+    const uint64_t n = BinaryUtils::read<uint64_t>(in);
     if (!in) {
         throw runtime_error("flat_equity: short read (count): " + path.string());
     }
@@ -154,7 +154,7 @@ template <FloatType F>
 float EquityPrecompute<F>::getFirstPlayerEquity(
     const Hand& hand0,
     const Hand& hand1,
-    const vector<uint8_t>& community_cards,
+    span<const uint8_t> community_cards,
     bool is_canonical
 ) const {
     const size_t nb = community_cards.size();
@@ -175,8 +175,10 @@ float EquityPrecompute<F>::getFirstPlayerEquity(
             packed[4 + i] = community_cards[i];
         }
     } else {
+        // TODO update when canonical form is using span
+        vector<uint8_t> community_vec(community_cards.begin(), community_cards.end());
         const auto canon = CanonicalFormCards::handsAndBoardToCanonical(
-            {hand0, hand1}, community_cards,
+            {hand0, hand1}, community_vec,
             CanonicalFormCards::CanonicalFormType::STAGE_INDEPENDENT
         );
         packed.resize(4 + canon.community_cards.size());

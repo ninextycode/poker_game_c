@@ -20,26 +20,6 @@ int RoundCards::getNumberOfPlayers() const {
     return alive_idx_.nPlayers(); 
 }
 
-const vector<int>& RoundCards::getDeadPlayers() const { 
-    return alive_idx_.deadPlayers(); 
-}
-
-const vector<int>& RoundCards::getAlivePlayers() const { 
-    return alive_idx_.alivePlayers(); 
-}
-
-bool RoundCards::isPlayerDead(int player_idx) const { 
-    return alive_idx_.isDead(player_idx); 
-}
-
-bool RoundCards::isPlayerAlive(int player_idx) const { 
-    return alive_idx_.isAlive(player_idx); 
-}
-
-const vector<bool>& RoundCards::getPlayerAliveMask() const { 
-    return alive_idx_.aliveMask(); 
-}
-
 void RoundCards::throwOnBadPlayer(int player_idx) const {
     if (player_idx < 0 || player_idx >= alive_idx_.nPlayers()) {
         throw invalid_argument("RoundCards: player_idx out of range");
@@ -58,8 +38,8 @@ bool RoundCards::isFlopSet() const {
 }
 
 bool RoundCards::areHandsSet() const {
-    for (int player_idx : alive_idx_.alivePlayers()) {
-        if (!isHandSet(player_idx)) { return false; }
+    for (size_t alive_i = 0; alive_i < alive_idx_.nAlive(); ++alive_i) {
+        if (!isHandSet(alive_idx_.sIdx(alive_i))) { return false; }
     }
     return true;
 }
@@ -113,11 +93,11 @@ void RoundCards::reset() {
 }
 
 void RoundCards::setAliveHands(const vector<Hand>& hands) {
-    if (hands.size() != alive_idx_.alivePlayers().size()) {
+    if (hands.size() != alive_idx_.nAlive()) {
         throw invalid_argument("RoundCards::setHands: hands must have the same number of alive players");
     }
-    for (size_t i = 0; i < alive_idx_.alivePlayers().size(); ++i) {
-        setHand(alive_idx_.alivePlayers()[i], hands[i]);
+    for (size_t alive_i = 0; alive_i < alive_idx_.nAlive(); ++alive_i) {
+        setHand(alive_idx_.sIdx(alive_i), hands[alive_i]);
     }
 }
 
@@ -192,9 +172,9 @@ void RoundCards::updateCards(
 
     community_cards_.assign(community_cards.begin(), community_cards.end());
 
-    for (size_t i = 0; i < alive_idx_.nAlive(); ++i) {
-        int player_idx = alive_idx_.alivePlayers()[i];
-        per_alive_[i].updateCards(hands[player_idx], community_cards_);
+    for (size_t alive_i = 0; alive_i < alive_idx_.nAlive(); ++alive_i) {
+        int player_idx = alive_idx_.sIdx(alive_i);
+        per_alive_[alive_i].updateCards(hands[player_idx], community_cards_);
     }
 
     assertNoDuplicateCards();

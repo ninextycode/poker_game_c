@@ -279,7 +279,7 @@ JointHandRange::JointHandRange(
         double weight_product = 1.0;
         // for each n-dimentional index, iterate over the corresponding players
         for (size_t ap_i = 0; ap_i < alive_players_idx.nAlive(); ++ap_i) {
-            int player_idx = alive_players_idx.alivePlayers()[ap_i];
+            int player_idx = alive_players_idx.sIdx(ap_i);
             const Hand& h = cube_indexing_->dataIdxToHand(ap_i, data_idxs[ap_i]);
             weight_product *= ranges[player_idx]->getWeightByIndex(Hand::to1326Index(h));
         }
@@ -514,7 +514,11 @@ JointHandRange::HandRangeData JointHandRange::getHandRangeData() const {
     
     // use all players, no need to marginalize
     HandRangeData hand_range_data;
-    hand_range_data.player_idxs = cube_indexing_->alivePlayersIdx().alivePlayers();
+    const LivePlayersIdx& alive = cube_indexing_->alivePlayersIdx();
+    hand_range_data.player_idxs.reserve(alive.nAlive());
+    for (size_t alive_i = 0; alive_i < alive.nAlive(); ++alive_i) {
+        hand_range_data.player_idxs.push_back(alive.sIdx(alive_i));
+    }
 
     // iterate only over the disjoint joint support (non-colliding deals); this skips
     // all the structurally-zero collision cells of the cube without visiting them.

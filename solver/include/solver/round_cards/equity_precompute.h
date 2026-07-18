@@ -6,6 +6,7 @@
 #include <concepts>
 #include <cstdint>
 #include <filesystem>
+#include <span>
 #include <type_traits>
 #include <vector>
 
@@ -55,7 +56,7 @@ public:
     float getFirstPlayerEquity(
         Hand const& hand0,
         Hand const& hand1,
-        vector<uint8_t> const& community_cards,
+        span<const uint8_t> community_cards,
         bool is_canonical = false
     ) const;
 

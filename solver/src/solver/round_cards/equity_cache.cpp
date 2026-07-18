@@ -149,15 +149,8 @@ pair<uint64_t, float> FirstPlayerEquityCache::computeEquityEntry(
     IntermediateKey interm_key = getIntermediateKey(
         hand0, hand1, community_cards, n_community
     );
-    // EquityCalc still expects a vector; reuse one per thread to avoid per-entry heap
-    // allocation in the precompute parallel loop.
-    thread_local vector<uint8_t> board_vec;
-    board_vec.assign(
-        community_cards.begin(),
-        community_cards.begin() + n_community
-    );
     float equity = equity_calc_.calculateEquityFirstPlayer(
-        hand0, hand1, board_vec
+        hand0, hand1, span(community_cards.data(), n_community)
     );
     // The key is canonical (smaller hand first); store equity in that same
     // orientation so it matches getFirstPlayerEquity's swap handling on lookup.
@@ -423,9 +416,8 @@ float FirstPlayerEquityCache::getFirstPlayerEquity(
 ) const {
     Stage stage = stageFromNCommunityCards(community_cards.size());
     if (stage == Stage::RIVER) {
-        // TODO cleanup after EquityCalc is refactored to use span<const uint8_t>
         return equity_calc_.calculateEquityRiverFirstPlayer(
-            hand0, hand1, vector<uint8_t>(community_cards.begin(), community_cards.end())
+            hand0, hand1, community_cards
         );
     }
 
@@ -478,8 +470,8 @@ FirstPlayerEquityCache::IntermediateKey FirstPlayerEquityCache::getIntermediateK
 
 double FirstPlayerEquityCache::calculateEquityFirstPlayer(
     const Hand& first_player,
-    const vector<Hand>& opponents,
-    const vector<uint8_t>& community_cards
+    span<const Hand> opponents,
+    span<const uint8_t> community_cards
 ) const {
     if (opponents.size() != 1) {
         throw invalid_argument(
@@ -491,7 +483,7 @@ double FirstPlayerEquityCache::calculateEquityFirstPlayer(
 
 
 vector<double> FirstPlayerEquityCache::calculateEquity(
-    const vector<Hand>& hands,
+    span<const Hand> hands,
     span<const uint8_t> community_cards
 ) const {
     if (hands.size() != 2) {

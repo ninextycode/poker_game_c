@@ -1,6 +1,6 @@
 # Parallel Hollow MCCFR Performance Improvement Plan
 
-Status: Phase 2.5 deal-owned worker refinement baselined; Phase 3 in progress  
+Status: Phase 2.5 deal-owned worker refinement baselined; Phase 3 in progress; Phase 5.5 slab-backed bucket design added 2026-07-17  
 Reference date: 2026-07-05  
 Primary workload: `solver/src/exec/hollow/mccfr_track_postflop.cpp` using `ParallelHollowMCCFR`  
 Language standard: C++23
@@ -32,8 +32,8 @@ Track status here as work lands. `[~]` = in progress, `[x]` = done, `[ ]` = not 
 | --- | ---------------------------------------------------------- | ------ | ----- |
 | 1.1 | Lazy global `RegretData` via `try_emplace(key, n_actions)` | [x]    | §8.1  |
 | 1.2 | Lazy `MCCFRUpdate` construction                            | [x]    | §8.2  |
-| 1.3 | `StrategyKey(CardsClusterKey&&, const ActionHashKey&)`     | [x]    | §8.3  |
-| 1.4 | Cache immutable `ActionHashKey` hash                       | [x]    | §8.4  |
+| 1.3 | `StrategyKey(CardsClusterKey&&, const ActionHistoryKey&)`     | [x]    | §8.3  |
+| 1.4 | Cache immutable `ActionHistoryKey` hash                       | [x]    | §8.4  |
 | 1.5 | Non-owning `const HollowRoundNode*` traversal frames       | [x]    | §8.5  |
 | 1.6 | Scalar instant regret (drop temp vector)                   | [x]    | §8.6  |
 | 1.7 | Scalar terminal player-EV APIs                             | [x]    | §8.7  |
@@ -94,13 +94,14 @@ Track status here as work lands. `[~]` = in progress, `[x]` = done, `[ ]` = not 
 
 ### Phase 4 — fixed-storage `CardsClusterKey`
 
+> **Note:** The `CardsClusterKey` representation (`array<uint32_t,4>` + observed-stage count, §11.1) was already in place by at least Phase 3. Remaining Phase 4 work was canonical intermediate fixed storage (§11.5) and snapshot compatibility tests (§11.4).
+
 
 | #   | Task                                       | Status | Notes |
 | --- | ------------------------------------------ | ------ | ----- |
-| 4.1 | `array<uint32_t,4>` + observed-stage count | [ ]    | §11.1 |
-| 4.2 | Fixed canonical intermediate arrays        | [ ]    | §11.5 |
-| 4.3 | Snapshot compatibility tests               | [ ]    | §11.4 |
-
+| 4.1 | `array<uint32_t,4>` + observed-stage count | [x]    | §11.1; already present before Phase 4 work began |
+| 4.2 | Fixed canonical intermediate arrays        | [x]    | §11.5 |
+| 4.3 | Snapshot compatibility tests               | [x]    | §11.4 |
 
 
 
@@ -109,9 +110,24 @@ Track status here as work lands. `[~]` = in progress, `[x]` = done, `[ ]` = not 
 
 | #   | Task                                     | Status | Notes |
 | --- | ---------------------------------------- | ------ | ----- |
-| 5.1 | Precompute action-key interning registry | [ ]    | §12.2 |
-| 5.2 | Bucketed CFR layout                      | [ ]    | §12.3 |
-| 5.3 | Load/save compatibility                  | [ ]    | §12.5 |
+| 5.1 | Precompute action-key interning registry | [x]    | §12.2 |
+| 5.2 | Bucketed CFR layout                      | [x]    | §12.3 |
+| 5.3 | Load/save compatibility                  | [x]    | §12.5 |
+
+
+
+
+### Phase 5.5 — slab-backed action buckets
+
+
+| #     | Task                                                       | Status | Notes   |
+| ----- | ---------------------------------------------------------- | ------ | ------- |
+| 5.5.1 | Assert per-bucket homogeneity invariants at registry build | [ ]    | §12.7.1 |
+| 5.5.2 | Packed 128-bit `CardsClusterKey` with observed-stage bits  | [ ]    | §12.7.2 |
+| 5.5.3 | Per-bucket regret slabs with cards-key slot maps           | [ ]    | §12.7.3 |
+| 5.5.4 | Slot hints in update records                               | [ ]    | §12.7.4 |
+| 5.5.5 | Snapshot round-trip through packed keys and slabs          | [ ]    | §12.7.5 |
+| 5.5.6 | Isolated equal-work benchmark                              | [ ]    | §12.7.6 |
 
 
 
@@ -204,8 +220,8 @@ The current training entry point and hot implementation are:
 - `solver/include/solver/mccfr/parallel_mccfr.h`
 - `solver/src/solver/mccfr/parallel_mccfr.cpp`
 - `solver/include/solver/straregy_key/strategy_key.h`
-- `solver/include/solver/straregy_key/action_hash_key.h`
-- `solver/src/solver/strategy_key/action_hash_key.cpp`
+- `solver/include/solver/straregy_key/action_history_key.h`
+- `solver/src/solver/strategy_key/action_history_key.cpp`
 - `solver/include/solver/straregy_key/cards_cluster_key.h`
 - `solver/src/solver/strategy_key/cards_cluster_key.cpp`
 - `solver/include/solver/round_cards/canonical_cards_cache.h`
@@ -294,7 +310,7 @@ Including smaller nearby `libgomp` offsets, OpenMP waiting accounted for roughly
 | `CardsClusterMap::getClusterByKey()`                      | 4.55%            | Stage cluster-map lookups                            |
 | `SinglePlayerCanonCache::getCanonicalIdsObservedStages()` | 4.08%            | Intermediate vectors and map lookups                 |
 | `SinglePlayerCanonCache::getIntermKeysObservedStages()`   | 3.55%            | Intermediate vectors and key computation             |
-| `ActionHashKey::getHash()`                                | 3.53%            | Rehashing immutable nested action vectors            |
+| `ActionHistoryKey::getHash()`                                | 3.53%            | Rehashing immutable nested action vectors            |
 | `memcmp`                                                  | 3.51%            | Vector-backed key equality                           |
 | `_int_malloc`                                             | 3.30%            | Heap allocation internals                            |
 | `CardsClusterKey::operator==()`                           | 2.89%            | Vector comparison                                    |
@@ -384,7 +400,7 @@ Compare like-for-like using flat overhead (self) symbols. Phase 1 numbers regene
 | `ParallelHollowMCCFRRun::processPlayerNode()`             | 8.47%                       | 5.28%                        | −3.19 pp    |
 | `ParallelHollowMCCFRRun::processOpponentNode()`           | 4.97%                       | 2.72%                        | −2.25 pp    |
 | `ParallelHollowMCCFRRun::processNode()`                   | 4.74%                       | 1.04%                        | −3.70 pp    |
-| `ActionHashKey::getHash()`                                | 3.53%                       | 0.10%                        | −3.43 pp    |
+| `ActionHistoryKey::getHash()`                                | 3.53%                       | 0.10%                        | −3.43 pp    |
 | `CardsClusterMap::getClusterByKey()`                      | 4.55%                       | 0.10%                        | −4.45 pp³   |
 | `SinglePlayerCanonCache::getCanonicalIdsObservedStages()` | 4.08%                       | 5.06%                        | +0.98 pp    |
 | `SinglePlayerCanonCache::getIntermKeysObservedStages()`   | 3.55%                       | 4.63%                        | +0.98 pp    |
@@ -408,7 +424,7 @@ Compare like-for-like using flat overhead (self) symbols. Phase 1 numbers regene
 **Measured wins (Phase 1 acceptance):**
 
 - Training-only wall time improved by **11.8%** (38.242 s vs 43.374 s reference main loop), meeting the §8.8 working target of 10–20%.
-- `ActionHashKey::getHash()` dropped from a top hotspot (3.53%) to noise (0.10%) after cached hashes.
+- `ActionHistoryKey::getHash()` dropped from a top hotspot (3.53%) to noise (0.10%) after cached hashes.
 - Traversal dispatch/refcount overhead fell sharply: `processNode()` −3.7 pp, combined player/opponent node self overhead −5.4 pp after raw traversal pointers.
 - `finalizeTopStackNode()` self overhead halved (−0.66 pp), consistent with scalar instant regret and lighter frame teardown.
 
@@ -416,7 +432,7 @@ Compare like-for-like using flat overhead (self) symbols. Phase 1 numbers regene
 
 - Direct allocator symbols remain ~35% of flat CPU samples; canonical intermediate vectors (`getIntermKeysObservedStages`, `getCanonicalIdsObservedStages`) and key equality (`CardsClusterKey::operator==`, `memcmp`) are now the clearest visible bottlenecks.
 - Canonical + cluster path: ~17% combined flat overhead (§4.5.4 footnote 3), up slightly in *share* because removed hotspots no longer dilute the profile.
-- Per-traversal update-map insertion and `ActionHashKey` copy on `StrategyKey` construction still show up under `malloc` call chains (action-vector copies during `try_emplace`).
+- Per-traversal update-map insertion and `ActionHistoryKey` copy on `StrategyKey` construction still show up under `malloc` call chains (action-vector copies during `try_emplace`).
 
 **Next optimization priority (Phase 2):** persistent traversal frames and per-sample `(player, stage)` cards-key caching (§9.1–§9.4) to stop repeated canonical/key work within a single traversal visit. **Done — see §4.6.**
 
@@ -583,7 +599,7 @@ The corrected 2.5M- and 5M-deal profiles have a stable shape:
 
 - direct allocator symbols (`malloc`, `_int_malloc`, `_int_free`, `cfree`, `operator new`) total **25.8%** at 2.5M deals and **26.3%** at 5M deals; allocation remains the largest combined cost;
 - `CardsClusterKey::operator==()` plus `memcmp` rises from **11.7%** to **13.1%** at the longer run, confirming that full key comparison becomes more prominent as the CFR map grows;
-- opponent-frame initialization rises from 3.66% to 4.16%, while active-frame finalization remains ~2.7%; call chains attribute much of this work to CFR lookup/equality and `StrategyKey`/`ActionHashKey` copying;
+- opponent-frame initialization rises from 3.66% to 4.16%, while active-frame finalization remains ~2.7%; call chains attribute much of this work to CFR lookup/equality and `StrategyKey`/`ActionHistoryKey` copying;
 - river/turn cluster lookups rise slightly from 2.51%/1.34% to 2.69%/1.52%; canonical-ID generation stays at 2.12%;
 - strategy normalization rises from 2.08% to 2.29%; per-deal update-map `prepare_insert` remains ~1.7%;
 - startup-only equity-precompute share falls from 2.02% to 1.01% when work doubles, demonstrating why flat percentages and whole-process event counts must not replace run-only timing.
@@ -631,7 +647,7 @@ For a player node with `N` children, most of this work is performed approximatel
 
 `CardsClusterKey` stores only one to four cluster IDs but owns a `vector<uint32_t>`.
 
-`ActionHashKey` owns `RoundActions`, currently an `array<vector<int>, 4>`. Copying an action key can therefore allocate and copy up to four vectors.
+`ActionHistoryKey` owns `RoundActions`, currently an `array<vector<int>, 4>`. Copying an action key can therefore allocate and copy up to four vectors.
 
 `StrategyKey(const CK&, const AK&)` copies both components. A newly returned temporary `CardsClusterKey` is copied instead of moved into the lookup key.
 
@@ -919,7 +935,7 @@ Verification: one focused key test should confirm that lvalue- and rvalue-constr
 
 ### 8.4 Cache immutable action hashes
 
-`ActionHashKey` is immutable after construction. Add a cached `size_t hash_` computed by the constructor and recomputed during deserialization.
+`ActionHistoryKey` is immutable after construction. Add a cached `size_t hash_` computed by the constructor and recomputed during deserialization.
 
 `getHash()` should return the cached value.
 
@@ -927,9 +943,9 @@ Do not serialize the cached hash; derive it from the serialized action history t
 
 Measure:
 
-- `ActionHashKey::getHash()` sample share: was 3.53% pre-Phase-1; **0.10% post-Phase-1** (§4.5.4).
+- `ActionHistoryKey::getHash()` sample share: was 3.53% pre-Phase-1; **0.10% post-Phase-1** (§4.5.4).
 - map lookup time;
-- `ActionHashKey` object size.
+- `ActionHistoryKey` object size.
 
 
 
@@ -1001,7 +1017,7 @@ Keep a generic vector-returning fallback for multi-player implementations.
 - Snapshot testing is required only for changes that touch serialized representation.
 - Main-loop time improves measurably beyond run-to-run noise.
 - Allocator-related sample share decreases.
-- `ActionHashKey::getHash()` and shared-pointer atomic traffic decrease substantially.
+- `ActionHistoryKey::getHash()` and shared-pointer atomic traffic decrease substantially.
 
 Working performance target: at least 10–20% lower training-only time than the corrected Phase 0 passive baseline, subject to remeasurement after correctness fixes.
 
@@ -1011,7 +1027,7 @@ Working performance target: at least 10–20% lower training-only time than the 
 | Criterion                        | Target                        | Result                               | Status                                              |
 | -------------------------------- | ----------------------------- | ------------------------------------ | --------------------------------------------------- |
 | Training-only wall time          | −10% to −20% vs reference     | 38.242 s vs 43.374 s (−11.8%)        | met                                                 |
-| `ActionHashKey::getHash()` share | substantial decrease          | 3.53% → 0.10% flat                   | met                                                 |
+| `ActionHistoryKey::getHash()` share | substantial decrease          | 3.53% → 0.10% flat                   | met                                                 |
 | `shared_ptr` traversal traffic   | substantial decrease          | absent from Phase 1 top flat symbols | met                                                 |
 | Direct allocator share           | decrease                      | 31.4% → 34.9% flat                   | not met (share rose as other hotspots were removed) |
 | Deterministic regression         | same updates within tolerance | not yet run                          | open                                                |
@@ -1453,6 +1469,8 @@ For the update-record slice:
 
 ## 11. Phase 4: fixed-storage `CardsClusterKey`
 
+> **Status note:** The fixed `CardsClusterKey` representation described in §11.1 was already implemented by at least Phase 3 (`solver/include/solver/straregy_key/cards_cluster_key.h`). This phase therefore focused on eliminating remaining heap-backed canonical intermediates (§11.5) and preserving snapshot compatibility (§11.4).
+
 
 
 ### 11.1 Representation
@@ -1531,7 +1549,7 @@ This is the long-term solution to repeated action-key storage, hashing, and copy
 
 ### 12.1 Distinguish action buckets from reduction shards
 
-- An action bucket is one card-key map for one unique `ActionHashKey`.
+- An action bucket is one card-key map for one unique `ActionHistoryKey`.
 - A reduction shard is a group of buckets assigned to one reducer thread.
 
 They may align initially, but they are different concepts.
@@ -1543,8 +1561,8 @@ Before training, traverse all action nodes and intern their action keys:
 ```cpp
 using ActionId = uint32_t;
 
-flat_hash_map<ActionHashKey, ActionId> action_ids;
-vector<ActionHashKey> action_keys;
+flat_hash_map<ActionHistoryKey, ActionId> action_ids;
+vector<ActionHistoryKey> action_keys;
 ```
 
 Interning uses normal hash/equality once during initialization. Equal action keys receive the same dense ID. Hash collisions are resolved by equality and cannot create duplicate IDs.
@@ -1592,7 +1610,7 @@ The current snapshot format can remain combined-key based.
 Serialization:
 
 - iterate action buckets;
-- recover `ActionHashKey` from `action_keys[action_id]`;
+- recover `ActionHistoryKey` from `action_keys[action_id]`;
 - combine it with each cards key only for output;
 - write the existing `StrategyKey` payload.
 
@@ -1613,6 +1631,98 @@ Option 1 is simplest if initialization order can be changed. Option 2 preserves 
 - Global CFR memory usage decreases materially.
 
 
+
+### 12.7 Phase 5.5: slab-backed buckets and packed cards keys
+
+Added 2026-07-17; not started. Phase 5 factored the action history out of every stored key, but the remaining storage cost is per-infoset payload: each `RegretData` owns two heap vectors, so the bucket maps reference hundreds of thousands of scattered allocations (840,511 infosets at the 10M-target run, §4.7). Reshaping lookup metadata cannot fix payload scatter. Phase 5.5 merges the payload itself into one contiguous slab per bucket and reduces the bucket map to an index over that slab.
+
+#### 12.7.1 Per-bucket homogeneity invariants
+
+The slab layout depends on two structural facts:
+
+1. **Fixed action count per bucket.** The action history identifies the node, and legal actions depend on stacks, pot, and prior actions — never on hole cards. Every infoset sharing an `ActionId` therefore has the same `n_actions`.
+2. **Fixed observed-stage count per bucket.** The action history determines the betting stage, so every cards key looked up in one bucket has the same observed-stage count.
+
+Verify both while building the action registry: record `n_children` and the stage at first sight of each action key and assert equality on every repeated occurrence. A violation must be fatal at initialization; the layout below is meaningless without these invariants.
+
+#### 12.7.2 Packed `CardsClusterKey`
+
+Replace the `array<uint32_t, 4>` + count representation (§11.1) wholesale:
+
+```cpp
+class CardsClusterKey {
+    // Lanes 0..3: preflop/flop/turn/river cluster IDs, 32 bits each.
+    // The top 4 bits of lane 3 hold the observed-stage count (1..4).
+    unsigned __int128 packed_ = 0;
+};
+```
+
+- The count must be encoded in-band: cluster ID `0` is legal, so `{preflop: 0}` and `{preflop: 0, flop: 0}` would otherwise be bit-identical.
+- The river lane is capped at 2^28 (≈268M) cluster IDs — above even a null abstraction using raw canonical river IDs, so the cap does not constrain clustering experiments.
+- Rejected alternative: bias encoding (store `id + 1`, unobserved lanes zero, count = number of nonzero lanes). It keeps full 32-bit lanes but hides an off-by-one inside every stored lane; the explicit count field is preferred.
+- Equality is one raw 128-bit compare; hashing mixes the two 64-bit halves. `gtl` does not hash `__int128` natively — supply the hash functor.
+- `getClustersOnObservedStages()` can no longer return a span into storage; it becomes a small copy-out (array + count) used only on cold paths (serialization, key construction).
+- The §9.4 eager four-stage keys become mask operations on one packed river key rather than four materialized array objects.
+
+Expected effect: `CardsClusterKey::operator==` and `memcmp` (13.1% combined flat at 5M deals, §4.7.4) disappear as symbols rather than shrink.
+
+#### 12.7.3 Slab-backed bucket layout
+
+```cpp
+struct ActionBucket {
+    uint32_t n_actions = 0;          // fixed per bucket (§12.7.1)
+    uint32_t n_observed_stages = 0;  // fixed per bucket (§12.7.1)
+    gtl::flat_hash_map<CardsClusterKey, uint32_t> slot_of;
+    vector<double> slab;
+    // Slot stride is 2 * n_actions doubles:
+    // [regret_sum[0..n), cumulative_strategy_not_norm[0..n)].
+};
+```
+
+Properties:
+
+- slots are append-only and never deleted; slot indices are stable for the training lifetime;
+- the per-infoset `RegretData` object disappears from the training store: its two authoritative vectors (§10.9) become one slab slice, and `RegretData` remains only at serialization/compatibility boundaries;
+- accumulate/normalize helpers operate on spans into the slab; the CFR+ clamping formulas are unchanged;
+- memory per infoset drops by two vector headers plus two heap blocks with their allocator overhead, and the map value shrinks from a full `RegretData` to 4 bytes;
+- slab growth uses amortized doubling; if profiles show reallocation copy cost, switch to fixed-size chained blocks (slot → block/offset arithmetic) rather than pre-pessimizing.
+
+#### 12.7.4 Traversal and reduction paths
+
+Traversal (read-only, unchanged phase discipline):
+
+- `slot_of.find(key)`; on a hit, normalize directly from the slab slice into frame storage (§9.6);
+- on a miss the infoset does not exist yet: use the uniform strategy and emit the update record with the packed key so reduction can create the slot.
+
+Update records gain a slot hint:
+
+- store the found slot index in the record, with `UINT32_MAX` marking a miss;
+- the hint is valid at reduction because slots are append-only and mutation is confined to the reduction phase behind barriers (§14.3): an index resolved against this cycle's read-only snapshot cannot move;
+- reduction with a valid hint performs zero hashing — a direct indexed accumulate into the slab; only genuinely new infosets pay find-or-append (insert `key → n_slots`, extend the slab by one stride);
+- per-deal aggregation boundaries and same-key deal order are unchanged (§10.4, §14.4).
+
+#### 12.7.5 Serialization compatibility
+
+The snapshot format is untouched (§12.5): iterate `slot_of`, unpack each key into the existing count + IDs vector payload, recover the action history from `action_keys[action_id]`, and write the current `StrategyKey` payload with the slab slice as its two vectors. Loading packs each key and find-or-appends its slot. Rerun the §11.4 old-snapshot round-trip test against the packed representation.
+
+#### 12.7.6 Instrumentation and isolated benchmark
+
+Add counters for slot-map hits/misses, hint coverage during reduction, slab growth/copy events, and slab bytes per bucket. Benchmark this slice alone against the current equal-work reference (§18) after Phase 3 records land, since slot hints ride on `UpdateRecord`. Compare direct allocator share (~26% flat, §4.7.4), `CardsClusterKey` equality symbols, reduction time, and peak resident memory.
+
+#### 12.7.7 Interaction with later phases
+
+- Phase 6 batching is orthogonal: slot hints remain valid at any batch size because validity relies only on the traversal/reduction barrier, not on batch extent.
+- Phase 7 reducers own whole buckets, so their accumulation becomes sequential passes over contiguous slabs; see §14.2 for shard assignment.
+- After training freezes, per-bucket key sets are static and eligible for minimal-perfect-hash serving artifacts (§15.6).
+
+#### 12.7.8 Phase 5.5 acceptance gate
+
+- Both homogeneity assertions pass over the complete tree and registry.
+- One deterministic small run matches the Phase 5 map-backed implementation within the existing tolerance.
+- One old snapshot loads and round-trips through packed keys and slabs.
+- `CardsClusterKey::operator==` and `memcmp` are absent from the top flat profile.
+- Direct allocator share and memory per infoset fall measurably.
+- Five clean equal-work runs do not regress the §18 reference beyond its threshold.
 
 ## 13. Phase 6: persistent OpenMP region and configurable batching
 
@@ -1723,6 +1833,8 @@ size_t shardId(ActionId action_id) {
 
 If action-bucket loads are uneven, assign buckets using measured update counts or sub-shard large buckets by cards-key hash.
 
+With slab-backed buckets (§12.7), shard ownership means owning whole buckets: a reducer's accumulation for one bucket becomes sequential writes into one contiguous slab. The preflop lane of the packed cards key is a cheap deterministic sub-shard dimension if individual buckets remain too large.
+
 ### 14.3 Synchronous execution
 
 1. All workers traverse while all shards are read-only.
@@ -1798,6 +1910,10 @@ If frequent `--save-every` operation matters:
 - report checkpoint time independently.
 
 This is separate from training throughput.
+
+### 15.6 Minimal-perfect-hash frozen buckets
+
+Once training freezes, each bucket's key set is static. A serving/evaluation artifact could rebuild every bucket as a minimal perfect hash over its packed cards keys (`extern/pthash` is already in-tree and used for the equity data) with the slab reordered to match, eliminating stored keys and probing entirely. Not applicable during training because the key set grows. Defer until a serving-format need exists.
 
 ## 16. Testing strategy
 
@@ -1926,9 +2042,10 @@ Suggested long-term, nonbinding targets after rebaselining:
 | 16    | Update-record vector                   | Uniqueness proof              | Medium/high                 |
 | 17    | Fixed `CardsClusterKey`                | Serialization compatibility   | Medium/high                 |
 | 18    | Dense action IDs/buckets               | Registry and load design      | High                        |
-| 19    | Persistent OpenMP region               | Persistent workers            | High                        |
-| 20    | Configurable sync batch                | Convergence validation        | High/algorithmic            |
-| 21    | Sharded reduction                      | Update records/action buckets | High                        |
+| 19    | Slab-backed buckets and packed keys    | Action buckets, update records | Medium/high                |
+| 20    | Persistent OpenMP region               | Persistent workers            | High                        |
+| 21    | Configurable sync batch                | Convergence validation        | High/algorithmic            |
+| 22    | Sharded reduction                      | Update records/action buckets | High                        |
 
 
 
@@ -1952,7 +2069,7 @@ Suggested long-term, nonbinding targets after rebaselining:
 
 - [x] Forward action count through global `try_emplace` with explanatory comment.
 - [x] Add lazy `MCCFRUpdate` construction.
-- [x] Add `StrategyKey(CardsClusterKey&&, const ActionHashKey&)` support.
+- [x] Add `StrategyKey(CardsClusterKey&&, const ActionHistoryKey&)` support.
 - [x] Cache immutable action hash.
 - [x] Use non-owning `const HollowRoundNode*` in traversal frames.
 - [x] Remove the temporary instant-regret vector while preserving named experiment points.
@@ -1987,12 +2104,17 @@ Suggested long-term, nonbinding targets after rebaselining:
 - [ ] Rewrite `EquityCalc` non-owning inputs with spans and clean up its call sites.
 - [ ] Replace `LivePlayersIdx` hash lookup with dense indexing and integrate it into MCCFR worker topology.
 - [x] Trim `RegretData` to regret sums and unnormalized cumulative-strategy sums.
-- [ ] Convert `CardsClusterKey` to array plus observed-stage count.
-- [ ] Convert canonical intermediate vectors to arrays plus counts.
-- [ ] Preserve snapshot compatibility.
-- [ ] Build action-key interning registry.
-- [ ] Assign dense action IDs before training.
-- [ ] Convert CFR storage to action buckets.
+- [x] Convert `CardsClusterKey` to array plus observed-stage count (already present by Phase 3).
+- [x] Convert canonical intermediate vectors to arrays plus counts.
+- [x] Preserve snapshot compatibility.
+- [x] Build action-key interning registry.
+- [x] Assign dense action IDs before training.
+- [x] Convert CFR storage to action buckets.
+- [ ] Assert fixed action-count and observed-stage invariants per bucket at registry build.
+- [ ] Pack `CardsClusterKey` into 128 bits with an in-band observed-stage count.
+- [ ] Replace per-infoset `RegretData` objects with per-bucket slabs and slot maps.
+- [ ] Carry slot hints in update records.
+- [ ] Re-verify old-snapshot round-trip after packed keys and slabs.
 
 
 
@@ -2023,9 +2145,15 @@ Append one row per accepted phase or material experiment. Record startup, profil
 | 2026-07-05 | `hollow-postflop-20260705-161508` | Phase 2.5 B | 16      | 21.592       | 232        | Repeat; attempted 5M script flag was ignored   |
 | 2026-07-05 | `hollow-postflop-20260705-165549` | Phase 2.5 C | 16      | 18.643²      | 268        | 2.5M deals; five-run clean median               |
 | 2026-07-05 | `hollow-postflop-20260705-165955` | Phase 2.5 scale | 16   | 32.468²      | 308        | 5M deals / 10M targets; five-run clean median  |
+| 2026-07-12 | `hollow-postflop-20260712-042118` | Phase 3 experiment | 16 | 9.741²       | 513        | Frame-metadata cleanup experiment; regressed and reverted |
+| 2026-07-12 | `hollow-postflop-20260712-043304` | Phase 3 baseline | 16 | 8.935²       | 560        | Reverted/stable baseline after cleanup rollback |
+| 2026-07-12 | `hollow-postflop-20260712-044157` | Phase 3 experiment | 16 | 9.137²       | 547        | Cached `CardsClusterKey` hash experiment; regressed |
+| 2026-07-12 | `hollow-postflop-20260712-054532` | Phase 4+5 repeat A | 16 | 6.887²       | 726        | Combined state after both Phase 4 and Phase 5 were finished |
+| 2026-07-12 | `hollow-postflop-20260712-060808` | Phase 4+5 repeat B | 16 | 8.525²       | 587        | Combined Phase 4+5 repeat; noisy clean timings |
+| 2026-07-12 | `hollow-postflop-20260712-061127` | Phase 4+5 repeat C | 16 | 7.481²       | 668        | Combined Phase 4+5 repeat; noisy clean timings |
 
 
-² Clean median. Profiled `run()` times were 19.488 s and 33.973 s respectively.
+² Clean `ParallelHollowMCCFR::run()` median where repeated run-only timings were available. For the Phase 2.5 rows, profiled `run()` times were 19.488 s and 33.973 s respectively. For the July 12 experiment rows, the profile directories retain profiled `run()` timing; repeated clean run-only timings were captured in the chat/terminal transcript, while `clean-run-times.txt` records whole-process elapsed time.
 
 
 
@@ -2047,4 +2175,4 @@ Continue with Phase 3 append-only update records:
 
 Outstanding from earlier phases: direct integration tests for RNG, run counts, and sample scheduling (§0.6); deterministic solver regression (§8.8, §9.7, §16.3); cache hit/miss instrumentation (§17).
 
-Do not combine fixed `CardsClusterKey` (Phase 4), persistent OpenMP batching (Phase 6), or sharded reduction (Phase 7) into the Phase 3 series until update records are measured independently.
+Do not combine fixed `CardsClusterKey` (Phase 4), slab-backed buckets (Phase 5.5), persistent OpenMP batching (Phase 6), or sharded reduction (Phase 7) into the Phase 3 series until update records are measured independently.
