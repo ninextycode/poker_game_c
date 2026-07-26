@@ -47,7 +47,7 @@ public:
     array<bool, 1326> getAliveHandsMask(const vector<uint8_t>& dead_cards) const {
         return getAliveHandsMask(span<const uint8_t>(dead_cards));
     }
-    vector<Hand> getAliveHands(const vector<uint8_t>& dead_cards = {}) const;
+    vector<Hand> getAliveHands(span<const uint8_t> dead_cards = {}) const;
 
     static constexpr size_t handToIndex(uint8_t card1, uint8_t card2);
     static constexpr size_t handToIndex(const Hand& hand);

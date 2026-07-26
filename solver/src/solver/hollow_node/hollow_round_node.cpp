@@ -1,6 +1,7 @@
 #include "solver/hollow_node/hollow_round_node.h"
 #include "solver/serialization/binary_utils.h"
 #include <algorithm>
+#include <ranges>
 #include <stdexcept>
 #include <unordered_map>
 
@@ -299,34 +300,14 @@ vector<double> HollowTerminalNodePotEquity::getRoundEV() const {
 }
 
 vector<double> HollowTerminalNodePotEquity::getRoundEV(
-    const vector<Hand>& seat_hands,
-    span<const uint8_t> community_cards,
-    const IEquityMap& equity_map
+    const IPlayerEquityLookup& equity_lookup
 ) const {
-    if (community_cards.size() != nCardsOnStage(stage_)) {
-        throw logic_error("Contested pots size does not match current stage");
-    }
-
     vector<double> round_ev = player_bets_negative_;
 
     for (const Pot<double>& pot : contested_pots_bb_) {
-        const vector<int>& players = pot.players;
-        vector<Hand> hands;
-        for (int player_idx : players) {
-            const Hand& hand = seat_hands[player_idx];
-            if (hand == EMPTY_HAND) {
-                throw logic_error(
-                    "TerminalNodeEquity::getRoundEV: "
-                    "seat hand is empty for a player in a pot"
-                );
-            }
-            hands.push_back(hand);
-        }
-
-        vector<double> eq = equity_map.calculateEquity(hands, community_cards);
-
-        for (size_t i = 0; i < players.size(); ++i) {
-            round_ev[players[i]] += eq[i] * pot.amount;
+        for (int player_idx : pot.players) {
+            double eq = equity_lookup.getEquity(player_idx, pot.players);
+            round_ev[player_idx] += eq * pot.amount;
         }
     }
 
@@ -335,37 +316,16 @@ vector<double> HollowTerminalNodePotEquity::getRoundEV(
 
 double HollowTerminalNodePotEquity::getPlayerEV(
     int player_idx,
-    const vector<Hand>& seat_hands,
-    span<const uint8_t> community_cards,
-    const IEquityMap& equity_map
+    const IPlayerEquityLookup& equity_lookup
 ) const {
-    if (community_cards.size() != nCardsOnStage(stage_)) {
-        throw logic_error("Contested pots size does not match current stage");
-    }
-
     double round_ev = player_bets_negative_[player_idx];
 
     for (const Pot<double>& pot : contested_pots_bb_) {
-        const vector<int>& players = pot.players;
-        const auto player_it = find(players.begin(), players.end(), player_idx);
-        if (player_it == players.end()) {
+        if (!ranges::contains(pot.players, player_idx)) {
             continue;
         }
-
-        vector<Hand> hands;
-        for (int idx : players) {
-            const Hand& hand = seat_hands[idx];
-            if (hand == EMPTY_HAND) {
-                throw logic_error(
-                    "TerminalNodeEquity::getPlayerEV: "
-                    "seat hand is empty for a player in a pot"
-                );
-            }
-            hands.push_back(hand);
-        }
-        size_t pot_player_idx = player_it - players.begin();
-        vector<double> eq = equity_map.calculateEquity(hands, community_cards);
-        round_ev += eq[pot_player_idx] * pot.amount;
+        double eq = equity_lookup.getEquity(player_idx, pot.players);
+        round_ev += eq * pot.amount;
     }
 
     return round_ev;

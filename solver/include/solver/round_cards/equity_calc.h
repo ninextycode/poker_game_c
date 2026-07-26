@@ -44,38 +44,23 @@ public:
     static const EquityCalc& instance();
     static const shared_ptr<EquityCalc>& instance_ptr();
 
-    vector<double> calculateEquity(
+    vector<double> getEquity(
+        span<const Hand> hands,
+        span<const uint8_t> community_cards
+    ) const;
+
+    double getEquity(
         span<const Hand> hands,
         span<const uint8_t> community_cards,
+        size_t player_index,
         bool is_canonical = false
     ) const;
 
-    double calculateEquityFirstPlayer(
-        const Hand& hand_1, const Hand& hand_2,
+    void getEquityInto(
+        span<const Hand> hands,
         span<const uint8_t> community_cards,
+        span<double> output,
         bool is_canonical = false
-    ) const;
-
-    double calculateEquityPreflopFirstPlayer(
-        const Hand& hand_1, const Hand& hand_2,
-        bool is_canonical = false
-    ) const;
-
-    double calculateEquityFlopFirstPlayer(
-        const Hand& hand_1, const Hand& hand_2,
-        span<const uint8_t> community_cards,
-        bool is_canonical = false
-    ) const;
-
-    double calculateEquityTurnFirstPlayer(
-        const Hand& hand_1, const Hand& hand_2,
-        span<const uint8_t> community_cards,
-        bool is_canonical = false
-    ) const;
-
-    double calculateEquityRiverFirstPlayer(
-        const Hand& hand_1, const Hand& hand_2,
-        span<const uint8_t> community_cards
     ) const;
 
 private:
@@ -85,17 +70,61 @@ private:
         optional<filesystem::path> turn_equity_precompute = nullopt
     );
 
-    vector<double> calculateEquityPreTurn(
+    vector<double> getEquityPreTurn(
         span<const Hand> hands,
         span<const uint8_t> community_cards
     ) const;
 
-    vector<double> calculateEquityTurn(
+    double getEquityFirstPlayer(
+        const Hand& hand_1,
+        const Hand& hand_2,
+        span<const uint8_t> community_cards,
+        bool is_canonical = false
+    ) const;
+
+    double getEquityPreflopFirstPlayer(
+        const Hand& hand_1, const Hand& hand_2,
+        bool is_canonical = false
+    ) const;
+
+    double getEquityPreTurnFirstPlayer(
+        const Hand& hand_1,
+        const Hand& hand_2,
+        span<const uint8_t> community_cards
+    ) const;
+
+    vector<double> getEquityTurn(
         span<const Hand> hands,
         span<const uint8_t> community_cards
     ) const;
 
-    vector<double> calculateEquityRiver(
+    double getEquityFlopFirstPlayer(
+        const Hand& hand_1,
+        const Hand& hand_2,
+        span<const uint8_t> community_cards,
+        bool is_canonical = false
+    ) const;
+
+    double getEquityTurnFirstPlayer(
+        const Hand& hand_1,
+        const Hand& hand_2,
+        span<const uint8_t> community_cards,
+        bool is_canonical = false
+    ) const;
+
+    double getEquityTurnFirstPlayerFallback(
+        const Hand& hand_1,
+        const Hand& hand_2,
+        span<const uint8_t> community_cards
+    ) const;
+
+    double getEquityRiverFirstPlayer(
+        const Hand& hand_1,
+        const Hand& hand_2,
+        span<const uint8_t> community_cards
+    ) const;
+
+    vector<double> getEquityRiver(
         span<const Hand> hands,
         span<const uint8_t> community_cards
     ) const;

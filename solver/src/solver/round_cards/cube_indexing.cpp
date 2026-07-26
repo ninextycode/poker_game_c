@@ -14,7 +14,7 @@ using namespace std;
 
 JointIndexIterator::JointIndexIterator(
     const vector<vector<Hand>>& player_hands,
-    const vector<uint8_t>& dead_cards
+    span<const uint8_t> dead_cards
 ) :
     player_hands_(player_hands),
     dead_mask_()

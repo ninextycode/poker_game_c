@@ -180,22 +180,12 @@ void RoundCards::updateCards(
     assertNoDuplicateCards();
 }
 
-vector<uint8_t> RoundCards::getCards(Stage stage, int player_idx) const {
-    throwOnBadPlayer(player_idx);
-    vector<uint8_t> cards;
-    const Hand& player_hand = per_alive_[alive_idx_.aIdx(player_idx)].getHand();
-    vector<uint8_t> board = getCommunityCards(stage);
-    cards.insert(cards.end(), player_hand.begin(), player_hand.end());
-    cards.insert(cards.end(), board.begin(), board.end());
-    return cards;
-}
-
-const vector<uint8_t>& RoundCards::getStageIndepCanonicalCards(Stage stage, int player_idx) const {
+const HandAndCommunityCards& RoundCards::getStageIndepCanonicalCards(Stage stage, int player_idx) const {
     throwOnBadPlayer(player_idx);
     return per_alive_.at(alive_idx_.aIdx(player_idx)).getStageIndepCanonicalCards(stage);
 }
 
-const vector<uint8_t>& RoundCards::getStageDepCanonicalCards(Stage stage, int player_idx) const {
+const HandAndCommunityCards& RoundCards::getStageDepCanonicalCards(Stage stage, int player_idx) const {
     throwOnBadPlayer(player_idx);
     return per_alive_.at(alive_idx_.aIdx(player_idx)).getStageDepCanonicalCards(stage);
 }
@@ -210,16 +200,16 @@ const Hand& RoundCards::getPlayerHand(int player_idx) const {
     return per_alive_[alive_idx_.aIdx(player_idx)].getHand();
 }
 
-vector<uint8_t> RoundCards::getCommunityCards(Stage stage) const {
+CommunityCards RoundCards::getCommunityCards(Stage stage) const {
     switch (stage) {
         case Stage::PREFLOP:
-            return vector<uint8_t>();
+            return CommunityCards{};
         case Stage::FLOP:
-            return vector<uint8_t>(community_cards_.begin(), community_cards_.begin() + 3);
+            return CommunityCards(span<const uint8_t>(community_cards_.data(), 3));
         case Stage::TURN:
-            return vector<uint8_t>(community_cards_.begin(), community_cards_.begin() + 4);
+            return CommunityCards(span<const uint8_t>(community_cards_.data(), 4));
         case Stage::RIVER:
-            return vector<uint8_t>(community_cards_.begin(), community_cards_.end());
+            return CommunityCards(span<const uint8_t>(community_cards_.data(), 5));
         default:
             throw invalid_argument("Invalid stage");
     }
@@ -229,8 +219,8 @@ const vector<uint8_t>& RoundCards::getCommunityCards() const {
     return community_cards_;
 }
 
-vector<uint8_t> RoundCards::getFlop() const {
-    return {community_cards_[0], community_cards_[1], community_cards_[2]};
+CommunityCards RoundCards::getFlop() const {
+    return CommunityCards(span<const uint8_t>(community_cards_.data(), 3));
 }
 
 uint8_t RoundCards::getTurn() const {

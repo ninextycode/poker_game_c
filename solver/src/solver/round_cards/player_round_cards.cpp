@@ -4,6 +4,8 @@
 #include "round_view/canonical_form_cards.h"
 
 #include <algorithm>
+#include <array>
+#include <span>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -28,6 +30,22 @@ size_t nCanonicalPackedCards(Stage stage) {
     }
 }
 
+const HandAndCommunityCards& unsetCanonicalCards(size_t n) {
+    static const HandAndCommunityCards preflop{2};
+    static const HandAndCommunityCards flop{5};
+    static const HandAndCommunityCards turn{6};
+    static const HandAndCommunityCards river{7};
+
+    switch (n) {
+        case 2: return preflop;
+        case 5: return flop;
+        case 6: return turn;
+        case 7: return river;
+        default:
+            throw invalid_argument("unsetCanonicalCards: invalid cards size");
+    }
+}
+
 } // namespace
 
 PlayerStageCanonicalCards::PlayerStageCanonicalCards(
@@ -35,30 +53,34 @@ PlayerStageCanonicalCards::PlayerStageCanonicalCards(
 ) {
     Stage stage = stageFromNCommunityCards(static_cast<int>(community_cards.size()));
 
-    vector<uint8_t> cards;
-    cards.reserve(2 + community_cards.size());
-    cards.insert(cards.end(), hand.begin(), hand.end());
-    cards.insert(cards.end(), community_cards.begin(), community_cards.end());
+    array<uint8_t, 7> cards{};
+    const size_t n_cards = 2 + community_cards.size();
+    cards[0] = hand[0];
+    cards[1] = hand[1];
+    copy(community_cards.begin(), community_cards.end(), cards.begin() + 2);
+    const span<const uint8_t> packed_cards(cards.data(), n_cards);
 
     stage_indep_canonical_cards_ = CanonicalFormCards::cardsToCanonicalForm(
-        cards, CanonicalFormCards::CanonicalFormType::STAGE_INDEPENDENT
+        packed_cards, CanonicalFormCards::CanonicalFormType::STAGE_INDEPENDENT
     );
-    cluster_map_key_ = CardsClusterMap::cardsToKey(stage_indep_canonical_cards_.data(), stage);
+    cluster_map_key_ = CardsClusterMap::cardsToKey(
+        stage_indep_canonical_cards_.data(), stage
+    );
 
     if (stage == Stage::TURN || stage == Stage::RIVER) {
         stage_dep_canonical_cards_ = CanonicalFormCards::cardsToCanonicalForm(
-            cards, CanonicalFormCards::CanonicalFormType::STAGE_DEPENDENT
+            packed_cards, CanonicalFormCards::CanonicalFormType::STAGE_DEPENDENT
         );
     } else {
         stage_dep_canonical_cards_ = nullopt;
     }
 }
 
-const vector<uint8_t>& PlayerStageCanonicalCards::getStageIndepCanonicalCards() const {
+const HandAndCommunityCards& PlayerStageCanonicalCards::getStageIndepCanonicalCards() const {
     return stage_indep_canonical_cards_;
 }
 
-const vector<uint8_t>& PlayerStageCanonicalCards::getStageDepCanonicalCards() const {
+const HandAndCommunityCards& PlayerStageCanonicalCards::getStageDepCanonicalCards() const {
     if (stage_dep_canonical_cards_.has_value()) {
         return stage_dep_canonical_cards_.value();
     }
@@ -110,10 +132,10 @@ bool PlayerRoundCards::cardsSetUpToStage(Stage stage) const {
 }
 
 void PlayerRoundCards::rebuildStageCanonicals() {
-    for (int si = 0; si <= static_cast<int>(Stage::RIVER); ++si) {
-        Stage st = static_cast<Stage>(si);
+    for (int si = 0; si <= int(Stage::RIVER); ++si) {
+        Stage st = Stage(si);
         if (!cardsSetUpToStage(st)) {
-            stage_canonical_cards_[static_cast<size_t>(si)] = nullopt;
+            stage_canonical_cards_[size_t(si)] = nullopt;
             continue;
         }
 
@@ -134,14 +156,14 @@ void PlayerRoundCards::rebuildStageCanonicals() {
                 throw invalid_argument("PlayerRoundCards::rebuildStageCanonicals: invalid stage");
         }
 
-        stage_canonical_cards_[static_cast<size_t>(si)] = PlayerStageCanonicalCards(hand_, comm);
+        stage_canonical_cards_[size_t(si)] = PlayerStageCanonicalCards(hand_, comm);
     }
 
     if (cardsSetUpToStage(Stage::RIVER)) {
-        stage_canonical_cards_[static_cast<size_t>(Stage::SHOWDOWN)] =
-            stage_canonical_cards_[static_cast<size_t>(Stage::RIVER)];
+        stage_canonical_cards_[size_t(Stage::SHOWDOWN)] =
+            stage_canonical_cards_[size_t(Stage::RIVER)];
     } else {
-        stage_canonical_cards_[static_cast<size_t>(Stage::SHOWDOWN)] = nullopt;
+        stage_canonical_cards_[size_t(Stage::SHOWDOWN)] = nullopt;
     }
 }
 
@@ -197,44 +219,42 @@ const vector<uint8_t>& PlayerRoundCards::getCommunityCards() const {
     return community_cards_;
 }
 
-vector<uint8_t> PlayerRoundCards::getCommunityCards(Stage stage) const {
+CommunityCards PlayerRoundCards::getCommunityCards(Stage stage) const {
     switch (stage) {
         case Stage::PREFLOP:
-            return {};
+            return CommunityCards{};
         case Stage::FLOP:
-            return vector<uint8_t>(community_cards_.begin(), community_cards_.begin() + 3);
+            return CommunityCards(span<const uint8_t>(community_cards_.data(), 3));
         case Stage::TURN:
-            return vector<uint8_t>(community_cards_.begin(), community_cards_.begin() + 4);
+            return CommunityCards(span<const uint8_t>(community_cards_.data(), 4));
         case Stage::RIVER:
         case Stage::SHOWDOWN:
-            return vector<uint8_t>(community_cards_.begin(), community_cards_.end());
+            return CommunityCards(span<const uint8_t>(community_cards_.data(), 5));
         default:
             throw invalid_argument("PlayerRoundCards::getCommunityCards: invalid stage");
     }
 }
 
-const vector<uint8_t>& PlayerRoundCards::getStageIndepCanonicalCards(Stage stage) const {
-    const auto& slot = stage_canonical_cards_[static_cast<size_t>(stage)];
+const HandAndCommunityCards& PlayerRoundCards::getStageIndepCanonicalCards(Stage stage) const {
+    const auto& slot = stage_canonical_cards_[size_t(stage)];
     if (slot.has_value()) {
         return slot->getStageIndepCanonicalCards();
+    } else {
+        return unsetCanonicalCards(nCanonicalPackedCards(stage));
     }
-    thread_local vector<uint8_t> unset;
-    unset.assign(nCanonicalPackedCards(stage), Card::NOT_SET);
-    return unset;
 }
 
-const vector<uint8_t>& PlayerRoundCards::getStageDepCanonicalCards(Stage stage) const {
-    const auto& slot = stage_canonical_cards_[static_cast<size_t>(stage)];
+const HandAndCommunityCards& PlayerRoundCards::getStageDepCanonicalCards(Stage stage) const {
+    const auto& slot = stage_canonical_cards_[size_t(stage)];
     if (slot.has_value()) {
         return slot->getStageDepCanonicalCards();
+    } else {
+        return unsetCanonicalCards(nCanonicalPackedCards(stage));
     }
-    thread_local vector<uint8_t> unset;
-    unset.assign(nCanonicalPackedCards(stage), Card::NOT_SET);
-    return unset;
 }
 
 uint64_t PlayerRoundCards::getClusterMapKey(Stage stage) const {
-    const auto& slot = stage_canonical_cards_[static_cast<size_t>(stage)];
+    const auto& slot = stage_canonical_cards_[size_t(stage)];
     if (slot.has_value()) {
         return slot->getClusterMapKey();
     } else {

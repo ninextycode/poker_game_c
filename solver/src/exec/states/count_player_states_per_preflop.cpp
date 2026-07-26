@@ -111,9 +111,10 @@ void writeBoardsForPair(
 
     uint64_t n = 0;
     for (const vector<uint8_t>& board : boards) {
+        const Hand hu_hands[2] = {h1, h2};
         if (CanonicalFormCards::isCanonicalHandsAndBoard(
-                {h1, h2},
-                board,
+                span<const Hand>(hu_hands),
+                span<const uint8_t>(board),
                 CanonicalFormCards::CanonicalFormType::STAGE_INDEPENDENT
             )) {
             out.write(reinterpret_cast<const char*>(board.data()), static_cast<streamsize>(board.size()));
@@ -217,9 +218,10 @@ int main(int argc, char** argv) {
         for (const vector<uint8_t>& h2_cards : hands2) {
             const Hand h2{h2_cards[0], h2_cards[1]};
 
+            const Hand hu_hands[2] = {h1, h2};
             if (!CanonicalFormCards::isCanonicalHandsAndBoard(
-                    {h1, h2},
-                    {},
+                    span<const Hand>(hu_hands),
+                    span<const uint8_t>{},
                     CanonicalFormCards::CanonicalFormType::STAGE_INDEPENDENT
                 )) {
                 continue;

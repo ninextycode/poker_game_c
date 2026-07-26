@@ -111,7 +111,7 @@ void PlayerEquityStore::updateCards(
                 game_state_hands.push_back(hands_by_player_index[p]);
             }
 
-            vector<double> game_state_equity_vec = equity_calc.calculateEquity(game_state_hands, span(board));
+            vector<double> game_state_equity_vec = equity_calc.getEquity(game_state_hands, span(board));
             stage_to_player_equity_[stage][player_mask] = std::move(game_state_equity_vec);
             ++street_equity_calls;
         }

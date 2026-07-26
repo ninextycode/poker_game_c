@@ -10,6 +10,7 @@
 
 #include <CLI/CLI.hpp>
 
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <iomanip>
@@ -28,10 +29,10 @@ uint64_t g_sink = 0;
 struct Sample {
     vector<Hand> hands;       // 2 players
     vector<uint8_t> board;    // 5 community cards
-    vector<uint8_t> flat2;    // one hand
-    vector<uint8_t> flat5;    // hand + flop
-    vector<uint8_t> flat6;    // hand + flop + turn
-    vector<uint8_t> flat7;    // hand + flop + turn + river
+    array<uint8_t, 2> flat2{};
+    array<uint8_t, 5> flat5{};
+    array<uint8_t, 6> flat6{};
+    array<uint8_t, 7> flat7{};
 };
 
 vector<Sample> build_pool(size_t pool_size, uint64_t seed) {
@@ -65,7 +66,6 @@ struct Timings {
     double hb_independent = 0;
     double cards_dependent = 0;
     double cards_independent = 0;
-    double card_blocks = 0;
     double cards_form_id = 0;
 };
 
@@ -75,7 +75,6 @@ Timings run_bench(uint64_t runs, const vector<Sample>& pool) {
     using FT = typename C::CanonicalFormType;
 
     const size_t n = pool.size();
-    const vector<int> block_starts = {0, 2, 5, 6, 7};
     Timings t;
 
     t.hb_dependent = time_loop(runs, [&](uint64_t r) {
@@ -99,12 +98,6 @@ Timings run_bench(uint64_t runs, const vector<Sample>& pool) {
     t.cards_independent = time_loop(runs, [&](uint64_t r) {
         const Sample& s = pool[r % n];
         auto out = C::cardsToCanonicalForm(s.flat7, FT::STAGE_INDEPENDENT);
-        g_sink += out[0] + out.size();
-    });
-
-    t.card_blocks = time_loop(runs, [&](uint64_t r) {
-        const Sample& s = pool[r % n];
-        auto out = C::cardBlocksToCanonicalForm(s.flat7, block_starts);
         g_sink += out[0] + out.size();
     });
 
@@ -160,7 +153,6 @@ int main(int argc, char** argv) {
     print_row("handsAndBoardToCanonical(indep)", t64.hb_independent, t128.hb_independent, runs);
     print_row("cardsToCanonicalForm(dep)", t64.cards_dependent, t128.cards_dependent, runs);
     print_row("cardsToCanonicalForm(indep)", t64.cards_independent, t128.cards_independent, runs);
-    print_row("cardBlocksToCanonicalForm", t64.card_blocks, t128.card_blocks, runs);
     print_row("getCardsFormId", t64.cards_form_id, t128.cards_form_id, runs);
 
     cout << "\nsink=" << g_sink << '\n';

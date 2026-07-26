@@ -460,7 +460,7 @@ vector<double> TerminalNodeEquity::getRoundEV(
             hands.push_back(hand);
         }
 
-        vector<double> eq = equity_map.calculateEquity(hands, community);
+        vector<double> eq = equity_map.getEquity(hands, community);
 
         for (size_t i = 0; i < players.size(); ++i) {
             round_ev[players[i]] += eq[i] * pot.amount;

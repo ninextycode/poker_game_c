@@ -2,6 +2,19 @@
 #include "hand_data/card.h"
 #include "hand_data/stage.h"
 #include <gtest/gtest.h>
+#include <algorithm>
+
+namespace {
+
+void expectSameCanonicalFormCards(const RoundInfoSet& a, const RoundInfoSet& b) {
+    EXPECT_EQ(a.getCanonicalFormCardsRef(), b.getCanonicalFormCardsRef());
+}
+
+void expectDifferentCanonicalFormCards(const RoundInfoSet& a, const RoundInfoSet& b) {
+    EXPECT_NE(a.getCanonicalFormCardsRef(), b.getCanonicalFormCardsRef());
+}
+
+}  // namespace
 
 // ============================================================================
 // Canonical Form Tests
@@ -39,7 +52,7 @@ TEST_F(CanonicalFormTest, SuitPermutationProducesSameCanonicalForm) {
     RoundInfoSet info2 = createInfoSet(hand2, community2);
 
     // Canonical forms should be identical
-    EXPECT_EQ(info1.getCanonicalFormCards(), info2.getCanonicalFormCards());
+    expectSameCanonicalFormCards(info1, info2);
 }
 
 // Different rank combinations should have different canonical forms
@@ -61,7 +74,7 @@ TEST_F(CanonicalFormTest, DifferentRanksProduceDifferentCanonicalForm) {
     };
     RoundInfoSet info2 = createInfoSet(hand2, community2);
 
-    EXPECT_NE(info1.getCanonicalFormCards(), info2.getCanonicalFormCards());
+    expectDifferentCanonicalFormCards(info1, info2);
 }
 
 // All four suit rotations of pocket aces should have the same canonical form
@@ -74,17 +87,14 @@ TEST_F(CanonicalFormTest, PocketAcesAllSuitsCanonical) {
         {"Ah", "Ac"}, {"Ah", "Ad"}, {"Ac", "Ad"}
     };
 
-    vector<vector<uint8_t>> canonical_forms;
+    const RoundInfoSet reference = createInfoSet(
+        Hand{Card::cardStringToIndex("As"), Card::cardStringToIndex("Ah")},
+        empty_community
+    );
     for (const auto& [card1, card2] : ace_pairs) {
         Hand hand = {Card::cardStringToIndex(card1), Card::cardStringToIndex(card2)};
         RoundInfoSet info = createInfoSet(hand, empty_community);
-        canonical_forms.push_back(info.getCanonicalFormCards());
-    }
-
-    // All canonical forms should be identical for pocket aces
-    for (size_t i = 1; i < canonical_forms.size(); i++) {
-        EXPECT_EQ(canonical_forms[0], canonical_forms[i]) 
-            << "Pocket aces variant " << i << " should have same canonical form";
+        expectSameCanonicalFormCards(reference, info);
     }
 }
 
@@ -104,9 +114,9 @@ TEST_F(CanonicalFormTest, SuitedHandsSameCanonicalForm) {
     Hand hand4 = {Card::cardStringToIndex("Ad"), Card::cardStringToIndex("Kd")};
     RoundInfoSet info4 = createInfoSet(hand4, empty_community);
 
-    EXPECT_EQ(info1.getCanonicalFormCards(), info2.getCanonicalFormCards());
-    EXPECT_EQ(info1.getCanonicalFormCards(), info3.getCanonicalFormCards());
-    EXPECT_EQ(info1.getCanonicalFormCards(), info4.getCanonicalFormCards());
+    expectSameCanonicalFormCards(info1, info2);
+    expectSameCanonicalFormCards(info1, info3);
+    expectSameCanonicalFormCards(info1, info4);
 }
 
 // Offsuit hands with same ranks should have same canonical form
@@ -120,7 +130,7 @@ TEST_F(CanonicalFormTest, OffsuitHandsSameCanonicalForm) {
     Hand hand2 = {Card::cardStringToIndex("Ah"), Card::cardStringToIndex("Kc")};
     RoundInfoSet info2 = createInfoSet(hand2, empty_community);
 
-    EXPECT_EQ(info1.getCanonicalFormCards(), info2.getCanonicalFormCards());
+    expectSameCanonicalFormCards(info1, info2);
 }
 
 // Suited and offsuit hands should have different canonical forms
@@ -133,7 +143,7 @@ TEST_F(CanonicalFormTest, SuitedVsOffsuitDifferentCanonicalForm) {
     Hand hand_offsuit = {Card::cardStringToIndex("As"), Card::cardStringToIndex("Kh")};
     RoundInfoSet info_offsuit = createInfoSet(hand_offsuit, empty_community);
 
-    EXPECT_NE(info_suited.getCanonicalFormCards(), info_offsuit.getCanonicalFormCards());
+    expectDifferentCanonicalFormCards(info_suited, info_offsuit);
 }
 
 // Community cards should be included in canonical form
@@ -156,7 +166,7 @@ TEST_F(CanonicalFormTest, CommunityCardsIncludedInCanonicalForm) {
 
     // Different community cards should produce different canonical forms
     // (even though ranks are same, suit relations with hole cards differ)
-    EXPECT_NE(info1.getCanonicalFormCards(), info2.getCanonicalFormCards());
+    expectDifferentCanonicalFormCards(info1, info2);
 }
 
 // Hand ordering should be consistent (cards sorted in hand)
@@ -170,7 +180,7 @@ TEST_F(CanonicalFormTest, HandOrderingNormalized) {
     RoundInfoSet info1 = createInfoSet(hand1, empty_community);
     RoundInfoSet info2 = createInfoSet(hand2, empty_community);
 
-    EXPECT_EQ(info1.getCanonicalFormCards(), info2.getCanonicalFormCards());
+    expectSameCanonicalFormCards(info1, info2);
 }
 
 // Flop cards should be sorted for canonical form
@@ -192,7 +202,7 @@ TEST_F(CanonicalFormTest, FlopCardsSorted) {
     RoundInfoSet info1 = createInfoSet(hand, flop1);
     RoundInfoSet info2 = createInfoSet(hand, flop2);
 
-    EXPECT_EQ(info1.getCanonicalFormCards(), info2.getCanonicalFormCards());
+    expectSameCanonicalFormCards(info1, info2);
 }
 
 // Full board canonical form test
@@ -219,10 +229,10 @@ TEST_F(CanonicalFormTest, FullBoardCanonicalForm) {
     };
     RoundInfoSet info2 = createInfoSet(hand2, board2);
 
-    EXPECT_EQ(info1.getCanonicalFormCards(), info2.getCanonicalFormCards());
+    expectSameCanonicalFormCards(info1, info2);
 
     // Canonical form should have 7 cards (2 hole + 5 community)
-    EXPECT_EQ(info1.getCanonicalFormCards().size(), 7u);
+    EXPECT_EQ(info1.getCanonicalFormCardsRef().size(), 7u);
 }
 
 // Test hash consistency with canonical forms
@@ -280,7 +290,7 @@ TEST_F(ByteConversionTest, BasicRoundTrip) {
     vector<byte> bytes = original.toBytes();
     RoundInfoSet restored = RoundInfoSet::fromBytes(bytes);
 
-    EXPECT_EQ(original.getCanonicalFormCards(), restored.getCanonicalFormCards());
+    expectSameCanonicalFormCards(original, restored);
     EXPECT_EQ(original.getActionHistory(), restored.getActionHistory());
 }
 
@@ -326,12 +336,12 @@ TEST_F(ByteConversionTest, WithActionHistory) {
     RoundInfoSet original = createInfoSet(hand, community, action_history);
     vector<byte> bytes = original.toBytes();
     
-    // Verify bytes contain expected data
     EXPECT_GT(bytes.size(), 0u);
-    
-    // First 7 bytes should be cards (2 hole + 5 community)
-    EXPECT_EQ(int(bytes[0]), hand[0]);
-    EXPECT_EQ(int(bytes[1]), hand[1]);
+    EXPECT_EQ(size_t(bytes[0]), original.getCanonicalFormCardsRef().size());
+
+    RoundInfoSet restored = RoundInfoSet::fromBytes(bytes);
+    EXPECT_EQ(original.getActionHistory(), restored.getActionHistory());
+    EXPECT_EQ(original.getCanonicalFormCardsRef(), restored.getCanonicalFormCardsRef());
 }
 
 // Test with different player counts (encoded only in action history, not stacks)
@@ -369,7 +379,7 @@ TEST_F(ByteConversionTest, RoundTripDefaultActions) {
     vector<byte> bytes = original.toBytes();
     RoundInfoSet restored = RoundInfoSet::fromBytes(bytes);
 
-    EXPECT_EQ(original.getCanonicalFormCards(), restored.getCanonicalFormCards());
+    expectSameCanonicalFormCards(original, restored);
     EXPECT_EQ(original.getActionHistory(), restored.getActionHistory());
 }
 
@@ -475,8 +485,7 @@ TEST_F(ByteConversionTest, ComplexMultiPlayerActionHistoryRoundTrip) {
     
     // Compare all fields
     // 1. Cards (canonical form)
-    EXPECT_EQ(original.getCanonicalFormCards(), restored.getCanonicalFormCards())
-        << "Canonical form cards should match after round-trip";
+    expectSameCanonicalFormCards(original, restored);
 
     // 2. Action history
     const RoundActions& orig_history = original.getActionHistory();
@@ -527,7 +536,7 @@ TEST_F(ByteConversionTest, FourPlayerFullStreetActionRoundTrip) {
     RoundInfoSet restored = RoundInfoSet::fromBytes(bytes);
     
     // Verify canonical form cards
-    EXPECT_EQ(original.getCanonicalFormCards(), restored.getCanonicalFormCards());
+    expectSameCanonicalFormCards(original, restored);
 
     // Verify action history in detail
     const RoundActions& orig_history = original.getActionHistory();

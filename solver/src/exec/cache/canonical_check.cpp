@@ -8,14 +8,19 @@
 #include "hand_data/hand.h"
 #include "round_view/canonical_form_cards.h"
 #include "solver/round_cards/canonical_cards_cache.h"
+#include "solver/round_cards/cards_key_cache_canon.h"
+#include "solver/round_cards/cards_key_cache_direct.h"
 #include "solver/round_cards/card_sampler.h"
 #include "solver/round_cards/hand_range.h"
+#include "solver/straregy_key/cards_cluster_map.h"
 
 #include <CLI/CLI.hpp>
 
 #include <algorithm>
 #include <array>
+#include <filesystem>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <random>
 #include <sstream>
@@ -82,7 +87,7 @@ vector<uint8_t> sortedAllCards(const Hand& hand, const vector<uint8_t>& communit
 
 uint64_t expectedCanonicalId(const Hand& hand, const vector<uint8_t>& community_cards) {
     const vector<uint8_t> all_cards = sortedAllCards(hand, community_cards);
-    vector<uint8_t> canon_cards = CanonicalFormCards::cardsToCanonicalForm(
+    const HandAndCommunityCards canon_cards = CanonicalFormCards::cardsToCanonicalForm(
         all_cards,
         CanonicalFormCards::CanonicalFormType::STAGE_INDEPENDENT
     );
@@ -221,16 +226,192 @@ void checkBoardOrderInvariant(
     }
 }
 
+void checkClusterKeyEquality(
+    const ICardsClusterKeyMap& reference,
+    const ICardsClusterKeyMap& direct,
+    const Hand& hand,
+    const vector<uint8_t>& community_cards
+) {
+    const CardsClusterKey reference_key =
+        reference.getClusterCardsKey(hand, community_cards);
+    const CardsClusterKey direct_key =
+        direct.getClusterCardsKey(hand, community_cards);
+    if (reference_key != direct_key) {
+        ostringstream oss;
+        oss << "canonical_check: cluster key mismatch hand=" << hand.toString()
+            << " community_size=" << community_cards.size();
+        throw runtime_error(oss.str());
+    }
+}
+
+void checkClusterKeysByStagesEquality(
+    const ICardsClusterKeyMap& reference,
+    const ICardsClusterKeyMap& direct,
+    const Hand& hand,
+    const vector<uint8_t>& community_cards,
+    Stage first_stage,
+    Stage last_stage
+) {
+    const ICardsClusterKeyMap::KeysByStages reference_keys =
+        reference.getClusterCardsKeys(hand, community_cards, first_stage, last_stage);
+    const ICardsClusterKeyMap::KeysByStages direct_keys =
+        direct.getClusterCardsKeys(hand, community_cards, first_stage, last_stage);
+
+    for (Stage stage = first_stage; stage <= last_stage; stage = Stage(stage + 1)) {
+        const optional<CardsClusterKey>& reference_stage_key = reference_keys.at(stage);
+        const optional<CardsClusterKey>& direct_stage_key = direct_keys.at(stage);
+        if (!reference_stage_key.has_value() || !direct_stage_key.has_value()) {
+            throw runtime_error("canonical_check: missing stage key in getClusterCardsKeys");
+        }
+        if (*reference_stage_key != *direct_stage_key) {
+            ostringstream oss;
+            oss << "canonical_check: getClusterCardsKeys mismatch at stage "
+                << to_string(stage) << " hand=" << hand.toString();
+            throw runtime_error(oss.str());
+        }
+    }
+}
+
+void checkInvalidBoardSizeBehavior(
+    const ICardsClusterKeyMap& reference,
+    const ICardsClusterKeyMap& direct,
+    const Hand& hand,
+    const vector<uint8_t>& community_cards
+) {
+    auto expect_invalid_argument = [](const auto& fn) {
+        try {
+            fn();
+            throw runtime_error("canonical_check: expected invalid_argument");
+        } catch (const invalid_argument&) {
+        }
+    };
+
+    expect_invalid_argument([&]() {
+        reference.getClusterCardsKey(hand, community_cards);
+    });
+    expect_invalid_argument([&]() {
+        direct.getClusterCardsKey(hand, community_cards);
+    });
+}
+
+void checkMissingEntryBehavior(
+    const ICardsClusterKeyMap& reference,
+    const ICardsClusterKeyMap& direct,
+    const Hand& hand,
+    const vector<uint8_t>& community_cards
+) {
+    auto expect_lookup_failure = [](const auto& fn) {
+        try {
+            fn();
+            throw runtime_error("canonical_check: expected lookup failure");
+        } catch (const out_of_range&) {
+        } catch (const logic_error&) {
+        }
+    };
+
+    expect_lookup_failure([&]() {
+        reference.getClusterCardsKey(hand, community_cards);
+    });
+    expect_lookup_failure([&]() {
+        direct.getClusterCardsKey(hand, community_cards);
+    });
+}
+
+void checkDirectCacheMapSizes(const CardsClusterKeyDirectCache& direct_cache) {
+    for (Stage stage = Stage::FLOP; stage <= Stage::RIVER; stage = Stage(stage + 1)) {
+        if (direct_cache.getClusterMap(stage).empty()) {
+            ostringstream oss;
+            oss << "canonical_check: direct cache map is empty at stage "
+                << to_string(stage);
+            throw runtime_error(oss.str());
+        }
+    }
+}
+
+void checkClusterKeyBoardOrderInvariant(
+    const ICardsClusterKeyMap& reference,
+    const ICardsClusterKeyMap& direct,
+    const Hand& hand,
+    const vector<uint8_t>& community_cards
+) {
+    vector<uint8_t> permuted = community_cards;
+    mt19937 rng(hash<string>{}(hand.toString()) ^ community_cards.size());
+    if (permuted.size() >= 3) {
+        shuffle(permuted.begin(), permuted.begin() + 3, rng);
+    }
+    if (permuted.size() >= 4) {
+        shuffle(permuted.begin() + 3, permuted.begin() + 4, rng);
+    }
+    if (permuted.size() >= 5) {
+        shuffle(permuted.begin() + 4, permuted.begin() + 5, rng);
+    }
+
+    checkClusterKeyEquality(reference, direct, hand, community_cards);
+    checkClusterKeyEquality(reference, direct, hand, permuted);
+}
+
+void checkAllHandsClusterKeys(
+    const ICardsClusterKeyMap& reference,
+    const ICardsClusterKeyMap& direct,
+    const array<uint8_t, 3>& flop_cards
+) {
+    vector<uint8_t> flop_vec{flop_cards[0], flop_cards[1], flop_cards[2]};
+    for (size_t i = 0; i < 1326; ++i) {
+        const Hand hand = Hand::from1326Index(i);
+        if (hand.intersects(flop_vec)) {
+            checkMissingEntryBehavior(reference, direct, hand, flop_vec);
+            continue;
+        }
+
+        checkClusterKeyEquality(reference, direct, hand, {});
+        checkClusterKeyEquality(reference, direct, hand, flop_vec);
+        checkClusterKeysByStagesEquality(
+            reference, direct, hand, flop_vec, Stage::PREFLOP, Stage::RIVER
+        );
+        checkClusterKeysByStagesEquality(
+            reference, direct, hand, flop_vec, Stage::FLOP, Stage::TURN
+        );
+        checkClusterKeysByStagesEquality(
+            reference, direct, hand, flop_vec, Stage::TURN, Stage::RIVER
+        );
+        checkClusterKeyBoardOrderInvariant(reference, direct, hand, flop_vec);
+    }
+}
+
+void checkSampledClusterKeys(
+    const ICardsClusterKeyMap& reference,
+    const ICardsClusterKeyMap& direct,
+    CardSampler& sampler,
+    int n_samples
+) {
+    for (int i = 0; i < n_samples; ++i) {
+        vector<Hand> hands;
+        vector<uint8_t> board;
+        sampler.sampleCards(hands, board);
+        checkClusterKeyEquality(reference, direct, hands[0], board);
+        checkClusterKeysByStagesEquality(
+            reference, direct, hands[0], board, Stage::PREFLOP, Stage::RIVER
+        );
+        checkClusterKeyBoardOrderInvariant(reference, direct, hands[0], board);
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     string flop_str = "As6h7c";
+    string clusters_dir = "data/clusters";
     optional<uint64_t> seed;
     int n_samples = 2000;
 
     CLI::App app{"SinglePlayerCanonCache precompute/lookup correctness checks"};
     app.add_option("--flop", flop_str, "Flop cards, e.g. As6h7c")
         ->default_val("As6h7c");
+    app.add_option(
+        "-c,--clusters",
+        clusters_dir,
+        "Cluster maps directory for CardsClusterKeyDirectCache comparison"
+    )->default_val("data/clusters");
     app.add_option("--seed", seed, "CardSampler RNG seed (random if omitted)");
     app.add_option("-n,--samples", n_samples, "Sampled lookup checks after precompute")
         ->check(CLI::PositiveNumber);
@@ -265,6 +446,46 @@ int main(int argc, char** argv) {
             checkBoardOrderInvariant(cache, hands[0], board);
         }
         cout << "OK: board order invariance holds for " << n_samples << " samples\n";
+
+        if (!filesystem::is_directory(clusters_dir)) {
+            throw runtime_error(
+                "canonical_check: clusters directory does not exist: " + clusters_dir
+            );
+        }
+
+        cout << "Running CardsClusterKeyDirectCache comparison...\n";
+        CardsClusterMap cards_cluster_map =
+            CardsClusterMap::readCardsClusterMap(filesystem::path(clusters_dir));
+
+        shared_ptr<const CardsClusterMap> cluster_map_ptr =
+            make_shared<CardsClusterMap>(cards_cluster_map);
+        shared_ptr<const SinglePlayerCanonCache> canonical_cache_ptr =
+            make_shared<SinglePlayerCanonCache>(cache);
+        CardsClusterKeyFromCanonCache reference(cluster_map_ptr, canonical_cache_ptr);
+        CardsClusterKeyDirectCache direct(cards_cluster_map, cache);
+
+        checkDirectCacheMapSizes(direct);
+        for (Stage stage = Stage::FLOP; stage <= Stage::RIVER; stage = Stage(stage + 1)) {
+            const CardsClusterKeyDirectCache::ClusterMap& cluster_map =
+                direct.getClusterMap(stage);
+            cout << "  direct " << to_string(stage) << " map: size="
+                 << cluster_map.size() << " capacity=" << cluster_map.capacity() << "\n";
+        }
+
+        const Hand sample_hand = Hand::from1326Index(0);
+        checkInvalidBoardSizeBehavior(reference, direct, sample_hand, {0});
+        checkInvalidBoardSizeBehavior(
+            reference, direct, sample_hand, {0, 1, 2, 3, 4, 5}
+        );
+
+        checkAllHandsClusterKeys(reference, direct, flop_cards);
+        cout << "OK: all non-conflicting hands match cluster keys (preflop/flop stages)\n";
+
+        CardSampler cluster_sampler(1, sampler_seed);
+        cluster_sampler.freezeFlop(flop_cards);
+        checkSampledClusterKeys(reference, direct, cluster_sampler, n_samples);
+        cout << "OK: " << n_samples
+             << " sampled turn/river cluster keys match reference cache\n";
 
         return 0;
     } catch (const exception& e) {

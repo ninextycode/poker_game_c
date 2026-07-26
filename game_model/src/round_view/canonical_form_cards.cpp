@@ -90,15 +90,10 @@ IDType CanonicalFormCardsT<IDType>::pow52(size_t len) {
 }
 
 template<typename IDType>
-vector<uint8_t> CanonicalFormCardsT<IDType>::cardsToCanonicalForm(
-    const vector<uint8_t>& cards, CanonicalFormType canonical_form_type
+HandAndCommunityCards CanonicalFormCardsT<IDType>::cardsToCanonicalForm(
+    span<const uint8_t> cards, CanonicalFormType canonical_form_type
 ) {
     int cards_size = cards.size();
-
-    if (cards_size == 2) {  // special case for hand
-        Hand canonical_hand = handToCanonicalForm(Hand(cards[0], cards[1]));
-        return {canonical_hand[0], canonical_hand[1]};
-    }
 
     if (
         cards_size != 2 && // hand only
@@ -109,29 +104,46 @@ vector<uint8_t> CanonicalFormCardsT<IDType>::cardsToCanonicalForm(
         throw invalid_argument("cardsToCanonicalForm: invalid cards size");
     }
 
-    CanonicalBlockStarts blocks;
-
-    if (canonical_form_type == CanonicalFormType::STAGE_DEPENDENT) {
-        blocks.add(0);
-        blocks.add(2);
-        if (cards_size >= 5) { blocks.add(5); }
-        if (cards_size >= 6) { blocks.add(6); }
-        if (cards_size >= 7) { blocks.add(7); }
-    } else if (canonical_form_type == CanonicalFormType::STAGE_INDEPENDENT) {
-        blocks.add(0);
-        blocks.add(2);
-        if (cards_size != 2) { blocks.add(cards_size); }
-    } else {
-        throw invalid_argument("Invalid canonical form type");
+    if (canonical_form_type == CanonicalFormType::STAGE_INDEPENDENT) {
+        return cardsToCanonicalFormStageIndependent(cards);
     }
-
-    return cardBlocksToCanonicalFormUnsafe(cards, blocks);
+    else {
+        return cardsToCanonicalFormStageDependent(cards);
+    }
 }
 
+template<typename IDType>
+HandAndCommunityCards CanonicalFormCardsT<IDType>::cardsToCanonicalFormGenericBlockLoop(
+    span<const uint8_t> cards, CanonicalFormType canonical_form_type
+) {
+    int cards_size = cards.size();
+
+    if (
+        cards_size != 2 &&
+        cards_size != 2 + 3 &&
+        cards_size != 2 + 4 &&
+        cards_size != 2 + 5
+    ) {
+        throw invalid_argument("cardsToCanonicalFormViaBlockLoop: invalid cards size");
+    }
+
+    if (cards_size == 2) {
+        Hand canonical_hand = handToCanonicalForm(Hand(cards[0], cards[1]));
+        HandAndCommunityCards out(2);
+        out.data()[0] = canonical_hand[0];
+        out.data()[1] = canonical_hand[1];
+        return out;
+    }
+
+    return cardBlocksToCanonicalForm(
+        cards,
+        getBlocksForSizeAndType(cards.size(), canonical_form_type)
+    );
+}
 
 template<typename IDType>
-vector<uint8_t> CanonicalFormCardsT<IDType>::cardsToCanonicalFormStageIndependent(
-    vector<uint8_t> cards
+HandAndCommunityCards CanonicalFormCardsT<IDType>::cardsToCanonicalFormStageIndependent(
+    span<const uint8_t> cards
 ) {
     if (cards.size() != 2 &&
         !(2 + 3 <= cards.size() && cards.size() <= 2 + 5)
@@ -139,50 +151,148 @@ vector<uint8_t> CanonicalFormCardsT<IDType>::cardsToCanonicalFormStageIndependen
         throw invalid_argument("cardsToCanonicalFormStageIndependent: invalid cards size");
     }
 
-    uint8_t missing_value = numeric_limits<uint8_t>::max();
-    array<uint8_t, 4> suit_relabel = {
-        missing_value,
-        missing_value,
-        missing_value,
-        missing_value
-    };
-
-    // figure out the relabel defined by the hand, first 2 cards
-    sort2(cards[0], cards[1]);
-    uint8_t suit_0 = cards[0] % 4;
-    uint8_t suit_1 = cards[1] % 4;
-    bool suited_hand = suit_0 == suit_1;
-
-    uint8_t next_suit_idx = 0;
-    if (suited_hand) {
-        suit_relabel[suit_0] = 0;
-        next_suit_idx = 1;
-    } else {
-        suit_relabel[suit_0] = 0;
-        suit_relabel[suit_1] = 1;
-        next_suit_idx = 2;
+    if (cards.size() == 2) {
+        Hand canonical_hand = handToCanonicalForm(Hand(cards[0], cards[1]));
+        HandAndCommunityCards out(2);
+        out.data()[0] = canonical_hand[0];
+        out.data()[1] = canonical_hand[1];
+        return out;
     }
 
-    // sorted community cards
-    // sort is a bit more complicated as the cards with assigned 
-    // suit_relabed should "bubble up" in the groups of cards with the same rank
-    sortCardsInPlace(cards.data() + 2, cards.size() - 2);
+    // Unrolled stage-independent blocks [0, 2, n]: minimize hand id, then board id
+    // among tied hand relabels. Matches cardBlocksToCanonicalForm semantics without
+    // the generic block-loop overhead.
+    const uint8_t* hand_ptr = cards.data();
+    const uint8_t* board_ptr = cards.data() + 2;
+    const size_t board_size = cards.size() - 2;
 
-    for (size_t i = 2; i < cards.size(); i++) {
-        uint8_t suit = cards[i] % 4;
-        if (suit_relabel[suit] == missing_value) {
-            suit_relabel[suit] = next_suit_idx;
-            next_suit_idx++;
+    IDType best_hand_id = getCardsFormIdThroughLookup(hand_ptr, 2, relabel_lookup[0]);
+    array<uint8_t, 24> tied_relabels{};
+    int n_tied = 0;
+    tied_relabels[n_tied++] = 0;
+
+    for (uint8_t relabel_idx = 1; relabel_idx < 24; relabel_idx++) {
+        IDType hand_id = getCardsFormIdThroughLookup(
+            hand_ptr, 2, relabel_lookup[relabel_idx]
+        );
+        if (hand_id < best_hand_id) {
+            best_hand_id = hand_id;
+            n_tied = 0;
+            tied_relabels[n_tied++] = relabel_idx;
+        } else if (hand_id == best_hand_id) {
+            tied_relabels[n_tied++] = relabel_idx;
         }
     }
 
-    for (size_t i = 0; i < cards.size(); i++) {
-        cards[i] = relabelCard(cards[i], suit_relabel);
+    uint8_t best_relabel_idx = tied_relabels[0];
+    IDType best_board_id = getCardsFormIdThroughLookup(
+        board_ptr, board_size, relabel_lookup[best_relabel_idx]
+    );
+    for (int t = 1; t < n_tied; t++) {
+        uint8_t relabel_idx = tied_relabels[t];
+        IDType board_id = getCardsFormIdThroughLookup(
+            board_ptr, board_size, relabel_lookup[relabel_idx]
+        );
+        if (board_id < best_board_id) {
+            best_board_id = board_id;
+            best_relabel_idx = relabel_idx;
+        }
     }
-    // as "sort is more complicated", we need to sort the community cards again
-    sortCardsInPlace(cards.data() + 2, cards.size() - 2);
 
-    return cards;
+    HandAndCommunityCards out(cards);
+    uint8_t* out_data = out.data();
+    const array<uint8_t, 52>& relabel_row = relabel_lookup[best_relabel_idx];
+    relabelSuitsInBlock(out_data, 2, relabel_row, true);
+    relabelSuitsInBlock(out_data + 2, board_size, relabel_row, true);
+    return out;
+}
+
+template<typename IDType>
+HandAndCommunityCards CanonicalFormCardsT<IDType>::cardsToCanonicalFormStageDependent(
+    span<const uint8_t> cards
+) {
+    if (cards.size() != 2 &&
+        !(2 + 3 <= cards.size() && cards.size() <= 2 + 5)
+    ) {
+        throw invalid_argument("cardsToCanonicalFormStageDependent: invalid cards size");
+    }
+
+    if (cards.size() == 2) {
+        Hand canonical_hand = handToCanonicalForm(Hand(cards[0], cards[1]));
+        HandAndCommunityCards out(2);
+        out.data()[0] = canonical_hand[0];
+        out.data()[1] = canonical_hand[1];
+        return out;
+    }
+
+    // Flop-only layout [0, 2, 5] matches stage-independent blocks.
+    if (cards.size() == 5) {
+        return cardsToCanonicalFormStageIndependent(cards);
+    }
+
+    // Fixed stage-dependent blocks [0, 2, 5, 6] or [0, 2, 5, 6, 7].
+    array<uint8_t, 24> tied_relabels{};
+    int n_tied = 24;
+    for (uint8_t i = 0; i < 24; i++) {
+        tied_relabels[i] = i;
+    }
+
+    n_tied = pickBestAmongTiedRelabelsForBlock(cards.data(), 2, tied_relabels, n_tied);
+    n_tied = pickBestAmongTiedRelabelsForBlock(cards.data() + 2, 3, tied_relabels, n_tied);
+
+    if (cards.size() >= 6) {
+        n_tied = pickBestAmongTiedRelabelsForBlock(cards.data() + 5, 1, tied_relabels, n_tied);
+    }
+    if (cards.size() >= 7) {
+        n_tied = pickBestAmongTiedRelabelsForBlock(cards.data() + 6, 1, tied_relabels, n_tied);
+    }
+
+    HandAndCommunityCards out(cards);
+    uint8_t* out_data = out.data();
+    const array<uint8_t, 52>& relabel_row = relabel_lookup[tied_relabels[0]];
+    relabelSuitsInBlock(out_data, 2, relabel_row, true);
+    relabelSuitsInBlock(out_data + 2, 3, relabel_row, true);
+    if (cards.size() >= 6) {
+        relabelSuitsInBlock(out_data + 5, 1, relabel_row, true);
+    }
+    if (cards.size() >= 7) {
+        relabelSuitsInBlock(out_data + 6, 1, relabel_row, true);
+    }
+    return out;
+}
+
+template<typename IDType>
+int CanonicalFormCardsT<IDType>::pickBestAmongTiedRelabelsForBlock(
+    const uint8_t* block_ptr,
+    size_t block_size,
+    array<uint8_t, 24>& tied,
+    int n_tied
+) {
+    IDType best_block_id = getCardsFormIdThroughLookup(
+        block_ptr, block_size, relabel_lookup[tied[0]]
+    );
+    array<uint8_t, 24> best{};
+    int n_best = 0;
+    best[n_best++] = tied[0];
+
+    for (int i = 1; i < n_tied; i++) {
+        uint8_t relabel_index = tied[i];
+        IDType relabeled_form_id = getCardsFormIdThroughLookup(
+            block_ptr, block_size, relabel_lookup[relabel_index]
+        );
+        if (relabeled_form_id < best_block_id) {
+            best_block_id = relabeled_form_id;
+            n_best = 0;
+            best[n_best++] = relabel_index;
+        } else if (relabeled_form_id == best_block_id) {
+            best[n_best++] = relabel_index;
+        }
+    }
+
+    for (int i = 0; i < n_best; i++) {
+        tied[i] = best[i];
+    }
+    return n_best;
 }
 
 
@@ -210,18 +320,43 @@ Hand CanonicalFormCardsT<IDType>::handToCanonicalForm(
 }
 
 template<typename IDType>
-vector<uint8_t> CanonicalFormCardsT<IDType>::cardBlocksToCanonicalForm(
-    const vector<uint8_t>& cards,
-    const vector<int>& block_starts
+typename CanonicalFormCardsT<IDType>::CanonicalBlocks
+CanonicalFormCardsT<IDType>::getBlocksForSizeAndType(
+    size_t cards_size,
+    CanonicalFormType canonical_form_type,
+    bool with_hand_block
 ) {
-    CanonicalBlockStarts full_block_starts = adjustBlockStarts(block_starts, cards.size());
-    return cardBlocksToCanonicalFormUnsafe(cards, full_block_starts);
+    size_t offset = with_hand_block ? 2 : 0;
+    size_t board_size = cards_size - offset;
+
+    if (board_size != 0 && board_size != 3 && board_size != 4 && board_size != 5) {
+        throw invalid_argument("getBlocksForSizeAndType: invalid board size");
+    }
+
+    CanonicalBlocks blocks;
+    blocks.add(0);
+    if (with_hand_block) {
+        blocks.add(2);
+    }
+
+    if (canonical_form_type == CanonicalFormType::STAGE_INDEPENDENT) {
+        if (!(with_hand_block && cards_size == 2)) {
+            blocks.add(cards_size);
+        }
+        return blocks;
+    }
+
+    // One boundary per completed street: flop (3), turn (4), river (5).
+    for (size_t street = 3; street <= std::min<size_t>(board_size, 5); ++street) {
+        blocks.add(offset + street);
+    }
+    return blocks;
 }
 
 template<typename IDType>
-vector<uint8_t> CanonicalFormCardsT<IDType>::cardBlocksToCanonicalFormUnsafe(
-    const vector<uint8_t>& cards,
-    const CanonicalBlockStarts& block_starts
+HandAndCommunityCards CanonicalFormCardsT<IDType>::cardBlocksToCanonicalForm(
+    span<const uint8_t> cards,
+    const CanonicalBlocks& blocks
 ) {
     // assume blocks are well-formed: [b0, b1, ..., bn] with b0=0, bn=cards.size()
 
@@ -232,22 +367,22 @@ vector<uint8_t> CanonicalFormCardsT<IDType>::cardBlocksToCanonicalFormUnsafe(
         available_relabel_idxs[i] = i;
     }
 
-    int n_blocks = block_starts.size() - 1;
+    int n_blocks = blocks.size() - 1;
 
     for (int block_idx = 0; block_idx < n_blocks; block_idx++) {
-        int start = block_starts[block_idx];
-        int end = block_starts[block_idx + 1];
+        int start = blocks[block_idx];
+        int end = blocks[block_idx + 1];
         int size = end - start;
         const uint8_t* block_ptr = cards.data() + start;
 
-        IDType best_block_id = getCardsFormIdLookup(block_ptr, size, relabel_lookup[available_relabel_idxs[0]]);
+        IDType best_block_id = getCardsFormIdThroughLookup(block_ptr, size, relabel_lookup[available_relabel_idxs[0]]);
         array<uint8_t, 24> best{};
         int n_best = 0;
         best[n_best++] = available_relabel_idxs[0];
 
         for (int i = 1; i < n_available_relabel_idxs; i++) {
             uint8_t relabel_index = available_relabel_idxs[i];
-            IDType relabeled_form_id = getCardsFormIdLookup(block_ptr, size, relabel_lookup[relabel_index]);
+            IDType relabeled_form_id = getCardsFormIdThroughLookup(block_ptr, size, relabel_lookup[relabel_index]);
             if (relabeled_form_id < best_block_id) {
                 best_block_id = relabeled_form_id;
                 n_best = 0;
@@ -265,14 +400,13 @@ vector<uint8_t> CanonicalFormCardsT<IDType>::cardBlocksToCanonicalFormUnsafe(
 
     uint8_t relabel_index = available_relabel_idxs[0];
     const array<uint8_t, 52>& relabel_row = relabel_lookup[relabel_index];
-    vector<uint8_t> cards_(cards);
-    for (int block_idx = 0; block_idx < n_blocks; block_idx++) {
-        int start = block_starts[block_idx];
-        int end = block_starts[block_idx + 1];
-        int size = end - start;
-        relabelSuitsInBlock(&cards_[start], size, relabel_row);
-    }
-    return cards_;
+    HandAndCommunityCards out(cards);
+    relabelSuitsInBlocks(
+        out.span(),
+        blocks,
+        relabel_row
+    );
+    return out;
 }
 
 
@@ -280,18 +414,18 @@ vector<uint8_t> CanonicalFormCardsT<IDType>::cardBlocksToCanonicalFormUnsafe(
 template<typename IDType>
 typename CanonicalFormCardsT<IDType>::RelabeledHandsAndBoard
 CanonicalFormCardsT<IDType>::handsAndBoardToCanonical(
-    const vector<Hand>& hands_in,
-    const vector<uint8_t>& community_cards,
+    span<const Hand> hands_in,
+    span<const uint8_t> community_cards,
     CanonicalFormType canonical_form_type
 ) {
     // Hand phase: minimize the packed hands key over all 24 suit relabels, keeping every
     // relabel tied for the minimum. Stack-only (no heap) so the hot path stays allocation-free.
-    IDType smallest_hands_form_id = getHandsFormIdLookup(hands_in, relabel_lookup[0]);
+    IDType smallest_hands_form_id = getHandsFormIdThroughLookup(hands_in, relabel_lookup[0]);
     array<uint8_t, 24> tied_relabels{};
     int n_tied = 0;
     tied_relabels[n_tied++] = 0;
     for (uint8_t relabel_idx = 1; relabel_idx < 24; relabel_idx++) {
-        IDType id = getHandsFormIdLookup(hands_in, relabel_lookup[relabel_idx]);
+        IDType id = getHandsFormIdThroughLookup(hands_in, relabel_lookup[relabel_idx]);
         if (id < smallest_hands_form_id) {
             smallest_hands_form_id = id;
             n_tied = 0;
@@ -303,8 +437,8 @@ CanonicalFormCardsT<IDType>::handsAndBoardToCanonical(
 
     if (community_cards.size() == 0) {
         vector<RelabeledHand> best_rh =
-            relabelSuitsInHands(hands_in, relabel_lookup[tied_relabels[0]]);
-        return RelabeledHandsAndBoard{best_rh, {}, smallest_hands_form_id};
+            relabelSuitsInHandsThroughLookup(hands_in, relabel_lookup[tied_relabels[0]]);
+        return RelabeledHandsAndBoard{best_rh, CommunityCards{}, smallest_hands_form_id};
     }
 
     const int cc_size = static_cast<int>(community_cards.size());
@@ -314,20 +448,20 @@ CanonicalFormCardsT<IDType>::handsAndBoardToCanonical(
     if (canonical_form_type == CanonicalFormType::STAGE_INDEPENDENT) {
         int best_idx = tied_relabels[0];
         IDType best_board_id =
-            getCardsFormIdLookup(community_cards.data(), cc_size, relabel_lookup[best_idx]);
+            getCardsFormIdThroughLookup(community_cards.data(), cc_size, relabel_lookup[best_idx]);
         for (int t = 1; t < n_tied; t++) {
             int relabel_idx = tied_relabels[t];
             IDType board_id =
-                getCardsFormIdLookup(community_cards.data(), cc_size, relabel_lookup[relabel_idx]);
+                getCardsFormIdThroughLookup(community_cards.data(), cc_size, relabel_lookup[relabel_idx]);
             if (board_id < best_board_id) {
                 best_board_id = board_id;
                 best_idx = relabel_idx;
             }
         }
 
-        vector<uint8_t> best_board(community_cards);
+        CommunityCards best_board(community_cards);
         relabelSuitsInBlock(best_board.data(), best_board.size(), relabel_lookup[best_idx]);
-        vector<RelabeledHand> best_rh = relabelSuitsInHands(hands_in, relabel_lookup[best_idx]);
+        vector<RelabeledHand> best_rh = relabelSuitsInHandsThroughLookup(hands_in, relabel_lookup[best_idx]);
         IDType best_form_id = smallest_hands_form_id * pow52(cc_size) + best_board_id;
         return RelabeledHandsAndBoard{best_rh, best_board, best_form_id};
     }
@@ -337,40 +471,23 @@ CanonicalFormCardsT<IDType>::handsAndBoardToCanonical(
     }
 
     // Stage-dependent: board split into flop / turn / river blocks.
-    CanonicalBlockStarts block_starts;
-    switch (cc_size) {
-        case 1:
-        case 2:
-        case 3:
-            block_starts.add(0);
-            block_starts.add(cc_size);  // flop
-            break;
-        case 4:
-            block_starts.add(0);
-            block_starts.add(3);
-            block_starts.add(4);  // flop, turn
-            break;
-        case 5:
-            block_starts.add(0);
-            block_starts.add(3);
-            block_starts.add(4);
-            block_starts.add(5);  // flop, turn, river
-            break;
-        default:
-            throw invalid_argument("Invalid community cards size");
-    }
+    CanonicalBlocks blocks = getBlocksForSizeAndType(
+        community_cards.size(),
+        canonical_form_type,
+        false
+    );
 
     int best_board_relabel_idx = tied_relabels[0];
-    IDType best_board_id = getCardBlocksFormIdLookup(
-        community_cards.data(),
-        block_starts,
+    IDType best_board_id = getBlocksFormIdThroughLookup(
+        community_cards,
+        blocks,
         relabel_lookup[best_board_relabel_idx]
     );
     for (int t = 1; t < n_tied; t++) {
         int relabel_idx = tied_relabels[t];
-        IDType board_id = getCardBlocksFormIdLookup(
-            community_cards.data(),
-            block_starts,
+        IDType board_id = getBlocksFormIdThroughLookup(
+            community_cards,
+            blocks,
             relabel_lookup[relabel_idx]
         );
         if (board_id < best_board_id) {
@@ -379,10 +496,9 @@ CanonicalFormCardsT<IDType>::handsAndBoardToCanonical(
         }
     }
 
-    vector<uint8_t> best_board = relabelSuitsInBlocks(
-        community_cards, block_starts, relabel_lookup[best_board_relabel_idx]
-    );
-    vector<RelabeledHand> best_rh = relabelSuitsInHands(
+    CommunityCards best_board(community_cards);
+    relabelSuitsInBlocks(best_board.span(), blocks, relabel_lookup[best_board_relabel_idx]);
+    vector<RelabeledHand> best_rh = relabelSuitsInHandsThroughLookup(
         hands_in, relabel_lookup[best_board_relabel_idx]
     );
     IDType best_form_id =
@@ -391,16 +507,19 @@ CanonicalFormCardsT<IDType>::handsAndBoardToCanonical(
     return RelabeledHandsAndBoard{best_rh, best_board, best_form_id};
 }
 
-
-
 template<typename IDType>
 bool CanonicalFormCardsT<IDType>::isCanonicalHandsAndBoard(
     const RelabeledHandsAndBoard& canon,
-    const vector<Hand>& hands,
-    const vector<uint8_t>& community_cards
+    span<const Hand> hands,
+    span<const uint8_t> community_cards
 ) {
-    if (canon.community_cards != community_cards) {
+    if (canon.community_cards.size() != community_cards.size()) {
         return false;
+    }
+    for (size_t i = 0; i < community_cards.size(); ++i) {
+        if (canon.community_cards[i] != community_cards[i]) {
+            return false;
+        }
     }
     if (canon.hands.size() != hands.size()) {
         return false;
@@ -415,8 +534,8 @@ bool CanonicalFormCardsT<IDType>::isCanonicalHandsAndBoard(
 
 template<typename IDType>
 bool CanonicalFormCardsT<IDType>::isCanonicalHandsAndBoard(
-    const vector<Hand>& hands,
-    const vector<uint8_t>& community_cards,
+    span<const Hand> hands,
+    span<const uint8_t> community_cards,
     CanonicalFormType canonical_form_type
 ) {
     return isCanonicalHandsAndBoard(
@@ -425,43 +544,6 @@ bool CanonicalFormCardsT<IDType>::isCanonicalHandsAndBoard(
         community_cards
     );
 }
-
-template<typename IDType>
-vector<uint8_t> CanonicalFormCardsT<IDType>::relabelSuitsHandBoard(
-    const vector<uint8_t>& cards, const array<uint8_t, 4>& suit_relabel,
-    CanonicalFormType canonical_form_type
-) {
-    vector<uint8_t> relabeled_cards;
-    relabeled_cards.reserve(cards.size());
-    for (uint8_t card : cards) {
-        uint8_t rank = card / 4;
-        uint8_t suit = card % 4;
-        uint8_t new_suit = suit_relabel[suit];
-        uint8_t new_card = rank * 4 + new_suit;
-        relabeled_cards.push_back(new_card);
-    }
-    
-    // sort hand
-    if (relabeled_cards.size() >= 2) {
-        sort2(relabeled_cards[0], relabeled_cards[1]);
-    }
-
-    if (canonical_form_type == CanonicalFormType::STAGE_DEPENDENT) {
-        // sort first 3 community cards - flop
-        if (relabeled_cards.size() >= 5) {
-            sort3(relabeled_cards[2], relabeled_cards[3], relabeled_cards[4]);
-        }
-    } else if (canonical_form_type == CanonicalFormType::STAGE_INDEPENDENT) {
-        // sort all community cards
-        if (relabeled_cards.size() > 2) {
-            sortCardsInPlace(relabeled_cards.data() + 2, relabeled_cards.size() - 2);
-        }
-    } else {
-        throw invalid_argument("Invalid canonical form type");
-    }
-    return relabeled_cards;
-}
-
 
 template<typename IDType>
 void CanonicalFormCardsT<IDType>::relabelSuitsInBlock(
@@ -496,32 +578,8 @@ void CanonicalFormCardsT<IDType>::relabelSuitsInBlock(
 
 template<typename IDType>
 vector<typename CanonicalFormCardsT<IDType>::RelabeledHand>
-CanonicalFormCardsT<IDType>::relabelSuitsInHands(
-    const vector<Hand>& hands,
-    const array<uint8_t, 4>& suit_relabel
-) {
-    vector<RelabeledHand> relabeled;
-    relabeled.reserve(hands.size());
-    for (size_t i = 0; i < hands.size(); i++) {
-        uint8_t card_0 = relabelCard(hands[i][0], suit_relabel);
-        uint8_t card_1 = relabelCard(hands[i][1], suit_relabel);
-        sort2(card_0, card_1);
-        Hand h = {card_0, card_1};
-        relabeled.push_back({
-            h, static_cast<int>(i),
-            getCardsFormId(h.data(), 2)
-        });
-    }
-    std::sort(relabeled.begin(), relabeled.end(), [](const RelabeledHand& a, const RelabeledHand& b) {
-        return a.hand_id < b.hand_id;
-    });
-    return relabeled;
-}
-
-template<typename IDType>
-vector<typename CanonicalFormCardsT<IDType>::RelabeledHand>
-CanonicalFormCardsT<IDType>::relabelSuitsInHands(
-    const vector<Hand>& hands,
+CanonicalFormCardsT<IDType>::relabelSuitsInHandsThroughLookup(
+    span<const Hand> hands,
     const array<uint8_t, 52>& relabel_row
 ) {
     vector<RelabeledHand> relabeled;
@@ -531,97 +589,32 @@ CanonicalFormCardsT<IDType>::relabelSuitsInHands(
         uint8_t card_1 = relabel_row[hands[i][1]];
         sort2(card_0, card_1);
         Hand h = {card_0, card_1};
-        relabeled.push_back({
-            h, static_cast<int>(i),
-            getCardsFormId(h.data(), 2)
-        });
+        relabeled.push_back({h, int(i)});
     }
     std::sort(relabeled.begin(), relabeled.end(), [](const RelabeledHand& a, const RelabeledHand& b) {
-        return a.hand_id < b.hand_id;
+        return a.hand < b.hand;
     });
     return relabeled;
 }
 
 template<typename IDType>
-IDType CanonicalFormCardsT<IDType>::getHandsFormId(const vector<RelabeledHand>& relabeled_hands) {
-    IDType form_id = 0;
-    for (const RelabeledHand& hand : relabeled_hands) {
-        form_id *= (52 * 52);
-        form_id += hand.hand_id;
-    }
-    return form_id;
-}
-
-template<typename IDType>
-IDType CanonicalFormCardsT<IDType>::getHandsFormId(const vector<Hand>& hands, const array<uint8_t, 4>& suit_relabel) {
-    if (hands.empty()) {
-        return 0;
-    }
-    // Same ordering as `getHandsFormId(relabelSuitsInHands(hands, suit_relabel))`: per-hand relabel+sort, then sort by hand_id.
-    static constexpr size_t k_max_hands = 5;
-    if (hands.size() > k_max_hands) {
-        throw invalid_argument("getHandsFormId: hands size too large for packed id");
-    }
-    array<IDType, k_max_hands> hand_ids{};
-    for (size_t i = 0; i < hands.size(); ++i) {
-        hand_ids[i] = getHandFormId(hands[i], suit_relabel);
-    }
-
-    if (hands.size() == 1) {
-        return hand_ids[0];
-    } else if (hands.size() == 2) {
-        if (hand_ids[0] < hand_ids[1]) {
-            return hand_ids[0] * 52 * 52 + hand_ids[1];
-        } else {
-            return hand_ids[1] * 52 * 52 + hand_ids[0];
-        }
-    } else {
-        std::sort(hand_ids.begin(), hand_ids.begin() + hands.size());
-        IDType form_id = 0;
-        for (size_t i = 0; i < hands.size(); ++i) {
-            form_id *= (52 * 52);
-            form_id += hand_ids[i];
-        }
-        return form_id;
-    }
-}
-
-template<typename IDType>
-vector<uint8_t> CanonicalFormCardsT<IDType>::relabelSuitsInBlocks(
-    const vector<uint8_t>& cards,
-    const CanonicalBlockStarts& block_starts,
-    const array<uint8_t, 4>& suit_relabel,
-    bool sort
-) {
-    if (cards.size() == 0) { return {}; }
-
-    vector<uint8_t> relabeled_cards(cards);
-    for (int i = 0; i + 1 < block_starts.size(); i++) {
-        int start = block_starts[i];
-        int end = block_starts[i + 1];
-        relabelSuitsInBlock(relabeled_cards.data() + start, end - start, suit_relabel, sort);
-    }
-
-    return relabeled_cards;
-}
-
-template<typename IDType>
-vector<uint8_t> CanonicalFormCardsT<IDType>::relabelSuitsInBlocks(
-    const vector<uint8_t>& cards,
-    const CanonicalBlockStarts& block_starts,
+void CanonicalFormCardsT<IDType>::relabelSuitsInBlocks(
+    span<uint8_t> cards,
+    const CanonicalBlocks& blocks,
     const array<uint8_t, 52>& relabel_row,
     bool sort
 ) {
-    if (cards.size() == 0) { return {}; }
-
-    vector<uint8_t> relabeled_cards(cards);
-    for (int i = 0; i + 1 < block_starts.size(); i++) {
-        int start = block_starts[i];
-        int end = block_starts[i + 1];
-        relabelSuitsInBlock(relabeled_cards.data() + start, end - start, relabel_row, sort);
+    // assume blocks are well-formed: [b0, b1, ..., bn] with b0=0, bn=cards.size()
+    for (size_t i = 0; (i + 1) < blocks.size(); i++) {
+        size_t start = blocks[i];
+        size_t end = blocks[i + 1];
+        relabelSuitsInBlock(
+            cards.data() + start,
+            end - start,
+            relabel_row,
+            sort
+        );
     }
-
-    return relabeled_cards;
 }
 
 template<typename IDType>
@@ -632,11 +625,6 @@ IDType CanonicalFormCardsT<IDType>::getCardsFormId(const uint8_t* cards, size_t 
         form_id += IDType(cards[i]);
     }
     return form_id;
-}
-
-template<typename IDType>
-IDType CanonicalFormCardsT<IDType>::getCardsFormId(const vector<uint8_t>& cards) {
-    return getCardsFormId(cards.data(), cards.size());
 }
 
 template<typename IDType>
@@ -741,36 +729,18 @@ IDType CanonicalFormCardsT<IDType>::getHandFormId(const Hand& hand, const array<
 }
 
 template<typename IDType>
-IDType CanonicalFormCardsT<IDType>::getCardBlocksFormId(const vector<vector<uint8_t>>& card_blocks) {
+IDType CanonicalFormCardsT<IDType>::getHandsAndBoardFormId(
+    span<const RelabeledHand> hands,
+    span<const uint8_t> board
+) {
     IDType form_id = 0;
-    for (const vector<uint8_t>& card_block : card_blocks) {
-        form_id *= 52;
-        form_id += getCardsFormId(card_block.data(), card_block.size());
-    }
-    return form_id;
-}
 
-template<typename IDType>
-IDType CanonicalFormCardsT<IDType>::getHandsFormId(const vector<Hand>& hands) {
-    IDType form_id = 0;
-    for (const Hand& hand : hands) {
-        IDType hand_id = getCardsFormId(hand.data(), 2);
-        form_id *= (52 * 52);
-        form_id += hand_id;
-    }
-    return form_id;
-}
-
-template<typename IDType>
-IDType CanonicalFormCardsT<IDType>::getHandsAndBoardFormId(const vector<RelabeledHand>& hands, const vector<uint8_t>& board) {
-    IDType form_id = 0;
-    
     for (const RelabeledHand& hand : hands) {
         form_id *= (52 * 52);
-        form_id += hand.hand_id;
+        form_id += getCardsFormId(hand.hand);
     }
-    
-    for (uint8_t card : board) { 
+
+    for (uint8_t card : board) {
         form_id *= 52;
         form_id += card;
     }
@@ -778,32 +748,7 @@ IDType CanonicalFormCardsT<IDType>::getHandsAndBoardFormId(const vector<Relabele
 }
 
 template<typename IDType>
-typename CanonicalFormCardsT<IDType>::CanonicalBlockStarts
-CanonicalFormCardsT<IDType>::adjustBlockStarts(
-    const vector<int>& block_starts,
-    size_t cards_size
-) {
-    CanonicalBlockStarts full_block_starts;
-
-    if (block_starts.size() == 0 || block_starts[0] != 0) {
-        full_block_starts.add(0);
-    }
-
-    for (size_t i = 0; i < block_starts.size(); i++) {
-        int block_start = block_starts[i];
-        if (block_start > static_cast<int>(cards_size)) { break; }
-        full_block_starts.add(block_start);
-    }
-
-    if (full_block_starts.back() != static_cast<int>(cards_size)) {
-        full_block_starts.add(cards_size);
-    }
-
-    return full_block_starts;
-}
-
-template<typename IDType>
-IDType CanonicalFormCardsT<IDType>::getCardsFormIdLookup(
+IDType CanonicalFormCardsT<IDType>::getCardsFormIdThroughLookup(
     const uint8_t* cards, size_t size, const array<uint8_t, 52>& relabel_row
 ) {
     // Relabel via the lookup row into a scratch buffer, sort, then base-52 pack. Output matches
@@ -820,8 +765,8 @@ IDType CanonicalFormCardsT<IDType>::getCardsFormIdLookup(
 }
 
 template<typename IDType>
-IDType CanonicalFormCardsT<IDType>::getHandsFormIdLookup(
-    const vector<Hand>& hands, const array<uint8_t, 52>& relabel_row
+IDType CanonicalFormCardsT<IDType>::getHandsFormIdThroughLookup(
+    span<const Hand> hands, const array<uint8_t, 52>& relabel_row
 ) {
     // Mirrors getHandsFormId(hands, suit_relabel): per-hand relabel+sort, then sort by hand id.
     if (hands.empty()) {
@@ -859,22 +804,104 @@ IDType CanonicalFormCardsT<IDType>::getHandsFormIdLookup(
 }
 
 template<typename IDType>
-IDType CanonicalFormCardsT<IDType>::getCardBlocksFormIdLookup(
-    const uint8_t* cards,
-    const CanonicalBlockStarts& adjusted_blocks,
+IDType CanonicalFormCardsT<IDType>::getBlocksFormIdThroughLookup(
+    span<const uint8_t> cards,
+    const CanonicalBlocks& blocks,
     const array<uint8_t, 52>& relabel_row
 ) {
     // `adjusted_blocks` is a partition: [b0, b1, ..., bn] with b0=0, bn=total card count.
     IDType form_id = 0;
-    for (int i = 0; i + 1 < adjusted_blocks.size(); ++i) {
-        int start = adjusted_blocks[i];
-        int end = adjusted_blocks[i + 1];
-        int block_size = end - start;
+    for (size_t i = 0; i + 1 < blocks.size(); ++i) {
+        size_t start = blocks[i];
+        size_t end = blocks[i + 1];
+        size_t block_size = end - start;
         form_id *= pow52(block_size);
-        form_id += getCardsFormIdLookup(cards + start, block_size, relabel_row);
+        form_id += getCardsFormIdThroughLookup(
+            cards.data() + start,
+            block_size,
+            relabel_row
+        );
     }
     return form_id;
 }
+
+
+
+// TODO review
+
+template<typename IDType>
+HandAndCommunityCards
+CanonicalFormCardsT<IDType>::cardsToCanonicalFormStageIndependentHandFirstHeuristic(
+    span<const uint8_t> cards
+) {
+    throw logic_error(
+        "cardsToCanonicalFormStageIndependentHandFirstHeuristic is disabled: "
+        "hand-first incremental relabel does not match block canonicalization "
+        "(see canonical_benchmark_state_indep_solver_exec)."
+    );
+
+#if 0
+    if (cards.size() != 2 &&
+        !(2 + 3 <= cards.size() && cards.size() <= 2 + 5)
+    ) {
+        throw invalid_argument(
+            "cardsToCanonicalFormStageIndependentHandFirstHeuristic: invalid cards size"
+        );
+    }
+
+    HandAndCommunityCards out(cards);
+    const size_t n_cards = cards.size();
+    uint8_t* data = out.data();
+
+    uint8_t missing_value = numeric_limits<uint8_t>::max();
+    array<uint8_t, 4> suit_relabel = {
+        missing_value,
+        missing_value,
+        missing_value,
+        missing_value
+    };
+
+    // figure out the relabel defined by the hand, first 2 cards
+    sort2(data[0], data[1]);
+    uint8_t suit_0 = data[0] % 4;
+    uint8_t suit_1 = data[1] % 4;
+    bool suited_hand = suit_0 == suit_1;
+
+    uint8_t next_suit_idx = 0;
+    if (suited_hand) {
+        suit_relabel[suit_0] = 0;
+        next_suit_idx = 1;
+    } else {
+        suit_relabel[suit_0] = 0;
+        suit_relabel[suit_1] = 1;
+        next_suit_idx = 2;
+    }
+
+    // sorted community cards
+    // sort is a bit more complicated as the cards with assigned
+    // suit_relabed should "bubble up" in the groups of cards with the same rank
+    sortCardsInPlace(data + 2, n_cards - 2);
+
+    for (size_t i = 2; i < n_cards; i++) {
+        uint8_t suit = data[i] % 4;
+        if (suit_relabel[suit] == missing_value) {
+            suit_relabel[suit] = next_suit_idx;
+            next_suit_idx++;
+        }
+    }
+
+    for (size_t i = 0; i < n_cards; i++) {
+        data[i] = relabelCard(data[i], suit_relabel);
+    }
+    // as "sort is more complicated", we need to sort the community cards again
+    sortCardsInPlace(data + 2, n_cards - 2);
+
+    return out;
+#endif
+}
+
+
+
 
 // Explicit instantiations: default uint64_t key and a wide 128-bit key (perf comparison).
 template class CanonicalFormCardsT<uint64_t>;

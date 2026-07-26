@@ -1,12 +1,9 @@
 #pragma once
 
-#include "solver/round_cards/cards_data_interface.h"
 #include "gtl/phmap.hpp"
 #include "hand_data/hand.h"
 #include "hand_data/stage.h"
 #include "solver/round_cards/hand_range.h"
-#include "solver/straregy_key/cards_cluster_key.h"
-#include "solver/straregy_key/cards_cluster_map.h"
 #include <array>
 #include <cstdint>
 #include <span>
@@ -14,6 +11,21 @@
 
 using namespace std;
 
+class CardsClusterKeyDirectCache;
+
+/**
+ * Precomputed lookup from dealt cards to canonical-form IDs (flop/turn/river).
+ *
+ * An intermediate key is a fast, order-independent encoding of one concrete deal.
+ * The two hand-card indices and the community-card indices for the stage are sorted
+ * separately, then packed as base-52 digits into a uint64_t. Sorting removes the
+ * irrelevant order within each group, but the card identities, including suits, are
+ * unchanged, so an intermediate key is not itself a canonical-form ID.
+ *
+ * Each stage has a map from these keys to canonical-form IDs. Runtime lookups rebuild
+ * the inexpensive key instead of canonicalizing the cards again; the direct cluster
+ * cache uses the same keys to look up cluster IDs directly.
+ */
 class SinglePlayerCanonCache {
 public:
     using IdMap = gtl::flat_hash_map<uint64_t, uint64_t>;
@@ -56,6 +68,8 @@ public:
         bool skip_preflop = true
     );
 
+    const IdMap& getIdMap(Stage stage) const;
+
 private:
     /** Indices into (a,b,c) sorted ascending by card value; used for order-invariant flop keys. */
     static array<uint8_t, 3> argsort3(uint8_t a, uint8_t b, uint8_t c);
@@ -66,30 +80,9 @@ private:
         uint64_t canonical_id
     );
 
-    const IdMap& getIdMap(Stage stage) const;
-    IdMap& getIdMap(Stage stage);
+    IdMap& getMutableIdMap(Stage stage);
 
     IdMap flop_id_to_canonical_id_map_;
     IdMap turn_id_to_canonical_id_map_;
     IdMap river_id_to_canonical_id_map_;
-};
-
-
-class CardsClusterKeyFromCanonCache : public ICardsClusterKeyMap {
-public:
-    CardsClusterKeyFromCanonCache(
-        shared_ptr<const CardsClusterMap> cards_cluster_map,
-        shared_ptr<const SinglePlayerCanonCache> single_player_canon_cache
-    );
-
-    CardsClusterKey getClusterCardsKey(
-        const Hand& hand,
-        span<const uint8_t> community_cards
-    ) const override;
-    
-    ~CardsClusterKeyFromCanonCache() = default;
-
-private:
-    shared_ptr<const CardsClusterMap> cards_cluster_map_;
-    shared_ptr<const SinglePlayerCanonCache> single_player_canon_cache_;
 };

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "hand_data/hand.h"
+#include "community_cards.h"
 #include "round_view/action_history.h"
 #include <array>
 #include <cstdint>
@@ -20,7 +21,7 @@ public:
 
     virtual const RoundActions& getActionHistory() const = 0;
 
-    virtual vector<uint8_t> getCanonicalFormCards() const = 0;
+    virtual HandAndCommunityCards getCanonicalFormCards() const = 0;
 
     string toJsonString() const;
     json toJson() const;
@@ -57,15 +58,16 @@ public:
         RoundActions action_history
     );
 
-    const vector<uint8_t>& getCanonicalFormCardsRef() const;
-    vector<uint8_t> getCanonicalFormCards() const override;
+    HandAndCommunityCards getCanonicalFormCards() const override;
+
+    const HandAndCommunityCards& getCanonicalFormCardsRef() const;
 
     const RoundActions& getActionHistory() const override;
 
     static RoundInfoSet fromBytes(const vector<byte>& bytes);
 
 private:
-    vector<uint8_t> canonical_form_cards_;
+    HandAndCommunityCards canonical_form_cards_;
     RoundActions action_history_;
 };
 
@@ -73,7 +75,7 @@ class RoundInfoSetView : public IRoundInfoSet {
 public:
     explicit RoundInfoSetView(const RoundView& round_view);
     const RoundActions& getActionHistory() const override;
-    vector<uint8_t> getCanonicalFormCards() const override;
+    HandAndCommunityCards getCanonicalFormCards() const override;
 
 private:
     const RoundView* round_view_;

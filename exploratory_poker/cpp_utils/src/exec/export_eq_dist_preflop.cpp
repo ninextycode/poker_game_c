@@ -1,7 +1,9 @@
 #include "high_level_utils.h"
 #include "round_view/canonical_form_cards.h"
+#include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <span>
 #include <vector>
 #include <iostream>
 #include <fstream>
@@ -41,10 +43,13 @@ int main(int argc, char** argv) {
         if (skip) continue;
 
         // canonical form check
-        vector<uint8_t> canonical_hand = CanonicalFormCards::cardsToCanonicalForm(
-            hero_hand, CanonicalFormCards::CanonicalFormType::STAGE_INDEPENDENT
+        const span<const uint8_t> hero_hand_span = hero_hand;
+        const HandAndCommunityCards canonical_hand = CanonicalFormCards::cardsToCanonicalForm(
+            hero_hand_span, CanonicalFormCards::CanonicalFormType::STAGE_INDEPENDENT
         );
-        if (canonical_hand != hero_hand) continue;
+        if (!ranges::equal(canonical_hand.span(), hero_hand_span)) {
+            continue;
+        }
 
         filtered_hands.push_back(hero_hand);
     }

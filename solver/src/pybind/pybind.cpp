@@ -202,7 +202,10 @@ PYBIND11_MODULE(solver_py, m) {
     py::class_<RoundInfoSet>(m, "RoundInfoSet")
         .def(
             "get_canonical_form_cards",
-            [](const RoundInfoSet& r) { return r.getCanonicalFormCards(); }
+            [](const RoundInfoSet& r) {
+                span<const uint8_t> cards = r.getCanonicalFormCardsRef().span();
+                return vector<uint8_t>(cards.begin(), cards.end());
+            }
         )
         .def(
             "get_action_history",
@@ -690,12 +693,6 @@ PYBIND11_MODULE(solver_py, m) {
             py::arg("community_cards")
         )
         .def(
-            "get_cards",
-            &RoundCards::getCards,
-            py::arg("stage"),
-            py::arg("player_idx")
-        )
-        .def(
             "get_player_hand",
             [](const RoundCards& rc, int player_idx) {
                 const Hand& h = rc.getPlayerHand(player_idx);
@@ -705,7 +702,10 @@ PYBIND11_MODULE(solver_py, m) {
         )
         .def(
             "get_community_cards",
-            [](const RoundCards& rc, Stage stage) { return rc.getCommunityCards(stage); },
+            [](const RoundCards& rc, Stage stage) {
+                const CommunityCards board = rc.getCommunityCards(stage);
+                return vector<uint8_t>(board.span().begin(), board.span().end());
+            },
             py::arg("stage")
         )
         .def(
@@ -731,14 +731,18 @@ PYBIND11_MODULE(solver_py, m) {
         .def(
             "get_canonical_hand_preflop",
             [](const RoundCards& rc, int player_idx) {
-                return rc.getStageIndepCanonicalCards(Stage::PREFLOP, player_idx);
+                const HandAndCommunityCards& cards =
+                    rc.getStageIndepCanonicalCards(Stage::PREFLOP, player_idx);
+                return vector<uint8_t>(cards.span().begin(), cards.span().end());
             },
             py::arg("player_idx")
         )
         .def(
             "get_stage_independent_canonical_cards",
             [](const RoundCards& rc, Stage stage, int player_idx) {
-                return rc.getStageIndepCanonicalCards(stage, player_idx);
+                const HandAndCommunityCards& cards =
+                    rc.getStageIndepCanonicalCards(stage, player_idx);
+                return vector<uint8_t>(cards.span().begin(), cards.span().end());
             },
             py::arg("stage"),
             py::arg("player_idx")
@@ -746,7 +750,9 @@ PYBIND11_MODULE(solver_py, m) {
         .def(
             "get_stage_dependent_canonical_cards",
             [](const RoundCards& rc, Stage stage, int player_idx) {
-                return rc.getStageDepCanonicalCards(stage, player_idx);
+                const HandAndCommunityCards& cards =
+                    rc.getStageDepCanonicalCards(stage, player_idx);
+                return vector<uint8_t>(cards.span().begin(), cards.span().end());
             },
             py::arg("stage"),
             py::arg("player_idx")

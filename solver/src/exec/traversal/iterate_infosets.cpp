@@ -1,17 +1,32 @@
 #include <iostream>
 #include "abstract/nodes/monte_carlo_wrap.h"
 #include "round_view/canonical_form_cards.h"
+#include <algorithm>
 #include "solver/game_node/action_id_as_chips_rules.h"
 #include "traversal/bfs_iterator.h"
 #include "solver/game_node/round_node.h"
-#include <set>
+#include <algorithm>
+#include <array>
 #include <fstream>
-#include <unordered_set>
 #include <vector>
 #include <omp.h>
 
 using namespace std;
 
+namespace {
+
+bool hasDuplicateCards(span<const uint8_t> cards) {
+    array<bool, 52> seen{};
+    for (uint8_t card : cards) {
+        if (seen[card]) {
+            return true;
+        }
+        seen[card] = true;
+    }
+    return false;
+}
+
+}  // namespace
 
 int main(int argc, char** argv) {
     ActionIdAsChipsMapper::BetSizeRules bet_size_rules;
@@ -39,8 +54,6 @@ int main(int argc, char** argv) {
     // 3 cards to flop, 1 card to turn, 1 card to river
     vector<Hand> hands;
     vector<array<uint8_t, 3>> flop_cards;
-    vector<uint8_t> turn_card;
-    vector<uint8_t> river_card;
 
     // fill hands 
     for (uint8_t i = 0; i < 52; i++) {
@@ -62,9 +75,10 @@ int main(int argc, char** argv) {
     vector<pair<size_t, size_t>> hand_pairs;
     for (size_t i = 0; i < hands.size(); i++) {
         for (size_t j = 0; j < hands.size(); j++) {
-            vector<uint8_t> all_cards = {hands[i][0], hands[i][1], hands[j][0], hands[j][1]};
-            unordered_set<int> unique_cards(all_cards.begin(), all_cards.end());
-            if (unique_cards.size() != all_cards.size()) {
+            const array<uint8_t, 4> hole_cards{
+                hands[i][0], hands[i][1], hands[j][0], hands[j][1]
+            };
+            if (hasDuplicateCards(hole_cards)) {
                 continue;
             }
             hand_pairs.push_back({i, j});
@@ -85,33 +99,20 @@ int main(int argc, char** argv) {
         for (const array<uint8_t, 3>& flop_card : flop_cards) {
             for (uint8_t turn_card = 0; turn_card < 52; turn_card++) {
                 for (uint8_t river_card = 0; river_card < 52; river_card++) {
-                    vector<uint8_t> all_cards({
-                        hand1[0], hand1[1], hand2[0], hand2[1], 
+                    const array<uint8_t, 9> all_cards{
+                        hand1[0], hand1[1], hand2[0], hand2[1],
                         flop_card[0], flop_card[1], flop_card[2],
                         turn_card, river_card
-                    });
+                    };
 
-                    unordered_set<int> unique_cards(all_cards.begin(), all_cards.end());
-                    if (unique_cards.size() != all_cards.size()) {
+                    if (hasDuplicateCards(all_cards)) {
                         continue;
                     }
 
-                    // vector<int> all_cards_1 = {
-                    //     hand1[0], hand1[1], flop_card[0], flop_card[1], flop_card[2]
-                    // };
-                    // vector<int> all_cards_2 = {
-                    //     hand2[0], hand2[1], flop_card[0], flop_card[1], flop_card[2]
-                    // };
-
-                    // vector<int> canonical_form_cards_1 = 
-                    //     CanonicalFormCards::cardsToCanonicalForm(all_cards_1);
-                    // vector<int> canonical_form_cards_2 = 
-                    //     CanonicalFormCards::cardsToCanonicalForm(all_cards_2);
-                    
                     // must be in a canonical form
-                    vector<uint8_t> canonical = CanonicalFormCards::cardsToCanonicalForm(all_cards);
-                    vector<uint8_t> all_cards_u8(all_cards.begin(), all_cards.end());
-                    if (canonical != all_cards_u8) {
+                    const HandAndCommunityCards canonical =
+                        CanonicalFormCards::cardsToCanonicalForm(all_cards);
+                    if (!ranges::equal(canonical.span(), span<const uint8_t>(all_cards))) {
                         continue;
                     }
 

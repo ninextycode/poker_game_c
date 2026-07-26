@@ -6,13 +6,16 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <span>
+#include "community_cards.h"
 
-// Packed card keys (`getCardsFormId`, `getCardBlocksFormId`) encode sequences as a base-52 integer
+// Packed card keys (`getCardsFormId`) encode sequences as a base-52 integer
 // in IDType. The maximum number of cards per key is `CanonicalFormCardsT<IDType>::k_max_packed_cards`
 // (11 for uint64_t, 22 for unsigned __int128). Helpers that fold many players' hands plus the board
 // into a single key hit overflow sooner and are only reliable for small player counts.
 
 using namespace std;
+
 
 template<typename IDType = uint64_t>
 class CanonicalFormCardsT {
@@ -22,18 +25,24 @@ public:
         STAGE_INDEPENDENT
     };
 
-    static vector<uint8_t> cardsToCanonicalForm(
-        const vector<uint8_t>& cards,
+    static HandAndCommunityCards cardsToCanonicalForm(
+        span<const uint8_t> cards,
         CanonicalFormType canonical_form_type = CanonicalFormType::STAGE_DEPENDENT
     );
 
-    static vector<uint8_t> cardsToCanonicalFormStageIndependent(
-        vector<uint8_t> cards
+    // input is copied internally; span avoids forcing a heap buffer at call sites
+    static HandAndCommunityCards cardsToCanonicalFormStageIndependent(
+        span<const uint8_t> cards
     );
 
-    static vector<uint8_t> cardBlocksToCanonicalForm(
-        const vector<uint8_t>& cards,
-        const vector<int>& block_starts
+    static HandAndCommunityCards cardsToCanonicalFormStageDependent(
+        span<const uint8_t> cards
+    );
+
+    /** Generic block-loop reference path for consistency checks (not the production hot path). */
+    static HandAndCommunityCards cardsToCanonicalFormGenericBlockLoop(
+        span<const uint8_t> cards,
+        CanonicalFormType canonical_form_type
     );
 
     static Hand handToCanonicalForm(const Hand& hand);
@@ -41,32 +50,31 @@ public:
     struct RelabeledHand {
         Hand hand;
         int original_index;
-        IDType hand_id;
     };
 
     struct RelabeledHandsAndBoard {
         vector<RelabeledHand> hands;
-        vector<uint8_t> community_cards;
+        CommunityCards community_cards;
         IDType form_id;
     };
 
     static RelabeledHandsAndBoard handsAndBoardToCanonical(
-        const vector<Hand>& hands,
-        const vector<uint8_t>& community_cards,
+        span<const Hand> hands,
+        span<const uint8_t> community_cards,
         CanonicalFormType canonical_form_type = CanonicalFormType::STAGE_DEPENDENT
     );
 
     /** `canon` must come from `handsAndBoardToCanonical` with the same `hands` / `community` inputs. */
     static bool isCanonicalHandsAndBoard(
         const RelabeledHandsAndBoard& canon,
-        const vector<Hand>& hands,
-        const vector<uint8_t>& community_cards
+        span<const Hand> hands,
+        span<const uint8_t> community_cards
     );
 
     /** True if `hands` / `community_cards` already equal the chosen canonical relabeling (no cheaper isomorphism). */
     static bool isCanonicalHandsAndBoard(
-        const vector<Hand>& hands,
-        const vector<uint8_t>& community_cards,
+        span<const Hand> hands,
+        span<const uint8_t> community_cards,
         CanonicalFormType canonical_form_type = CanonicalFormType::STAGE_INDEPENDENT
     );
 
@@ -77,7 +85,6 @@ public:
     // ID = 0 being the 2 of spades
     static IDType getCardsFormId(const uint8_t* cards, size_t size);
     static IDType getCardsFormId(const Hand& hand);
-    static IDType getCardsFormId(const vector<uint8_t>& cards);
     /** Inverse of getCardsFormId for fixed `size` (same card order: index 0 is high base-52 digit). */
     static vector<uint8_t> getCardsById(IDType id, size_t size);
 
@@ -106,7 +113,10 @@ public:
     );
 
     /** Scalar minimized by `handsAndBoardToCanonical` over all suit relabels (hands prefix, then board). */
-    static IDType getHandsAndBoardFormId(const vector<RelabeledHand>& hands, const vector<uint8_t>& board);
+    static IDType getHandsAndBoardFormId(
+        span<const RelabeledHand> hands,
+        span<const uint8_t> board
+    );
 
     static void sort2(uint8_t& x, uint8_t& y);
     static void sort3(uint8_t& a, uint8_t& b, uint8_t& c);
@@ -117,39 +127,44 @@ public:
     static IDType pow52(size_t len);
 
 private:
-    // Fixed-capacity block partition used in place of a heap vector<int>. A deal never has more
-    // than hand + flop + turn + river boundaries, so 8 slots is ample.
-    struct CanonicalBlockStarts {
-        array<int, 8> starts{};
-        int count = 0;
-        int size() const { return count; }
-        int operator[](int i) const { return starts[static_cast<size_t>(i)]; }
-        void add(int v) { starts[static_cast<size_t>(count++)] = v; }
-        int back() const { return starts[static_cast<size_t>(count - 1)]; }
+    // Canonicalization only distinguishes hole cards, flop, turn, and river. The form type
+    // determines whether the board is one block or split at street boundaries.
+    struct CanonicalBlocks {
+        array<size_t, 5> boundaries{};
+        size_t count = 0;
+        size_t size() const { return count; }
+        size_t operator[](size_t i) const { return boundaries[i]; }
+        void add(size_t boundary) { boundaries[count++] = boundary; }
     };
 
-    static vector<uint8_t> cardBlocksToCanonicalFormUnsafe(
-        const vector<uint8_t>& cards,
-        const CanonicalBlockStarts& block_starts
+    static CanonicalBlocks getBlocksForSizeAndType(
+        size_t cards_size,
+        CanonicalFormType canonical_form_type,
+        bool with_hand_block = true
     );
 
-    static vector<uint8_t> relabelSuitsHandBoard(
-        const vector<uint8_t>& cards,
-        const array<uint8_t, 4>& suit_relabel,
-        CanonicalFormType canonical_form_type = CanonicalFormType::STAGE_DEPENDENT
+    static HandAndCommunityCards cardBlocksToCanonicalForm(
+        span<const uint8_t> cards,
+        const CanonicalBlocks& blocks
     );
 
-    // `block_starts` must already be a full partition ([0, ..., cards.size()]).
-    static vector<uint8_t> relabelSuitsInBlocks(
-        const vector<uint8_t>& cards,
-        const CanonicalBlockStarts& block_starts,
-        const array<uint8_t, 4>& suit_relabel,
-        bool sort = true
+    // Narrow tied suit relabels to those minimizing block form id (stack-only).
+    static int pickBestAmongTiedRelabelsForBlock(
+        const uint8_t* block_ptr,
+        size_t block_size,
+        array<uint8_t, 24>& tied,
+        int n_tied
     );
 
-    static vector<uint8_t> relabelSuitsInBlocks(
-        const vector<uint8_t>& cards,
-        const CanonicalBlockStarts& block_starts,
+    // Disabled hand-first incremental relabel (~3% mismatch vs block canonicalization on sizes 5–7).
+    // Body kept under #if 0 for salvage review; entry always throws.
+    static HandAndCommunityCards cardsToCanonicalFormStageIndependentHandFirstHeuristic(
+        span<const uint8_t> cards
+    );
+
+    static void relabelSuitsInBlocks(
+        span<uint8_t> cards,
+        const CanonicalBlocks& blocks,
         const array<uint8_t, 52>& relabel_row,
         bool sort = true
     );
@@ -166,38 +181,21 @@ private:
         bool sort = true
     );
 
-    static IDType getHandsFormId(const vector<RelabeledHand>& relabeled_hands);
-    static IDType getHandsFormId(const vector<Hand>& hands, const array<uint8_t, 4>& suit_relabel);
-
-    static vector<RelabeledHand> relabelSuitsInHands(
-        const vector<Hand>& hands,
-        const array<uint8_t, 4>& suit_relabel
-    );
-
-    static vector<RelabeledHand> relabelSuitsInHands(
-        const vector<Hand>& hands,
+    static vector<RelabeledHand> relabelSuitsInHandsThroughLookup(
+        span<const Hand> hands,
         const array<uint8_t, 52>& relabel_row
     );
-
-    static IDType getHandsFormId(const vector<Hand>& hands);
-    static IDType getCardBlocksFormId(const vector<vector<uint8_t>>& card_blocks);
-
-    static CanonicalBlockStarts adjustBlockStarts(
-        const vector<int>& block_starts,
-        size_t cards_size
-    );
-
     // Hot-path variants using a precomputed `relabel_lookup` row instead of the 4-entry suit map.
     // Output matches the suit-array overloads; used by canonicalization search loops.
-    static IDType getCardsFormIdLookup(
+    static IDType getCardsFormIdThroughLookup(
         const uint8_t* cards, size_t size, const array<uint8_t, 52>& relabel_row
     );
-    static IDType getHandsFormIdLookup(
-        const vector<Hand>& hands, const array<uint8_t, 52>& relabel_row
+    static IDType getHandsFormIdThroughLookup(
+        span<const Hand> hands, const array<uint8_t, 52>& relabel_row
     );
-    static IDType getCardBlocksFormIdLookup(
-        const uint8_t* cards,
-        const CanonicalBlockStarts& adjusted_blocks,
+    static IDType getBlocksFormIdThroughLookup(
+        span<const uint8_t> cards,
+        const CanonicalBlocks& blocks,
         const array<uint8_t, 52>& relabel_row
     );
 

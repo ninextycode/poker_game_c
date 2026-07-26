@@ -198,8 +198,7 @@ static uint64_t round_actions_heap_bytes(const RoundActions& ra) {
 }
 
 static uint64_t round_info_set_heap_bytes(const RoundInfoSet& ris) {
-    return static_cast<uint64_t>(ris.getCanonicalFormCardsRef().capacity())
-        + round_actions_heap_bytes(ris.getActionHistory());
+    return round_actions_heap_bytes(ris.getActionHistory());
 }
 
 /** Node structs plus vector heaps (excludes malloc / shared_ptr control-block overhead). */

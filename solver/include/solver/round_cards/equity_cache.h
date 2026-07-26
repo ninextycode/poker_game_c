@@ -18,27 +18,38 @@ public:
     FirstPlayerEquityCache() = default;
     ~FirstPlayerEquityCache() override = default;
 
-    double calculateEquityFirstPlayer(
-        const Hand& first_player,
-        span<const Hand> opponents,
+    double getEquity(
+        span<const Hand> hands,
+        span<const uint8_t> community_cards,
+        size_t player_index
+    ) const override;
+
+    vector<double> getEquity(
+        span<const Hand> hands,
         span<const uint8_t> community_cards
     ) const override;
 
-    vector<double> calculateEquity(
-        span<const Hand> hands,
+    double getEquityFirstPlayer(
+        const Hand& first_player,
+        const Hand& second_player,
         span<const uint8_t> community_cards
     ) const override;
 
     void precompute(
         const HandRange& first_player_range,
         const HandRange& second_player_range,
-        vector<uint8_t> fixed_community_cards,
+        span<const uint8_t> fixed_community_cards,
         Stage first_stage = Stage::PREFLOP,
         Stage last_stage = Stage::TURN
     );
 
 private:
     using EquityMap = gtl::flat_hash_map<uint64_t, float>;
+
+    struct BoardPrefix {
+        array<uint8_t, 5> cards{};
+        uint8_t n = 0;
+    };
 
     struct IntermediateKey {
         uint64_t key;
@@ -64,10 +75,6 @@ private:
     // matchup without touching any map; used to fill the work buffers in precompute.
     pair<uint64_t, float> computeEquityEntry(
         const Hand& hand0, const Hand& hand1,
-        const vector<uint8_t>& community_cards
-    ) const;
-    pair<uint64_t, float> computeEquityEntry(
-        const Hand& hand0, const Hand& hand1,
         const array<uint8_t, 5>& community_cards,
         size_t n_community
     ) const;
@@ -77,7 +84,7 @@ private:
     // skip the redundant swapped orientation of a matchup (see precomputeStageBoards).
     void precomputeStageBoards(
         Stage stage,
-        const vector<vector<uint8_t>>& boards,
+        span<const BoardPrefix> boards,
         const vector<vector<Hand>>& player_hands,
         const array<bool, 1326>& in_both_ranges
     );

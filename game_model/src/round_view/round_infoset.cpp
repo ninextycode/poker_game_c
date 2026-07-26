@@ -21,7 +21,7 @@ void hash_combine_uint8(size_t& seed, uint8_t value) {
     hash_combine(seed, std::hash<uint8_t>{}(value));
 }
 
-void hash_combine_vector_uint8(size_t& seed, const vector<uint8_t>& values) {
+void hash_combine_span_uint8(size_t& seed, span<const uint8_t> values) {
     hash_combine(seed, std::hash<size_t>{}(values.size()));
     for (uint8_t value : values) {
         hash_combine_uint8(seed, value);
@@ -53,8 +53,7 @@ int IRoundInfoSet::bytesToInt(const array<byte, 4>& bytes) {
 
 size_t InfoSetIdRep::operator()(const IRoundInfoSet& round_info_set) const noexcept {
     size_t hash = 0;
-    const vector<uint8_t> cards = round_info_set.getCanonicalFormCards();
-    hash_combine_vector_uint8(hash, cards);
+    hash_combine_span_uint8(hash, round_info_set.getCanonicalFormCards());
 
     const RoundActions& action_history = round_info_set.getActionHistory();
     for (const auto& street_actions : action_history) {
@@ -70,7 +69,11 @@ string IRoundInfoSet::toJsonString() const {
 
 json IRoundInfoSet::toJson() const {
     nlohmann::json j;
-    j["cards"] = getCanonicalFormCards();
+    json cards = json::array();
+    for (uint8_t card : getCanonicalFormCards().span()) {
+        cards.push_back(card);
+    }
+    j["cards"] = std::move(cards);
 
     nlohmann::json actions = nlohmann::json::array();
     for (const auto& street_actions : getActionHistory()) {
@@ -82,7 +85,7 @@ json IRoundInfoSet::toJson() const {
 }
 
 vector<byte> IRoundInfoSet::toBytes() const {
-    const vector<uint8_t> all_cards = getCanonicalFormCards();
+    span<const uint8_t> all_cards = getCanonicalFormCards().span();
     const RoundActions& action_history = getActionHistory();
 
     if (all_cards.size() > 255) {
@@ -122,25 +125,30 @@ RoundInfoSet::RoundInfoSet(
         sort(comm.begin(), comm.begin() + 3);
     }
 
-    vector<uint8_t> all_cards{sorted_hand[0], sorted_hand[1]};
-    all_cards.insert(all_cards.end(), comm.begin(), comm.end());
-    canonical_form_cards_ = CanonicalFormCards::cardsToCanonicalForm(all_cards);
+    array<uint8_t, 7> all_cards{};
+    const size_t n_cards = 2 + comm.size();
+    all_cards[0] = sorted_hand[0];
+    all_cards[1] = sorted_hand[1];
+    copy(comm.begin(), comm.end(), all_cards.begin() + 2);
+    canonical_form_cards_ = CanonicalFormCards::cardsToCanonicalForm(
+        span<const uint8_t>(all_cards.data(), n_cards)
+    );
 }
 
 RoundInfoSet::RoundInfoSet(
     vector<uint8_t> canonical_form_cards,
     RoundActions action_history
 ) :
-    canonical_form_cards_(std::move(canonical_form_cards)),
+    canonical_form_cards_(span<const uint8_t>(canonical_form_cards)),
     action_history_(std::move(action_history)) {
 }
 
-vector<uint8_t> RoundInfoSet::getCanonicalFormCards() const {
+const HandAndCommunityCards& RoundInfoSet::getCanonicalFormCardsRef() const {
     return canonical_form_cards_;
 }
 
-const vector<uint8_t>& RoundInfoSet::getCanonicalFormCardsRef() const {
-    return canonical_form_cards_;
+HandAndCommunityCards RoundInfoSet::getCanonicalFormCards() const {
+    return getCanonicalFormCardsRef();
 }
 
 const RoundActions& RoundInfoSet::getActionHistory() const {
@@ -151,16 +159,17 @@ RoundInfoSetView::RoundInfoSetView(const RoundView& round_view)
     : round_view_(&round_view) {
 }
 
-vector<uint8_t> RoundInfoSetView::getCanonicalFormCards() const {
+HandAndCommunityCards RoundInfoSetView::getCanonicalFormCards() const {
     const Hand& hand = round_view_->getCurrentPlayerHand();
     const vector<uint8_t>& community_cards = round_view_->getCommunityCards();
-    vector<uint8_t> all_cards{hand[0], hand[1]};
-    all_cards.insert(
-        all_cards.end(),
-        community_cards.begin(),
-        community_cards.end()
+    array<uint8_t, 7> all_cards{};
+    const size_t n_cards = 2 + community_cards.size();
+    all_cards[0] = hand[0];
+    all_cards[1] = hand[1];
+    copy(community_cards.begin(), community_cards.end(), all_cards.begin() + 2);
+    return CanonicalFormCards::cardsToCanonicalForm(
+        span<const uint8_t>(all_cards.data(), n_cards)
     );
-    return CanonicalFormCards::cardsToCanonicalForm(all_cards);
 }
 
 const RoundActions& RoundInfoSetView::getActionHistory() const {

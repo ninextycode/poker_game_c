@@ -28,6 +28,8 @@ using RNGVariant = variant<
 >;
 
 
+// TODO: stale outdated class, remove
+
 class HollowMCCFR {
 public:
     using SKey = StrategyKey<CardsClusterKey, ActionHistoryKey>;

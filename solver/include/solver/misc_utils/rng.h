@@ -3,6 +3,8 @@
 #include <array>
 #include <cstdint>
 #include <random>
+#include <optional>
+
 
 using namespace std;
 
@@ -12,6 +14,10 @@ class SplitMix64 {
 public:
     SplitMix64() : 
         state_(generateState(random_device{}())) 
+    {}
+
+    explicit SplitMix64(optional<uint64_t> seed) : 
+        state_(generateState(seed.has_value() ? *seed : random_device{}())) 
     {}
 
     explicit SplitMix64(uint64_t seed) : 

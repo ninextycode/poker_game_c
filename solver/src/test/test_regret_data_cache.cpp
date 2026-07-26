@@ -16,6 +16,52 @@ TEST(StrategyUtils, OutputBufferNormalizationMatchesReturningOverload) {
     EXPECT_EQ(normalized, strategy_utils::normalizeStrategy(regrets));
 }
 
+TEST(StrategyUtils, NormalizesTwoActionStrategy) {
+    vector<double> strategy{2.0, 6.0};
+    vector<double> normalized(2);
+
+    strategy_utils::normalizeStrategy(strategy, normalized);
+
+    EXPECT_EQ(normalized, vector<double>({0.25, 0.75}));
+}
+
+TEST(StrategyUtils, UsesUniformTwoActionStrategyForNonPositiveValues) {
+    vector<double> strategy{-2.0, 0.0};
+    vector<double> normalized(2);
+
+    strategy_utils::normalizeStrategy(strategy, normalized);
+
+    EXPECT_EQ(normalized, vector<double>({0.5, 0.5}));
+}
+
+TEST(StrategyUtils, NormalizesThreeActionStrategyWithNegativeRegret) {
+    vector<double> strategy{-4.0, 2.0, 6.0};
+    vector<double> normalized(3);
+
+    strategy_utils::normalizeStrategy(strategy, normalized);
+
+    EXPECT_EQ(normalized, vector<double>({0.0, 0.25, 0.75}));
+}
+
+TEST(StrategyUtils, NormalizesDynamicStrategy) {
+    vector<double> strategy{-5.0, 1.0, 3.0, 0.0};
+    vector<double> normalized(4);
+
+    strategy_utils::normalizeStrategy(strategy, normalized);
+
+    EXPECT_EQ(normalized, vector<double>({0.0, 0.25, 0.75, 0.0}));
+}
+
+TEST(StrategyUtils, FixedStrategyNormalizationSupportsAliasedSpans) {
+    vector<double> strategy{-4.0, 2.0, 6.0};
+
+    strategy_utils::normalizeStrategy(
+        span<const double>(strategy), span<double>(strategy)
+    );
+
+    EXPECT_EQ(strategy, vector<double>({0.0, 0.25, 0.75}));
+}
+
 TEST(StrategyUtils, UniformStrategyFillsCallerBuffer) {
     vector<double> strategy{99.0};
 

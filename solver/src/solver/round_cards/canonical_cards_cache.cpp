@@ -112,7 +112,7 @@ const SinglePlayerCanonCache::IdMap& SinglePlayerCanonCache::getIdMap(Stage stag
     }
 }
 
-SinglePlayerCanonCache::IdMap& SinglePlayerCanonCache::getIdMap(Stage stage) {
+SinglePlayerCanonCache::IdMap& SinglePlayerCanonCache::getMutableIdMap(Stage stage) {
     switch (stage) {
         case Stage::FLOP: return flop_id_to_canonical_id_map_;
         case Stage::TURN: return turn_id_to_canonical_id_map_;
@@ -127,7 +127,7 @@ void SinglePlayerCanonCache::insertCanonicalMapping(
     uint64_t intermediate_key,
     uint64_t canonical_id
 ) {
-    insertCanonicalMappingInto(getIdMap(stage), stage, intermediate_key, canonical_id);
+    insertCanonicalMappingInto(getMutableIdMap(stage), stage, intermediate_key, canonical_id);
 }
 
 void SinglePlayerCanonCache::precompute(
@@ -181,7 +181,8 @@ void SinglePlayerCanonCache::precompute(
     for (size_t n_fixed_cards = 3; n_fixed_cards <= n_fixed_cc; n_fixed_cards++) {
         Stage stage = stageFromNCommunityCards(n_fixed_cards);
         span<const uint8_t> community_cards = community_cards_span.subspan(0, n_fixed_cards);
-        vector<uint8_t> all_cards(2 + n_fixed_cards);
+        array<uint8_t, 7> all_cards{};
+        const size_t n_all_cards = 2 + n_fixed_cards;
         for (size_t i = 0; i < n_fixed_cards; i++) {
             all_cards[i + 2] = sorted_flop_community_cards[i];
         }
@@ -190,12 +191,15 @@ void SinglePlayerCanonCache::precompute(
             all_cards[1] = hand[1];
 
             uint64_t interm_key = getIntermediateKey(hand, community_cards);
-            vector<uint8_t> state_indep_canonical_cards =
+            const HandAndCommunityCards state_indep_canonical_cards =
                 CanonicalFormCards::cardsToCanonicalForm(
-                    all_cards, CanonicalFormCards::CanonicalFormType::STAGE_INDEPENDENT
+                    span<const uint8_t>(all_cards.data(), n_all_cards),
+                    CanonicalFormCards::CanonicalFormType::STAGE_INDEPENDENT
                 );
             uint64_t state_indep_canonical_id =
-                CanonicalFormCards::getCardsFormId(state_indep_canonical_cards);
+                CanonicalFormCards::getCardsFormId(
+                    state_indep_canonical_cards.data(), state_indep_canonical_cards.size()
+                );
             insertCanonicalMapping(
                 stage,
                 interm_key,
@@ -245,8 +249,10 @@ void SinglePlayerCanonCache::precompute(
         for (size_t ci = 0; ci < extra_cc_combs.size(); ci++) {
             const vector<uint8_t>& extra_cc = extra_cc_combs[ci];
 
-            vector<uint8_t> community_cards(n_fixed_cc + n_extra_cards);
-            vector<uint8_t> all_cards(2 + n_fixed_cc + n_extra_cards);
+            array<uint8_t, 5> community_cards{};
+            array<uint8_t, 7> all_cards{};
+            const size_t n_community = n_fixed_cc + n_extra_cards;
+            const size_t n_all_cards = 2 + n_community;
             for (size_t i = 0; i < n_fixed_cc; i++) {
                 all_cards[i + 2] = sorted_flop_community_cards[i];
                 community_cards[i] = sorted_flop_community_cards[i];
@@ -255,6 +261,10 @@ void SinglePlayerCanonCache::precompute(
                 all_cards[i + 2 + n_fixed_cc] = extra_cc[i];
                 community_cards[i + n_fixed_cc] = extra_cc[i];
             }
+            
+            span<const uint8_t> community_cards_span(
+                community_cards.data(), n_community
+            );
 
             const size_t base = ci * stride;
             for (size_t hi = 0; hi < hands.size(); hi++) {
@@ -264,10 +274,11 @@ void SinglePlayerCanonCache::precompute(
                 all_cards[0] = hand[0];
                 all_cards[1] = hand[1];
 
-                uint64_t interm_key = getIntermediateKey(hand, community_cards);
-                vector<uint8_t> state_indep_canonical_cards =
+                uint64_t interm_key = getIntermediateKey(hand, community_cards_span);
+                const HandAndCommunityCards state_indep_canonical_cards =
                     CanonicalFormCards::cardsToCanonicalForm(
-                        all_cards, CanonicalFormCards::CanonicalFormType::STAGE_INDEPENDENT
+                        span<const uint8_t>(all_cards.data(), n_all_cards),
+                        CanonicalFormCards::CanonicalFormType::STAGE_INDEPENDENT
                     );
                 uint64_t state_indep_canonical_id =
                     CanonicalFormCards::getCardsFormId(
@@ -279,7 +290,7 @@ void SinglePlayerCanonCache::precompute(
             }
         }
 
-        IdMap& dst = getIdMap(stage);
+        IdMap& dst = getMutableIdMap(stage);
         dst.reserve(dst.size() + total_slots);
         for (size_t i = 0; i < total_slots; i++) {
             if (keys[i] == k_empty_key) { continue; }
@@ -438,45 +449,4 @@ SinglePlayerCanonCache::StageValues SinglePlayerCanonCache::getIntermKeysObserve
     }
 
     return keys;
-}
-
-
-// ================================================================================================
-// CardsClusterKeyFromCanonCache
-// ================================================================================================
-
-CardsClusterKeyFromCanonCache::CardsClusterKeyFromCanonCache(
-    shared_ptr<const CardsClusterMap> cards_cluster_map,
-    shared_ptr<const SinglePlayerCanonCache> single_player_canon_cache
-) :
-    cards_cluster_map_(std::move(cards_cluster_map)),
-    single_player_canon_cache_(std::move(single_player_canon_cache))
-{}
-
-CardsClusterKey CardsClusterKeyFromCanonCache::getClusterCardsKey(
-    const Hand& hand, span<const uint8_t> community_cards
-) const {
-    bool skip_preflop = true;
-    SinglePlayerCanonCache::StageValues canonical_ids =
-        single_player_canon_cache_->getCanonicalIdsObservedStages(
-            hand, community_cards, skip_preflop
-        );
-
-    // hand is a special case
-    // TODO check if dealing with it separately is actually faster
-
-    array<uint32_t, N_BETTING_STAGES> clusters{};
-    uint8_t n_clusters = 0;
-
-    uint32_t preflop_cluster = cards_cluster_map_->getPreflopCluster(hand);
-    clusters[n_clusters++] = preflop_cluster;
-
-    Stage last_stage = stageFromNCommunityCards(community_cards.size());
-    for (Stage s = Stage::FLOP; s <= last_stage; s = Stage(s + 1)) {
-        size_t i = size_t(s) - 1;
-        clusters[n_clusters++] = cards_cluster_map_->getClusterByKey(
-            s, canonical_ids.stage_values[i]
-        );
-    }
-    return CardsClusterKey(span<const uint32_t>(clusters.data(), n_clusters));
 }

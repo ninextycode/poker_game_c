@@ -42,9 +42,10 @@ constexpr size_t k_turn_record_bytes = static_cast<size_t>(2 * k_n_players + k_n
 
 /** Canonical packed row: h1[2], h2[2], board[4] after STAGE_INDEPENDENT relabel (same as count_player_states filter). */
 array<uint8_t, 8> canonical_hu_turn_record(const Hand& h1, const Hand& h2, const vector<uint8_t>& board4) {
+    const Hand hu_hands[2] = {h1, h2};
     const auto canon = CanonicalFormCards::handsAndBoardToCanonical(
-        {h1, h2},
-        board4,
+        span<const Hand>(hu_hands),
+        span<const uint8_t>(board4),
         CanonicalFormCards::CanonicalFormType::STAGE_INDEPENDENT
     );
     if (canon.hands.size() != 2 || canon.community_cards.size() != 4) {

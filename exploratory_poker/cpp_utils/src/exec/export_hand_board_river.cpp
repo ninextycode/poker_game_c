@@ -1,6 +1,9 @@
 #include "high_level_utils.h"
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
+#include <span>
 #include <vector>
 #include <iostream>
 #include <fstream>
@@ -40,20 +43,21 @@ int main(int argc, char** argv) {
         vector<vector<uint8_t>> filtered_boards;
         filtered_boards.reserve(board_combinations.size() / 4);
         for (const auto& board : board_combinations) {
-            vector<uint8_t> hand_board = {
+            array<uint8_t, 7> hand_board{
                 hero_hand[0], hero_hand[1], board[0], board[1], board[2], board[3], board[4]
             };
+            const span<const uint8_t> hand_board_span = hand_board;
             
             // find largest suit
             uint8_t max_suit = 0;
-            for (size_t j = 0; j < hand_board.size(); j++) {
-                uint8_t suit = hand_board[j] % 4;
+            for (uint8_t card : hand_board_span) {
+                uint8_t suit = card % 4;
                 if (suit > max_suit) max_suit = suit;
             }
             // check all suits smaller than max_suit are present
             bool suits_present[4] = {false, false, false, false};
-            for (size_t j = 0; j < hand_board.size(); j++) {
-                suits_present[hand_board[j] % 4] = true;
+            for (uint8_t card : hand_board_span) {
+                suits_present[card % 4] = true;
             }
             bool skip = false;
             for (uint8_t s = 0; s < max_suit; s++) {
@@ -61,8 +65,11 @@ int main(int argc, char** argv) {
             }
             if (skip) continue;
 
-            vector<uint8_t> canonical_hand_board = CanonicalFormCards::cardsToCanonicalForm(hand_board);
-            if (canonical_hand_board != hand_board) continue;
+            const HandAndCommunityCards canonical_hand_board =
+                CanonicalFormCards::cardsToCanonicalForm(hand_board_span);
+            if (!ranges::equal(canonical_hand_board.span(), hand_board_span)) {
+                continue;
+            }
 
             filtered_boards.push_back(board);
         }

@@ -4,6 +4,7 @@
 #include "hand_data/stage.h"
 #include "solver/misc_utils/live_players_idx.h"
 #include "solver/round_cards/player_round_cards.h"
+#include "community_cards.h"
 #include <array>
 #include <cstdint>
 #include <vector>
@@ -42,13 +43,12 @@ class RoundCards {
         bool isStageSet(Stage stage) const;
         bool cardsSetUpToStage(Stage stage, int player_idx) const;
 
-        vector<uint8_t> getCards(Stage stage, int player_idx) const;
         const Hand& getPlayerHand(int player_idx) const;
         
-        vector<uint8_t> getCommunityCards(Stage stage) const;
+        CommunityCards getCommunityCards(Stage stage) const;
         const vector<uint8_t>& getCommunityCards() const;
 
-        vector<uint8_t> getFlop() const;
+        CommunityCards getFlop() const;
         uint8_t getTurn() const;
         uint8_t getRiver() const;
 
@@ -56,8 +56,8 @@ class RoundCards {
 
         const LivePlayersIdx& alivePlayersIdx() const { return alive_idx_; }
 
-        const vector<uint8_t>& getStageIndepCanonicalCards(Stage stage, int player_idx) const;
-        const vector<uint8_t>& getStageDepCanonicalCards(Stage stage, int player_idx) const;
+        const HandAndCommunityCards& getStageIndepCanonicalCards(Stage stage, int player_idx) const;
+        const HandAndCommunityCards& getStageDepCanonicalCards(Stage stage, int player_idx) const;
 
         static constexpr uint64_t NOT_SET_ID = PlayerRoundCards::NOT_SET_ID;
 

@@ -120,9 +120,12 @@ inline uint64_t canonicalValueForDeal(
         if (hands.size() != 1) {
             throw invalid_argument("canonical_map: single-hand kind requires exactly one hand");
         }
-        vector<uint8_t> all_cards{hands[0][0], hands[0][1]};
-        all_cards.insert(all_cards.end(), community_cards.begin(), community_cards.end());
-        return CanonicalFormCards::getCardsFormId(all_cards.data(), all_cards.size());
+        array<uint8_t, 7> all_cards{};
+        const size_t n_cards = 2 + community_cards.size();
+        all_cards[0] = hands[0][0];
+        all_cards[1] = hands[0][1];
+        copy(community_cards.begin(), community_cards.end(), all_cards.begin() + 2);
+        return CanonicalFormCards::getCardsFormId(all_cards.data(), n_cards);
     }
     const auto form_type = detail::formTypeForKind(kind);
     return CanonicalFormCards::handsAndBoardToCanonical(hands, community_cards, form_type).form_id;

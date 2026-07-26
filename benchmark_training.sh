@@ -60,6 +60,7 @@ else
 fi
 STACK=${STACK:-20}
 THREADS=${THREADS:-16}
+SEED=${SEED:-1}
 PROFILE_ROOT=${PROFILE_ROOT:-profiles}
 CLEAN_RUNS=${CLEAN_RUNS:-3}
 
@@ -78,9 +79,7 @@ if [[ ! -x /usr/bin/time ]]; then
     exit 1
 fi
 
-if [[ ! -f "$BUILD_DIR/CMakeCache.txt" ]]; then
-    cmake -S . -B "$BUILD_DIR" -DCMAKE_BUILD_TYPE:STRING=Release
-fi
+cmake -S . -B "$BUILD_DIR" -DCMAKE_BUILD_TYPE:STRING=Release
 
 cmake --build "$BUILD_DIR" \
     --target hollow_mccfr_track_postflop_solver_exec \
@@ -113,6 +112,7 @@ COMMON_ARGS=(
     --clusters "$CLUSTERS"
     --mp
     --equity-data "$EQUITY_DATA"
+    --seed "$SEED"
 )
 
 PERF_ARGS=(
@@ -131,6 +131,7 @@ PERF_ARGS=(
     echo "clusters=$CLUSTERS"
     echo "equity_data=$EQUITY_DATA"
     echo "clean_runs=$CLEAN_RUNS"
+    echo "seed=$SEED"
     printf "command="
     printf "%q " "$BIN" "${PERF_ARGS[@]}"
     printf "\n"

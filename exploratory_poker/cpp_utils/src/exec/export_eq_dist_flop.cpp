@@ -1,8 +1,10 @@
 #include "high_level_utils.h"
 #include "round_view/canonical_form_cards.h"
 #include "ompeval/CardRange.h"
+#include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <span>
 #include <vector>
 #include <iostream>
 #include <fstream>
@@ -65,11 +67,13 @@ int main(int argc, char** argv) {
             if (skip) continue;
 
             // check if hand_board is canonical, skip if not
-            vector<uint8_t> hand_board_vec(hand_board, hand_board + 5);
-            vector<uint8_t> canonical_hand_board = CanonicalFormCards::cardsToCanonicalForm(
-                hand_board_vec, CanonicalFormCards::CanonicalFormType::STAGE_INDEPENDENT
+            const span<const uint8_t> hand_board_span(hand_board, 5);
+            const HandAndCommunityCards canonical_hand_board = CanonicalFormCards::cardsToCanonicalForm(
+                hand_board_span, CanonicalFormCards::CanonicalFormType::STAGE_INDEPENDENT
             );
-            if (canonical_hand_board != hand_board_vec) continue;
+            if (!ranges::equal(canonical_hand_board.span(), hand_board_span)) {
+                continue;
+            }
 
             filtered_boards.push_back(board);
         }

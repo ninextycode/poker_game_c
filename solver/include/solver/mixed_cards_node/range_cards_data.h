@@ -34,7 +34,7 @@ public:
 private:
     /** `getCardsFormId` on observed hole+board → cached `getCardsFormId` after STAGE_DEPENDENT canon (not `cardsToKey`). */
     static uint64_t sdCanonIdFromCards(
-        vector<uint8_t> cards,
+        span<const uint8_t> cards,
         mutex& raw_to_sd_mu,
         gtl::flat_hash_map<uint64_t, uint64_t>& raw_id_to_sd_canon_id
     );
@@ -73,14 +73,20 @@ class TwoPlayerEquityMap : public IEquityMap {
 public:
     TwoPlayerEquityMap() = default;
 
-    double calculateEquityFirstPlayer(
-        const Hand& first_player,
-        span<const Hand> opponents,
+    double getEquity(
+        span<const Hand> hands,
+        span<const uint8_t> community_cards,
+        size_t player_index
+    ) const override;
+
+    vector<double> getEquity(
+        span<const Hand> hands,
         span<const uint8_t> community_cards
     ) const override;
 
-    vector<double> calculateEquity(
-        span<const Hand> hands,
+    double getEquityFirstPlayer(
+        const Hand& first_player,
+        const Hand& second_player,
         span<const uint8_t> community_cards
     ) const override;
     

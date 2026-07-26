@@ -1,8 +1,8 @@
 # Parallel Hollow MCCFR Performance Improvement Plan
 
-Status: Phase 2.5 deal-owned worker refinement baselined; Phase 3 in progress; Phase 5.5 slab-backed bucket design added 2026-07-17  
-Reference date: 2026-07-05  
-Primary workload: `solver/src/exec/hollow/mccfr_track_postflop.cpp` using `ParallelHollowMCCFR`  
+Status: Phase 4, Phase 5, and Phase 5.5 implemented, benchmarked, and correctness-closed; Phase 6 (persistent OpenMP region) is the immediate next step; Phase 8 packed-key legacy snapshot compatibility remains partial early work, while slab work is unstarted. Sequencing decision 2026-07-26: Phases 6 → 7 run before Phase 8 as mechanism validation against map-backed buckets, with tuning decisions provisional until a post-Phase-8 re-tune (§13.0, §14.0). Determinism decision 2026-07-26: bitwise-deterministic differential acceptance is dropped; phase validation moves to component tests plus exploitability evaluation (§19, protocol TBD)
+Reference date: 2026-07-26
+Primary workload: `solver/src/exec/hollow/mccfr_track_postflop.cpp` using `ParallelHollowMCCFR`
 Language standard: C++23
 
 ## 0. Implementation todo list
@@ -18,9 +18,9 @@ Track status here as work lands. `[~]` = in progress, `[x]` = done, `[ ]` = not 
 | 0.2 | Fix `RegretData::accumulateRegretDelta()` cache invalidation        | [x]    | §7.2; cache subsequently removed by Phase 3 task 3.9                              |
 | 0.3 | Execute exactly the requested work-unit count (partial final batch) | [x]    | §7.3; now measured in complete deal samples                                       |
 | 0.4 | Replace `preflop_hands_index_` with `sample_cursor_`                | [x]    | §7.4                                                                              |
-| 0.5 | Add `run()`-only timing in the postflop executable                  | [x]    | §6.4, §22                                                                         |
-| 0.6 | Direct regression tests against production code                     | [~]    | §16.1; direct `RegretData` delta/normalization tests retained                     |
-| 0.7 | Rebuild Release and capture corrected passive baseline              | [x]    | §6, §22; captured with Phase 1 run in `profiles/hollow-postflop-20260701-231056/` |
+| 0.5 | Add `run()`-only timing in the postflop executable                  | [x]    | §6.4, §23                                                                         |
+| 0.6 | Direct regression tests against production code                     | [~]    | §17.1; direct `RegretData` delta/normalization tests retained                     |
+| 0.7 | Rebuild Release and capture corrected passive baseline              | [x]    | §6, §23; captured with Phase 1 run in `profiles/hollow-postflop-20260701-231056/` |
 
 
 
@@ -79,14 +79,14 @@ Track status here as work lands. `[~]` = in progress, `[x]` = done, `[ ]` = not 
 
 | #   | Task                                                                  | Status | Notes  |
 | --- | --------------------------------------------------------------------- | ------ | ------ |
-| 3.1 | Prove update-key uniqueness across every target traversal in one deal | [ ]    | §10.2  |
-| 3.2 | Replace each worker's per-deal hash map with a reusable record pool    | [ ]    | §10.1  |
-| 3.3 | Reduce worker-owned record spans without a `shared_ptr` map handoff    | [ ]    | §10.3  |
-| 3.4 | Preserve per-deal aggregation boundaries and deal reduction order      | [ ]    | §10.4  |
-| 3.5 | Instrument duplicates, record-pool growth, and reduction time          | [ ]    | §10.6  |
-| 3.6 | Benchmark the record refactor independently against Phase 2.5          | [ ]    | §10.6  |
-| 3.7 | Rewrite `EquityCalc` hot APIs around spans and clean up use            | [ ]    | §10.7  |
-| 3.8 | Optimize and integrate `LivePlayersIdx` into MCCFR workers             | [ ]    | §10.8  |
+| 3.1 | Prove update-key uniqueness across every target traversal in one deal | [~]    | §10.2; debug duplicate assertions exist, deterministic acceptance still needed |
+| 3.2 | Replace each worker's per-deal hash map with a reusable record pool    | [x]    | §10.1; worker owns `vector<UpdateRecord>` plus logical record count |
+| 3.3 | Reduce worker-owned record spans without a `shared_ptr` map handoff    | [x]    | §10.3; coordinator reduces `span<const UpdateRecord>` before worker reuse |
+| 3.4 | Preserve per-deal aggregation boundaries and deal reduction order      | [x]    | §10.4; one deal per worker per cycle, spans reduced in cycle order |
+| 3.5 | Instrument duplicates, record-pool growth, and reduction time          | [~]    | §10.6; duplicate debug check and run stats exist; growth counters still missing |
+| 3.6 | Benchmark the record refactor independently against Phase 2.5          | [~]    | §10.6; July 12 rows captured, but isolated attribution remains incomplete |
+| 3.7 | Rewrite `EquityCalc` hot APIs around spans and clean up use            | [x]    | Delivered in Phase 5.5 (§12.7); background in §10.7 |
+| 3.8 | Optimize and integrate `LivePlayersIdx` into MCCFR workers             | [~]    | §10.8; solver owns topology and workers use it, dense hot-path cleanup remains |
 | 3.9 | Trim `RegretData` to its two persistent sum vectors                    | [x]    | §10.9  |
 
 
@@ -101,7 +101,7 @@ Track status here as work lands. `[~]` = in progress, `[x]` = done, `[ ]` = not 
 | --- | ------------------------------------------ | ------ | ----- |
 | 4.1 | `array<uint32_t,4>` + observed-stage count | [x]    | §11.1; already present before Phase 4 work began |
 | 4.2 | Fixed canonical intermediate arrays        | [x]    | §11.5 |
-| 4.3 | Snapshot compatibility tests               | [x]    | §11.4 |
+| 4.3 | Snapshot compatibility tests               | [x]    | §11.4; historical array representation, with the later packed-key contract tracked by Phase 8 |
 
 
 
@@ -117,17 +117,18 @@ Track status here as work lands. `[~]` = in progress, `[x]` = done, `[ ]` = not 
 
 
 
-### Phase 5.5 — slab-backed action buckets
+### Phase 5.5 — equity/canonical span and fixed-buffer cleanup
 
 
 | #     | Task                                                       | Status | Notes   |
 | ----- | ---------------------------------------------------------- | ------ | ------- |
-| 5.5.1 | Assert per-bucket homogeneity invariants at registry build | [ ]    | §12.7.1 |
-| 5.5.2 | Packed 128-bit `CardsClusterKey` with observed-stage bits  | [ ]    | §12.7.2 |
-| 5.5.3 | Per-bucket regret slabs with cards-key slot maps           | [ ]    | §12.7.3 |
-| 5.5.4 | Slot hints in update records                               | [ ]    | §12.7.4 |
-| 5.5.5 | Snapshot round-trip through packed keys and slabs          | [ ]    | §12.7.5 |
-| 5.5.6 | Isolated equal-work benchmark                              | [ ]    | §12.7.6 |
+| 5.5.1 | Direct HU scalar equity map API                            | [x]    | §12.7.1; `IEquityMap::getEquityFirstPlayer` |
+| 5.5.2 | Stage-free terminal equity and worker-owned lazy HU values | [x]    | §12.7.2; one immutable value lookup per reached stage and deal |
+| 5.5.3 | `EquityCalc` scalar fallbacks and output-span helper       | [x]    | §12.7.3; `getEquityInto`, scalar fallbacks; `test_equity_calc_span.cpp` |
+| 5.5.4 | Fixed-buffer `EquityPrecompute` lookup packing             | [x]    | §12.7.4; `array<uint8_t, 8>` pack in lookup |
+| 5.5.5 | `FirstPlayerEquityCache` fixed board-prefix precompute     | [x]    | §12.7.5; `BoardPrefix`; fixed river returns without caching; combo enumeration remains precompute-only |
+| 5.5.6 | `CanonicalFormCardsT` span/fixed-buffer overloads          | [x]    | §12.7.6; `HandAndCommunityCards` returns, span inputs, fast indep/dep paths, `cardsToCanonicalFormViaBlockLoop` reference |
+| 5.5.7 | Correctness closure and equal-work benchmark                | [x]    | §12.7.7; performance gate accepted at 6.138 s median / 815k targets/s; focused tests closed 2026-07-23 |
 
 
 
@@ -137,9 +138,10 @@ Track status here as work lands. `[~]` = in progress, `[x]` = done, `[ ]` = not 
 
 | #   | Task                                       | Status | Notes |
 | --- | ------------------------------------------ | ------ | ----- |
+| 6.0 | Reduction-vs-traversal timing split and batch counters | [ ] | §13.0, §18; prerequisite for Phase 6 acceptance and the Phase 7 gate |
 | 6.1 | Persistent `omp parallel` region           | [ ]    | §13.1 |
-| 6.2 | Configurable `samples_per_worker_per_sync` | [ ]    | §13.2 |
-| 6.3 | Convergence vs batch-size evaluation       | [ ]    | §13.2 |
+| 6.2 | Configurable `samples_per_worker_per_sync` | [ ]    | §13.2; exploratory sweep only |
+| 6.3 | Convergence vs batch-size evaluation       | [ ]    | §13.2; default change deferred until after Phase 8 re-tune |
 
 
 
@@ -149,9 +151,25 @@ Track status here as work lands. `[~]` = in progress, `[x]` = done, `[ ]` = not 
 
 | #   | Task                                    | Status | Notes |
 | --- | --------------------------------------- | ------ | ----- |
-| 7.1 | Partition update records by shard       | [ ]    | §14.3 |
-| 7.2 | One-writer-per-shard parallel reduction | [ ]    | §14.3 |
+| 7.0 | Measure serial-reduction share at the current baseline | [ ] | §14.0; gate — defer the phase if the share is small |
+| 7.1 | Partition update records by shard (bucket-based) | [ ] | §14.2, §14.3 |
+| 7.2 | One-writer-per-shard parallel reduction behind a narrow accumulate boundary | [ ] | §14.0, §14.3 |
 | 7.3 | Preserve same-key clamping semantics    | [ ]    | §14.4 |
+
+
+
+
+### Phase 8 — slab-backed action buckets
+
+
+| #   | Task                                                       | Status | Notes   |
+| --- | ---------------------------------------------------------- | ------ | ------- |
+| 8.1 | Assert per-bucket homogeneity invariants at registry build | [ ]    | §15.7.1 |
+| 8.2 | Packed 128-bit `CardsClusterKey` with observed-stage bits  | [~]    | §15.7.2; representation landed early; empty-key validation and snapshot contract remain |
+| 8.3 | Per-bucket regret slabs with cards-key slot maps           | [ ]    | §15.7.3 |
+| 8.4 | Slot hints in update records                               | [ ]    | §15.7.4 |
+| 8.5 | Snapshot round-trip through packed keys and slabs          | [ ]    | §15.7.5 |
+| 8.6 | Isolated equal-work benchmark                              | [ ]    | §15.7.6 |
 
 
 
@@ -529,7 +547,7 @@ Compare like-for-like using flat overhead (self) symbols. Phase 2 numbers from `
 - `CardsClusterKey::operator==()` and `memcmp` rose in *share* (now ~5.4% + ~6.2%) because CFR hash-map lookups still compare full cluster keys on every frame initialization.
 - Cluster map stage lookups (`getRiverClusterByKey`, `getTurnClusterByKey`) remain ~5% combined.
 - Per-traversal update-map insertion (`getOrCreateUpdate`, `prepare_insert`) still visible (~2% combined).
-- Cache hit/miss counters not yet instrumented (§17); acceptance inferred from profile shape only.
+- Cache hit/miss counters not yet instrumented (§18); acceptance inferred from profile shape only.
 
 **Next optimization priority (Phase 3):** append-only per-deal update records (§10) to remove the worker's per-deal hash-map work, then fixed-storage `CardsClusterKey` (§11) to cut equality and copy cost on CFR lookups.
 
@@ -1258,7 +1276,7 @@ Working performance target: another 15–30% reduction in training-only time rel
 | Allocator share decrease                                    | no longer dominates to same degree      | 34.9% → ~26.8% flat                                     | met              |
 
 
-Phase 2 is accepted on throughput and targeted hotspot removals. Remaining work: instrumentation (§17), deterministic regression (§16.3), then Phase 3 update records and Phase 4 compact keys.
+Phase 2 is accepted on throughput and targeted hotspot removals. Remaining work: instrumentation (§18), deterministic regression (§17.3), then Phase 3 update records and Phase 4 compact keys.
 
 ### 9.8 Phase 2.5 refinement overview
 
@@ -1284,8 +1302,9 @@ Phase 2.5 changed the worker unit from one target traversal to one complete deal
 
 ```cpp
 struct UpdateRecord {
-    SKey key;
-    MCCFRUpdate update;
+    ActionId action_id;
+    CardsClusterKey cards_key;
+    StrategyDelta update;
 };
 
 vector<UpdateRecord> update_records_;
@@ -1297,7 +1316,8 @@ Append one record whenever an active-player frame is finalized. The worker expos
 Do not assume that `vector::clear()` solves allocation churn. It retains the outer vector allocation but destroys every record's heap-backed key and delta vectors. Prefer a logical-size record pool:
 
 - reuse `update_records_[n_update_records_]` when the slot already exists;
-- move the completed frame key into the slot;
+- move the completed frame's `CardsClusterKey` into the slot while retaining the
+  dense `ActionId`;
 - resize/fill the two delta arrays without releasing their capacity;
 - increment the logical count;
 - reset only `n_update_records_` at the start of the next deal.
@@ -1309,7 +1329,7 @@ Benefits:
 - contiguous iteration during reduction;
 - no per-deal hash-table allocation, probing, hashing, or equality;
 - no `shared_ptr<UpdateData>` allocation or ownership transfer;
-- the frame key can be moved into the record after its CFR lookup;
+- the frame's card key can be moved into the record after the CFR lookup;
 - records can later be partitioned efficiently for parallel reduction.
 
 
@@ -1381,9 +1401,17 @@ Record order inside a deal is irrelevant only after proving all emitted keys are
 
 ### 10.5 Moving records into global storage
 
-An append-only record permits moving a completed frame key into the record and, when an infoset is new, moving it again into the global map. Keys inside the current per-deal hash map are const and generally cannot be moved out without node extraction.
+An append-only record permits moving a completed frame's `CardsClusterKey` into
+the record. After Phase 5, the global storage key is split: the `ActionId`
+selects an action bucket and the `CardsClusterKey` indexes that bucket. Keys
+inside the old per-deal hash map were const and generally could not be moved out
+without node extraction.
 
-Use `try_emplace(std::move(record.key), n_actions)` only after confirming the actual GTL map implementation does not consume the key when insertion fails. The failed-insertion path still needs the record key long enough to finish reduction and reset/reuse the slot safely.
+If `BucketedCFRData::tryEmplaceRegret()` later gains an rvalue overload for
+new-card-key insertion, use it only after confirming the actual GTL map
+implementation does not consume the key when insertion fails. The
+failed-insertion path still needs the record key long enough to finish reduction
+and reset/reuse the slot safely.
 
 
 
@@ -1410,19 +1438,189 @@ The 5M-deal / 10M-target profile is a scaling check, not the primary equal-work 
 
 
 
-### 10.7 Rewrite and clean up `EquityCalc` span usage
+### 10.7 `EquityCalc` span cleanup background
 
-Rewrite the non-owning `EquityCalc` inputs around views rather than temporary containers:
+This cleanup is now owned by Phase 5.5 (§12.7). The first span migration is already visible in the hot interfaces: `EquityCalc`,
+`FirstPlayerEquityCache`, `IEquityMap`, and terminal-node EV methods accept
+`span<const uint8_t>` board inputs. The remaining work is therefore not a broad
+signature rewrite; it is an audit of the allocation seams that still build
+temporary vectors around those span-shaped APIs.
 
-- use `span<const uint8_t>` for community-card and board-prefix inputs;
-- use `span<const Hand>` where hand/opponent collections are only observed;
-- retain vector overloads only at compatibility boundaries where callers genuinely own vectors;
-- remove vector construction currently used solely to call an equity method;
-- audit `EquityCache`, equity precomputation, terminal-node evaluation, and executable call sites for redundant copies or inconsistent overload selection;
-- keep scalar player-equity methods on the traversal hot path;
-- add one focused vector-versus-span result-equivalence test before deleting compatibility paths.
+Keep the boundary explicit:
 
-This is a signature and ownership cleanup, not a change to equity algorithms or stored equity formats. Measure it separately from any future evaluator or cache-layout rewrite.
+- hot training traversal must prefer scalar heads-up equity and avoid temporary
+  `vector<Hand>` / `vector<double>` / board copies;
+- precompute/startup code may allocate, but should use fixed board-prefix
+  storage where it already immediately converts vectors into arrays;
+- executable/debug tools may keep convenience vectors unless they share hot
+  library helpers.
+
+#### 10.7.1 Add a direct heads-up scalar equity interface
+
+`IEquityMap::getEquityFirstPlayer(first_player, span<Hand> opponents, board)`
+is general-ish, but the hot postflop solver is heads-up and only needs one
+opponent. Add a direct two-hand overload:
+
+```cpp
+virtual double getEquityFirstPlayer(
+    const Hand& first_player,
+    const Hand& second_player,
+    span<const uint8_t> community_cards
+) const = 0;
+```
+
+Then keep the existing opponent-span overload as a small compatibility wrapper
+that validates `opponents.size() == 1` and forwards to the scalar overload.
+Implement the scalar override in `FirstPlayerEquityCache` by forwarding to its
+existing `getFirstPlayerEquity(hand0, hand1, board)` path.
+
+#### 10.7.2 Use scalar heads-up EV in terminal nodes
+
+`HollowTerminalNodePotEquity::getPlayerEV(...)` still builds a temporary
+`vector<Hand>` for every contested pot and asks the equity map for a
+`vector<double>`, even when the pot is heads-up and only one player's EV is
+needed.
+
+Add a two-player fast path:
+
+1. confirm the target player is one of the two pot players;
+2. identify the opponent seat;
+3. validate both seat hands are present;
+4. call the scalar `getEquityFirstPlayer(target_hand, opponent_hand, board)`;
+5. add `equity * pot.amount` directly.
+
+Retain the existing generic `getEquity(span<Hand>, board)` fallback for
+multiway pots. Do not remove the vector-returning API in this slice; make the
+heads-up hot path stop using it.
+
+#### 10.7.3 Add scalar fallback helpers inside `EquityCalc`
+
+The precomputed tables normally handle preflop/flop/turn HU lookup. When a table
+is missing, the scalar methods currently fall back through vector-returning
+generic paths such as:
+
+```cpp
+const Hand hu_hands[2] = {hand_1, hand_2};
+return getEquityTurn(hu_hands, community_cards)[0];
+```
+
+Add private scalar fallback helpers instead:
+
+- preflop/flop fallback through the ompeval enumeration path, returning only
+  player 0's result;
+- turn fallback that enumerates river cards and accumulates a scalar HU result;
+- river already has a scalar direct evaluator and should remain the canonical
+  no-allocation river path.
+
+This mostly protects future benchmark configurations where a precompute table is
+disabled or unavailable.
+
+#### 10.7.4 Add an output-span generic equity helper
+
+Introduce an optional internal form:
+
+```cpp
+void getEquityInto(
+    span<const Hand> hands,
+    span<const uint8_t> community_cards,
+    span<double> output
+) const;
+```
+
+Then keep the public vector-returning method as a convenience wrapper:
+
+```cpp
+vector<double> getEquity(...) const {
+    vector<double> out(hands.size());
+    getEquityInto(hands, community_cards, out);
+    return out;
+}
+```
+
+This lets future multiway callers reuse caller-owned storage without forcing a
+large call-site migration in the same patch.
+
+#### 10.7.5 Remove small internal vector churn
+
+Clean the obvious fixed-size/vector churn in `EquityCalc` implementation:
+
+- reserve or pre-size `ompeval::CardRange` storage in `getEquityPreTurn`;
+- move `vector<uint16_t> ranks` allocation out of the inner river-card loop in
+  `getEquityTurn`, or specialize the HU fallback and leave generic multiway
+  code simple;
+- pre-size `ranks` in `getEquityRiver`;
+- avoid vector construction when an array/span view is enough.
+
+This is hygiene unless profiling shows the non-precomputed fallback path is
+active in the benchmark.
+
+#### 10.7.6 Replace packed-vector lookup in `EquityPrecompute`
+
+`EquityPrecompute::getFirstPlayerEquity()` has a maximum packed key length of
+eight cards for the preflop/flop/turn tables. Replace temporary
+`vector<uint8_t> packed` with fixed storage such as:
+
+```cpp
+array<uint8_t, 8> packed{};
+size_t pack_n = 4 + community_cards.size();
+```
+
+Call `CanonicalFormCards::getCardsFormId(packed.data(), pack_n)` directly. Keep
+the broader canonicalization call unchanged in the first patch if it still
+requires vector inputs; adding span overloads to `CanonicalFormCards` is a
+separate game-model cleanup because it has wider call-site impact.
+
+#### 10.7.7 Convert equity-cache precompute board plumbing
+
+`FirstPlayerEquityCache::precomputeStageBoards()` already stores each work item
+as:
+
+```cpp
+array<uint8_t, 5> board{};
+uint8_t n_board = 0;
+```
+
+Move that representation one step earlier. Replace `vector<vector<uint8_t>>`
+board plumbing with a small local board-prefix type:
+
+```cpp
+struct BoardPrefix {
+    array<uint8_t, 5> cards{};
+    uint8_t n_cards = 0;
+};
+```
+
+Then generate precompute boards directly as `BoardPrefix` objects and pass
+`span<const BoardPrefix>` or `const vector<BoardPrefix>&` into
+`precomputeStageBoards()`. This removes the adapter overload
+`computeEquityEntry(..., const vector<uint8_t>&)` and avoids creating board
+vectors only to copy them into arrays.
+
+#### 10.7.8 Audit and acceptance
+
+After implementation, search for remaining equity-shaped temporary containers
+and classify them:
+
+- traversal hot path: remove or justify;
+- precompute/startup: acceptable if fixed-buffer conversion would not simplify
+  the code;
+- executable/debug tooling: leave alone unless it calls shared hot helpers.
+
+Acceptance for this slice:
+
+- Release build passes;
+- one focused equity equivalence test compares the scalar heads-up path against
+  the existing vector-returning path for preflop/flop/turn/river boards;
+- snapshot and existing equity-cache correctness tests still pass where present;
+- profile/benchmark records `ParallelHollowMCCFR::run()` separately;
+- compare `HollowTerminalNodePotEquity::getPlayerEV`,
+  `FirstPlayerEquityCache::getFirstPlayerEquity`,
+  `EquityPrecompute::getFirstPlayerEquity`, allocator symbols, and total
+  run-only time before accepting the cleanup.
+
+Expected impact is modest but useful. The cleanup should remove allocation noise
+and make later slab/batching work cleaner; it should not be expected to produce
+another Phase-2-sized jump by itself.
 
 ### 10.8 Optimize and integrate `LivePlayersIdx`
 
@@ -1461,9 +1659,11 @@ For the update-record slice:
 - workers expose non-owning record spans and no longer allocate/return `shared_ptr<UpdateData>` maps;
 - record-pool capacity stabilizes after warmup, with nested growth counters reported rather than assumed;
 - per-deal update-map `prepare_insert` disappears and allocator/hash costs decrease measurably;
-- five clean equal-work runs do not regress the 18.643-second Phase 2.5 median by more than the §18 threshold.
+- five clean equal-work runs do not regress the 18.643-second Phase 2.5 median by more than the §19 threshold.
 
-`EquityCalc` spans and `LivePlayersIdx` cleanup follow as separately measured Phase 3 slices. Their completion is not required to accept or attribute the update-record result.
+`EquityCalc` / canonical span cleanup is now tracked as Phase 5.5 (§12.7).
+`LivePlayersIdx` cleanup remains a separate open slice (§10.8). Their completion
+is not required to accept or attribute the update-record result.
 
 
 
@@ -1632,101 +1832,199 @@ Option 1 is simplest if initialization order can be changed. Option 2 preserves 
 
 
 
-### 12.7 Phase 5.5: slab-backed buckets and packed cards keys
+### 12.7 Phase 5.5: equity and canonical span/fixed-buffer cleanup
 
-Added 2026-07-17; not started. Phase 5 factored the action history out of every stored key, but the remaining storage cost is per-infoset payload: each `RegretData` owns two heap vectors, so the bucket maps reference hundreds of thousands of scattered allocations (840,511 infosets at the 10M-target run, §4.7). Reshaping lookup metadata cannot fix payload scatter. Phase 5.5 merges the payload itself into one contiguous slab per bucket and reduces the bucket map to an index over that slab.
+Phase 5.5 is a cleanup phase between action buckets and the heavier memory-layout
+work. Implementation landed 2026-07-21, with follow-up cleanup through
+2026-07-23: hot equity APIs use direct HU scalar paths and span/fixed-buffer
+helpers; the MCCFR worker owns cards, stage selection, backend access and lazy
+equity materialization; terminal EV consumes an immutable stage-free lookup.
+`CanonicalFormCardsT` returns `HandAndCommunityCards`, routes production
+canonicalization through unrolled stage-independent/dependent fast paths, and
+keeps `cardsToCanonicalFormViaBlockLoop` as the generic block-loop reference for
+consistency checks.
 
-#### 12.7.1 Per-bucket homogeneity invariants
+Remaining vector seams are intentionally deferred where they are precompute-only
+(`vector<vector<uint8_t>>` combo enumeration in canon/equity cache precompute,
+`PlayerRoundCards` stage-rebuild staging) or multiway/tooling paths. The
+equal-work performance gate and focused correctness closure in §12.7.7 are
+accepted. Use `hollow-postflop-20260723-041158` as the Phase 6 baseline.
+Packed-key snapshot migration/versioning remains tracked under partial Phase 8.
 
-The slab layout depends on two structural facts:
+The accepted measurement is a current-tree combined result, not isolated
+attribution to the original span cleanup. It also contains
+`CardsClusterKeyDirectCache`, the packed `CardsClusterKeyBytes` representation,
+and the worker-owned lazy equity lookup. Use it as the Phase 6 baseline, while
+tracking the packed-key snapshot contract separately under Phase 8.
 
-1. **Fixed action count per bucket.** The action history identifies the node, and legal actions depend on stacks, pot, and prior actions — never on hole cards. Every infoset sharing an `ActionId` therefore has the same `n_actions`.
-2. **Fixed observed-stage count per bucket.** The action history determines the betting stage, so every cards key looked up in one bucket has the same observed-stage count.
+This phase owns the detailed `EquityCalc` plan in §10.7 and extends it to
+`CanonicalFormCardsT`.
 
-Verify both while building the action registry: record `n_children` and the stage at first sight of each action key and assert equality on every repeated occurrence. A violation must be fatal at initialization; the layout below is meaningless without these invariants.
+#### 12.7.1 Direct heads-up scalar equity map API
 
-#### 12.7.2 Packed `CardsClusterKey`
-
-Replace the `array<uint32_t, 4>` + count representation (§11.1) wholesale:
-
-```cpp
-class CardsClusterKey {
-    // Lanes 0..3: preflop/flop/turn/river cluster IDs, 32 bits each.
-    // The top 4 bits of lane 3 hold the observed-stage count (1..4).
-    unsigned __int128 packed_ = 0;
-};
-```
-
-- The count must be encoded in-band: cluster ID `0` is legal, so `{preflop: 0}` and `{preflop: 0, flop: 0}` would otherwise be bit-identical.
-- The river lane is capped at 2^28 (≈268M) cluster IDs — above even a null abstraction using raw canonical river IDs, so the cap does not constrain clustering experiments.
-- Rejected alternative: bias encoding (store `id + 1`, unobserved lanes zero, count = number of nonzero lanes). It keeps full 32-bit lanes but hides an off-by-one inside every stored lane; the explicit count field is preferred.
-- Equality is one raw 128-bit compare; hashing mixes the two 64-bit halves. `gtl` does not hash `__int128` natively — supply the hash functor.
-- `getClustersOnObservedStages()` can no longer return a span into storage; it becomes a small copy-out (array + count) used only on cold paths (serialization, key construction).
-- The §9.4 eager four-stage keys become mask operations on one packed river key rather than four materialized array objects.
-
-Expected effect: `CardsClusterKey::operator==` and `memcmp` (13.1% combined flat at 5M deals, §4.7.4) disappear as symbols rather than shrink.
-
-#### 12.7.3 Slab-backed bucket layout
+Add a true heads-up scalar `IEquityMap` method:
 
 ```cpp
-struct ActionBucket {
-    uint32_t n_actions = 0;          // fixed per bucket (§12.7.1)
-    uint32_t n_observed_stages = 0;  // fixed per bucket (§12.7.1)
-    gtl::flat_hash_map<CardsClusterKey, uint32_t> slot_of;
-    vector<double> slab;
-    // Slot stride is 2 * n_actions doubles:
-    // [regret_sum[0..n), cumulative_strategy_not_norm[0..n)].
-};
+virtual double getEquityFirstPlayer(
+    const Hand& first_player,
+    const Hand& second_player,
+    span<const uint8_t> community_cards
+) const = 0;
 ```
 
-Properties:
+Keep the existing opponent-span overload as a compatibility wrapper. Implement
+the direct override in `FirstPlayerEquityCache` by forwarding to the existing
+two-hand lookup path.
 
-- slots are append-only and never deleted; slot indices are stable for the training lifetime;
-- the per-infoset `RegretData` object disappears from the training store: its two authoritative vectors (§10.9) become one slab slice, and `RegretData` remains only at serialization/compatibility boundaries;
-- accumulate/normalize helpers operate on spans into the slab; the CFR+ clamping formulas are unchanged;
-- memory per infoset drops by two vector headers plus two heap blocks with their allocator overhead, and the map value shrinks from a full `RegretData` to 4 bytes;
-- slab growth uses amortized doubling; if profiles show reallocation copy cost, switch to fixed-size chained blocks (slot → block/offset arithmetic) rather than pre-pessimizing.
+#### 12.7.2 Stage-free terminal equity and worker-owned lazy HU values
 
-#### 12.7.4 Traversal and reduction paths
+`IPlayerEquityLookup::getEquity()` does not take a stage. For each deal, the
+worker owns the two seat hands and full board, clears four
+`optional<HeadsUpPlayerEquityLookup>` slots during reset, and materializes one
+scalar HU value only when a stage is first reached. Both target-player
+traversals reuse that value. `SHOWDOWN` aliases the river slot.
 
-Traversal (read-only, unchanged phase discipline):
+`HeadsUpPlayerEquityLookup` stores only two seat IDs and the first player's
+equity; it returns that value or its complement after validating the requested
+pot pair. Terminal EV therefore has no card, stage, bitmap or equity-backend
+responsibility. Keep `DirectPlayerEquityLookup` as the fixed-stage general
+fallback outside the specialized worker path.
 
-- `slot_of.find(key)`; on a hit, normalize directly from the slab slice into frame storage (§9.6);
-- on a miss the infoset does not exist yet: use the uniform strategy and emit the update record with the packed key so reduction can create the slot.
+#### 12.7.3 `EquityCalc` scalar fallbacks and output-span helper
 
-Update records gain a slot hint:
+Remove scalar fallback paths that call vector-returning generic methods just to
+read `[0]`. Add direct preflop/flop/turn heads-up fallback helpers for
+configurations where a precompute table is missing. River already has a direct
+scalar evaluator.
 
-- store the found slot index in the record, with `UINT32_MAX` marking a miss;
-- the hint is valid at reduction because slots are append-only and mutation is confined to the reduction phase behind barriers (§14.3): an index resolved against this cycle's read-only snapshot cannot move;
-- reduction with a valid hint performs zero hashing — a direct indexed accumulate into the slab; only genuinely new infosets pay find-or-append (insert `key → n_slots`, extend the slab by one stride);
-- per-deal aggregation boundaries and same-key deal order are unchanged (§10.4, §14.4).
+Optionally add:
 
-#### 12.7.5 Serialization compatibility
+```cpp
+void getEquityInto(
+    span<const Hand> hands,
+    span<const uint8_t> community_cards,
+    span<double> output
+) const;
+```
 
-The snapshot format is untouched (§12.5): iterate `slot_of`, unpack each key into the existing count + IDs vector payload, recover the action history from `action_keys[action_id]`, and write the current `StrategyKey` payload with the slab slice as its two vectors. Loading packs each key and find-or-appends its slot. Rerun the §11.4 old-snapshot round-trip test against the packed representation.
+Then keep `vector<double> getEquity(...)` as a convenience wrapper. This
+lets future multiway callers reuse storage without forcing the whole codebase to
+migrate in one patch.
 
-#### 12.7.6 Instrumentation and isolated benchmark
+#### 12.7.4 Fixed-buffer `EquityPrecompute` lookup packing
 
-Add counters for slot-map hits/misses, hint coverage during reduction, slab growth/copy events, and slab bytes per bucket. Benchmark this slice alone against the current equal-work reference (§18) after Phase 3 records land, since slot hints ride on `UpdateRecord`. Compare direct allocator share (~26% flat, §4.7.4), `CardsClusterKey` equality symbols, reduction time, and peak resident memory.
+`EquityPrecompute::getFirstPlayerEquity()` packs at most eight cards for
+preflop/flop/turn tables. Replace temporary `vector<uint8_t> packed` with fixed
+storage and pass `packed.data(), pack_n` to
+`CanonicalFormCards::getCardsFormId`.
 
-#### 12.7.7 Interaction with later phases
+Do not force the broader canonicalization rewrite in the same patch if
+`CanonicalFormCardsT::handsAndBoardToCanonical()` still requires vector inputs;
+that is handled in §12.7.6.
 
-- Phase 6 batching is orthogonal: slot hints remain valid at any batch size because validity relies only on the traversal/reduction barrier, not on batch extent.
-- Phase 7 reducers own whole buckets, so their accumulation becomes sequential passes over contiguous slabs; see §14.2 for shard assignment.
-- After training freezes, per-bucket key sets are static and eligible for minimal-perfect-hash serving artifacts (§15.6).
+#### 12.7.5 Fixed board-prefix precompute in `FirstPlayerEquityCache`
 
-#### 12.7.8 Phase 5.5 acceptance gate
+Move the existing `array<uint8_t,5> + n_board` representation one step earlier
+in equity-cache precompute. Replace `vector<vector<uint8_t>>` board plumbing
+with a small fixed board-prefix type and pass spans or references to those
+prefixes into `precomputeStageBoards()`.
 
-- Both homogeneity assertions pass over the complete tree and registry.
-- One deterministic small run matches the Phase 5 map-backed implementation within the existing tolerance.
-- One old snapshot loads and round-trips through packed keys and slabs.
-- `CardsClusterKey::operator==` and `memcmp` are absent from the top flat profile.
-- Direct allocator share and memory per infoset fall measurably.
-- Five clean equal-work runs do not regress the §18 reference beyond its threshold.
+This removes the adapter overload
+`computeEquityEntry(..., const vector<uint8_t>&)` and avoids board vectors that
+exist only to be copied into arrays.
+
+A fixed five-card board returns before allocating or computing cache entries;
+river equity is calculated directly. The return also precedes
+`4 - n_fixed_cc`, so the remaining unsigned combination bound is valid for all
+cacheable board lengths.
+
+#### 12.7.6 `CanonicalFormCardsT` span and fixed-buffer overloads
+
+`CanonicalFormCardsT` still exposes vector-oriented helpers in several places.
+Add span/fixed-buffer overloads where doing so is local and keeps ownership
+obvious:
+
+- span input overloads for canonicalization entry points that only observe card
+  sequences;
+- fixed-output or caller-owned-output helpers for common short card layouts
+  where maximum size is known;
+- `Hand` / board span overloads for `handsAndBoardToCanonical()` so equity
+  lookup can stop materializing a `vector<uint8_t>` board just to canonicalize;
+- keep vector-returning wrappers for tests, tools, pybind, and compatibility.
+
+Do not rewrite the entire canonical subsystem in one pass. Prioritize the paths
+called from `EquityPrecompute`, `SinglePlayerCanonCache`, and the current
+training/equity profile. The acceptance criterion is reduced temporary-vector
+construction without changing canonical IDs.
+
+#### 12.7.7 Audit, tests, and current-tree benchmark
+
+After implementation, search for remaining temporary `vector<uint8_t>`,
+`vector<Hand>`, and `vector<double>` construction around:
+
+- `EquityCalc`;
+- `FirstPlayerEquityCache`;
+- `EquityPrecompute`;
+- `CanonicalFormCardsT`;
+- terminal-node EV.
+
+Classify remaining uses as hot traversal, precompute/startup, or tooling. Do not
+chase tooling-only vectors unless they call shared hot helpers.
+
+Acceptance:
+
+- [x] focused equity equivalence test comparing scalar HU and vector-returning paths
+  for preflop/flop/turn/river (`test_equity_calc_span.cpp`);
+- [x] focused canonical equivalence test comparing fast paths against generic
+  block-loop canonicalization on representative board sizes and both
+  canonicalization modes (`canonical_form_fast_path_test.cpp`,
+  `canonical_benchmark_state_indep_solver_exec`);
+- [x] an empty `CardsClusterKeyBytes` / `CardsClusterKeyArray` rejects `stage()`
+  instead of underflowing `size() - 1`;
+- [x] directly cover the worker's lazy-stage lifecycle: no calculation during
+  reset, one calculation on first access, reuse on repeated access and the
+  second target traversal, invalidation on the next deal, and
+  `SHOWDOWN`/`RIVER` slot sharing;
+- [~] current-format packed-key round-trip coverage exists; compatibility with
+  the older count-plus-cluster-vector snapshot payload is tracked by Phase 8
+  because the packed representation landed ahead of the slab work;
+- [x] one profile and three clean equal-work runs against the latest Phase 4+5
+  baseline;
+- [x] compare `HollowTerminalNodePotEquity::getPlayerEV`,
+  `EquityPrecompute::getFirstPlayerEquity`, `SinglePlayerCanonCache`, allocator
+  symbols, and total `ParallelHollowMCCFR::run()` time. Profile
+  `hollow-postflop-20260723-041158` has clean run-only times of 6.096, 6.138 and
+  6.397 s: 6.138 s median / approximately 815k target traversals per second.
+  This is 18.0% faster than Phase 4+5 repeat C (7.481 s), and user cycles fell
+  from 137.985B in the preceding lazy implementation to 135.908B. The
+  performance gate is accepted for the current combined state; see §22.
+
+Expected impact is modest but valuable. This phase should remove allocation
+noise and make Phase 8 slab work cleaner; it is not expected to deliver another
+Phase-2-sized jump.
 
 ## 13. Phase 6: persistent OpenMP region and configurable batching
 
-Only begin this phase after the corrected, lower-allocation traversal has been re-profiled.
+### 13.0 Baseline, prerequisites, and sequencing
+
+The Phase 6 equal-work reference is the 2026-07-23 combined state
+(`hollow-postflop-20260723-041158`): **6.138 s median / ~815k targets/s** for 5M
+target traversals (§19, §22). Do not compare against the 18.643 s Phase 2.5
+median; it predates the Phase 3–5.5 work.
+
+Before restructuring, add the minimum instrumentation this phase and Phase 7
+depend on (§18): a reduction-time versus traversal-time split, batch and
+partial-batch counters, and per-worker update-storage growth. Context switches
+come from `perf stat`; the passive baseline recorded ~9.38M (§4.1).
+
+Sequencing decision (2026-07-26): Phases 6 and 7 execute **before** Phase 8
+slabs, as mechanism validation against the existing map-backed action buckets.
+Validating the concurrency changes against battle-tested storage isolates
+parallel-merge bugs from layout bugs. The accepted cost is measurement
+validity, not feasibility: reduction cost, optimal shard counts, and optimal
+batch sizes all shift when Phase 8 replaces the storage layout, so tuning
+decisions made in Phases 6–7 are provisional and are re-examined after Phase 8
+(§13.2, §14.0).
 
 ### 13.1 Persistent parallel region
 
@@ -1742,7 +2040,17 @@ barrier
 repeat
 ```
 
-This removes repeated team creation and enables persistent worker storage, though barriers remain.
+Persistent worker storage already exists — Phase 2.5 stores the worker pool on
+`ParallelHollowMCCFR` and retains frames, RNG, and sampler state across `run()`
+calls — so the remaining win here is narrower than originally written: removing
+repeated team creation/teardown and the associated worker wake/sleep churn, and
+providing the phase structure that batching (§13.2) and sharded reduction (§14)
+require. Barriers remain.
+
+The region lives inside one `run()` call. Checkpointing invokes `run()`
+repeatedly, so frequent `--save-every` operation still pays one team
+construction per call; keep checkpoint cadence coarse while benchmarking this
+phase.
 
 ### 13.2 Configurable samples per synchronization
 
@@ -1773,6 +2081,11 @@ Required evaluation:
 
 Run a broader convergence comparison only before changing the default to a batch size greater than one. Exploratory performance measurements do not each require a full convergence campaign.
 
+Defer any default change — and the convergence campaign that justifies it —
+until after Phase 8: slabs shrink per-record reduction cost and therefore move
+the optimal batch size (§13.0). Sweep exploratorily now; lock in defaults after
+the re-tune.
+
 ### 13.3 Thread affinity
 
 Continue benchmarking:
@@ -1787,17 +2100,49 @@ Test physical-core counts and selected lower counts. Persistent workers make aff
 
 ### 13.4 Phase 6 acceptance gate
 
-- One deterministic batch-size-one test matches the corrected synchronous reference.
+- Batch-size-one training quality is validated per §19 (component tests plus exploitability; bitwise differential comparison dropped 2026-07-26).
+- Batch-size-one training time does not regress the 6.138 s reference (§13.0) beyond the §19 threshold.
 - Context switches fall substantially.
 - No active-spin regression.
 - Configurable larger batches are documented as algorithmic variants.
-- Default batch size changes only after a targeted multi-seed quality comparison is accepted.
+- Default batch size changes only after a targeted multi-seed quality comparison is accepted; that comparison is deferred until after the Phase 8 re-tune (§13.0, §13.2).
 
 
 
 ## 14. Phase 7: sharded synchronous reduction
 
+### 14.0 Measurement gate, scope, and map-backed caveats
 
+Phase 7 runs before Phase 8 by the sequencing decision in §13.0: it validates
+the sharded-merge mechanism (partitioning, barrier discipline, one-writer
+ownership) against the current map-backed action buckets. Its
+performance numbers are provisional until slabs land.
+
+Gate: before implementing, use the §13.0 reduction/traversal timing split to
+measure what share of the current run is serial reduction. If that share is
+small (a few percent of the 6.138 s reference), record the number and defer
+this phase; the mechanism can be validated later directly against slabs.
+
+Two map-backed caveats to design around:
+
+- **Concurrent allocation.** New-infoset inserts (`try_emplace` constructing
+  `RegretData`, i.e. two heap vectors) currently happen only in the serial
+  reducer. Parallel reducers allocate concurrently, putting allocator arena
+  contention on a previously serial path. The benchmark starts from an empty
+  solution and creates ~840k infosets, so this cost is front-loaded into the
+  measured window. Phase 8 later reduces it to amortized per-bucket slab
+  growth.
+- **Per-record lookup cost.** Map-backed reduction pays hash + probe +
+  `CardsClusterKey` equality per record. Phase 8 slot hints (§15.7.4) remove
+  nearly all of it, so scaling curves and shard-count tuning measured now will
+  not transfer. Treat them as throwaway and re-tune after Phase 8.
+
+Keep the layout-dependent surface minimal: reducers call one
+accumulate-into-storage function per record span. Phase 8 then replaces only
+that function, leaving shard assignment, record partitioning, and barrier
+structure unchanged. Reduction logic must not reach into map internals (node
+handles, iterator reuse, key moves out of records per §10.5) beyond that
+boundary.
 
 ### 14.1 Motivation
 
@@ -1807,23 +2152,9 @@ Sharding partitions CFR data into independent maps with exactly one writer per s
 
 ### 14.2 Basic design
 
-```cpp
-struct CFRShard {
-    gtl::flat_hash_map<SKey, RegretData> data;
-};
-
-vector<CFRShard> shards;
-```
-
-For a power-of-two shard count:
-
-```cpp
-size_t shardId(const SKey& key) {
-    return key.getHash() & (shards.size() - 1);
-}
-```
-
-With action buckets, the initial assignment can instead be:
+CFR storage is already partitioned by dense `ActionId` into
+`vector<ActionBucket>` (§12.3). A shard is therefore a set of whole action
+buckets, and one reducer owns every bucket in its shard during reduction:
 
 ```cpp
 size_t shardId(ActionId action_id) {
@@ -1831,9 +2162,16 @@ size_t shardId(ActionId action_id) {
 }
 ```
 
-If action-bucket loads are uneven, assign buckets using measured update counts or sub-shard large buckets by cards-key hash.
+If action-bucket loads are uneven, assign buckets using measured update counts
+or sub-shard large buckets by cards-key hash.
 
-With slab-backed buckets (§12.7), shard ownership means owning whole buckets: a reducer's accumulation for one bucket becomes sequential writes into one contiguous slab. The preflop lane of the packed cards key is a cheap deterministic sub-shard dimension if individual buckets remain too large.
+The historical alternative — hashing the combined `SKey` into power-of-two
+shards — predates action buckets and is obsolete: bucket-based assignment costs
+one modulo on a dense integer already stored in every update record, requires
+no key hashing, and carries forward unchanged into Phase 8, where a reducer's
+accumulation over an owned bucket becomes sequential writes into one contiguous
+slab (§15.7.7). The preflop lane of the packed cards key remains a cheap
+deterministic sub-shard dimension if individual buckets are too large.
 
 ### 14.3 Synchronous execution
 
@@ -1851,11 +2189,12 @@ No traversal may read a shard while it is being modified.
 
 Updates for different infosets are independent and can be reduced in parallel.
 
-Updates for the same infoset require more care because regret clamping is nonlinear. To preserve current behavior:
+Updates for the same infoset are order-sensitive because regret clamping is nonlinear: reordering same-key records changes the training trajectory. With the 2026-07-26 decision to drop bitwise-deterministic acceptance, cross-deal same-key order no longer needs to be preserved; reordering is accepted as stochastic variation, validated by exploitability evaluation (§19). What must still hold:
 
-- retain run order for records targeting the same key; or
-- explicitly combine at the same boundary used by the existing implementation;
-- verify post-reduction regret values under deterministic tests.
+- per-deal aggregation boundaries (§10.4): duplicate records within one deal, if any exist, are combined before clamping, exactly as today;
+- each record is applied exactly once through the unchanged CFR+ clamping formulas.
+
+This relaxation simplifies Phase 7: reducers need one-writer ownership per shard, but no cross-shard or cross-deal ordering discipline.
 
 
 
@@ -1865,41 +2204,170 @@ Serialization, metrics, and checkpoint loading must iterate across all shards/bu
 
 ### 14.6 Phase 7 acceptance gate
 
-- One deterministic batch-size-one test matches the serial reducer.
+- The §14.0 measurement gate was evaluated and the serial-reduction share recorded before implementation.
+- Serial and sharded reduction produce equivalent training quality per §19 (exploitability-based; bitwise equivalence dropped 2026-07-26).
 - Code review establishes one-writer ownership; run a concurrency sanitizer when it is available and practical, rather than making it a universal prerequisite.
-- Same-key clamping behavior is preserved.
-- Reduction wall time scales with reducer threads on realistic update volumes.
+- Per-deal aggregation boundaries and the CFR+ clamping formulas are preserved (§14.4); cross-deal same-key order is explicitly not required.
+- Reduction wall time scales with reducer threads on realistic update volumes, with the concurrent-allocation caveat (§14.0) checked in the profile.
 - Worker wait time and context switches decrease.
+- Shard-count and scaling results are recorded as provisional; re-measure and re-tune after Phase 8 replaces map-backed accumulation (§14.0).
 
 
 
-## 15. Deferred or conditional optimizations
+## 15. Phase 8: slab-backed buckets and packed cards keys
+
+Moved from the former Phase 5.5 slot. Added 2026-07-17. The packed 128-bit cards
+key landed early and is included in the 2026-07-23 combined baseline; its
+empty-key validation and old-snapshot contract remain open. The bucket
+homogeneity, slab, slot-hint and slab-specific benchmark work has not started.
+Phase 5 factored the action history out of every stored key, but the remaining
+storage cost is per-infoset payload: each `RegretData` owns two heap vectors, so
+the bucket maps reference hundreds of thousands of scattered allocations
+(840,511 infosets at the 10M-target run, §4.7). Reshaping lookup metadata cannot
+fix payload scatter. Phase 8 merges the payload itself into one contiguous slab
+per bucket and reduces the bucket map to an index over that slab.
+
+### 15.7.1 Per-bucket homogeneity invariants
+
+The slab layout depends on two structural facts:
+
+1. **Fixed action count per bucket.** The action history identifies the node, and legal actions depend on stacks, pot, and prior actions — never on hole cards. Every infoset sharing an `ActionId` therefore has the same `n_actions`.
+2. **Fixed observed-stage count per bucket.** The action history determines the betting stage, so every cards key looked up in one bucket has the same observed-stage count.
+
+Verify both while building the action registry: record `n_children` and the stage at first sight of each action key and assert equality on every repeated occurrence. A violation must be fatal at initialization; the layout below is meaningless without these invariants.
+
+### 15.7.2 Packed `CardsClusterKey`
+
+Implemented ahead of the slab work. `CardsClusterKeyBytes` stores the complete
+key in one `__uint128_t`:
+
+```cpp
+class CardsClusterKeyBytes {
+    // Low 16 bits: observed-stage count.
+    // Next 16 bits: preflop cluster.
+    // Remaining 32-bit lanes: flop, turn and river clusters.
+    __uint128_t key_bits = 0;
+};
+```
+
+- The count is encoded in-band because cluster ID `0` is legal.
+- Preflop uses 16 bits because its current ordinal range is much smaller than
+  the postflop cluster-ID ranges.
+- Equality is one raw 128-bit compare; hashing mixes the two 64-bit halves. `gtl` does not hash `__int128` natively — supply the hash functor.
+- `CardsClusterKeyArray` remains available for explicit array conversion and
+  cold compatibility paths.
+- Prefix keys are produced by changing the count and masking unobserved high
+  lanes.
+
+Before closing this task, make empty-key `stage()` access reject explicitly and
+resolve or version the old count-plus-cluster-vector snapshot payload. The
+16-byte current-format round trip alone does not prove old-snapshot
+compatibility.
+
+### 15.7.3 Slab-backed bucket layout
+
+```cpp
+struct ActionBucket {
+    uint32_t n_actions = 0;          // fixed per bucket (§15.7.1)
+    uint32_t n_observed_stages = 0;  // fixed per bucket (§15.7.1)
+    gtl::flat_hash_map<CardsClusterKey, uint32_t> slot_of;
+    vector<double> slab;
+    // Slot stride is 2 * n_actions doubles:
+    // [regret_sum[0..n), cumulative_strategy_not_norm[0..n)].
+};
+```
+
+Properties:
+
+- slots are append-only and never deleted; slot indices are stable for the training lifetime;
+- the per-infoset `RegretData` object disappears from the training store: its two authoritative vectors (§10.9) become one slab slice, and `RegretData` remains only at serialization/compatibility boundaries;
+- accumulate/normalize helpers operate on spans into the slab; the CFR+ clamping formulas are unchanged;
+- memory per infoset drops by two vector headers plus two heap blocks with their allocator overhead, and the map value shrinks from a full `RegretData` to 4 bytes;
+- slab growth uses amortized doubling; if profiles show reallocation copy cost, switch to fixed-size chained blocks (slot → block/offset arithmetic) rather than pre-pessimizing.
+
+### 15.7.4 Traversal and reduction paths
+
+Traversal (read-only, unchanged phase discipline):
+
+- `slot_of.find(key)`; on a hit, normalize directly from the slab slice into frame storage (§9.6);
+- on a miss the infoset does not exist yet: use the uniform strategy and emit the update record with the packed key so reduction can create the slot.
+
+Update records gain a slot hint:
+
+- store the found slot index in the record, with `UINT32_MAX` marking a miss;
+- the hint is valid at reduction because slots are append-only and mutation is confined to the reduction phase behind barriers (§14.3): an index resolved against this cycle's read-only snapshot cannot move;
+- reduction with a valid hint performs zero hashing — a direct indexed accumulate into the slab; only genuinely new infosets pay find-or-append (insert `key → n_slots`, extend the slab by one stride);
+- per-deal aggregation boundaries and same-key deal order are unchanged (§10.4, §14.4).
+
+### 15.7.5 Serialization compatibility
+
+The current packed key serializes as a fixed 16-byte payload. The older
+representation serialized an `int` count followed by that many `uint32_t`
+cluster IDs, so old payloads have lengths 8, 12, 16 or 20 bytes. In particular,
+the 16-byte legacy three-stage payload overlaps the size of the new format and
+cannot be distinguished reliably without a surrounding format version or an
+explicit migration path.
+
+Resolve that contract before calling packed-key snapshot compatibility
+complete. The slab snapshot may still expose the old logical count + IDs view,
+but loading old snapshots into the packed representation needs a versioned
+envelope or a one-time migration tool rather than ambiguous payload guessing.
+Rerun the §11.4 old-snapshot round-trip test after choosing that policy.
+
+### 15.7.6 Instrumentation and isolated benchmark
+
+Add counters for slot-map hits/misses, hint coverage during reduction, slab growth/copy events, and slab bytes per bucket. Benchmark this slice alone against the current equal-work reference (§19), after Phase 5.5 span/fixed-buffer cleanup is either accepted or explicitly skipped. Compare direct allocator share, `CardsClusterKey` equality symbols, reduction time, and peak resident memory.
+
+### 15.7.7 Interaction with other phases
+
+- Phase 6 batching is orthogonal: slot hints remain valid at any batch size because validity relies only on the traversal/reduction barrier, not on batch extent.
+- Phase 7 reducers own whole buckets, so their accumulation becomes sequential passes over contiguous slabs; see §14.2 for shard assignment.
+- After training freezes, per-bucket key sets are static and eligible for minimal-perfect-hash serving artifacts (§16.6).
+
+### 15.7.8 Phase 8 acceptance gate
+
+- Both homogeneity assertions pass over the complete tree and registry.
+- One deterministic small run matches the Phase 5 map-backed implementation within the existing tolerance.
+- One old snapshot loads and round-trips through packed keys and slabs.
+- `CardsClusterKey::operator==` and `memcmp` are absent from the top flat profile.
+- Direct allocator share and memory per infoset fall measurably.
+- Five clean equal-work runs do not regress the §19 reference beyond its threshold.
 
 
 
-### 15.1 Direct `intermediate_key -> cluster_id` maps
+## 16. Deferred or conditional optimizations
 
-This would merge the canonical-ID lookup and cluster lookup used during training. It is potentially valuable because both lookups are visible in the profile.
 
-Defer initially because the current two-stage architecture intentionally permits alternative card-key creation. The eager per-deal `(player, stage)` card keys should first remove repeated lookups without breaking that abstraction.
 
-Reconsider only if canonical and cluster lookup remain major hotspots after caching and fixed storage.
+### 16.1 Direct `intermediate_key -> cluster_id` maps
 
-### 15.2 Fixed-flop hand-index caches
+Implemented as `CardsClusterKeyDirectCache`. Construction joins each
+stage-specific `intermediate_key -> canonical_id` table with the corresponding
+`canonical_id -> cluster_id` map. Traversal still constructs the observed
+intermediate keys, but performs one direct lookup per observed postflop stage
+instead of the former double lookup. The cache implements
+`ICardsClusterKeyMap`, so the alternative canonical-backed implementation
+remains available.
+
+This optimization is included in `hollow-postflop-20260723-041158`; direct-cache
+lookup accounts for 3.04% of profile self cycles. Treat that profile as a
+combined current-tree baseline rather than isolated Phase 5.5 attribution.
+
+### 16.2 Fixed-flop hand-index caches
 
 The executable has a fixed flop, so preflop/flop cluster prefixes could be precomputed by 1326-hand index. Defer because it specializes a generic path and may be unnecessary once per-sample caching is present.
 
 If later implemented, keep it behind a specialized cache/factory rather than embedding fixed-flop assumptions in the general solver.
 
-### 15.3 Alternative allocator
+### 16.3 Alternative allocator
 
 Benchmarking jemalloc or tcmalloc may quantify allocator contention, but allocator replacement should follow structural allocation reduction. It cannot fix key size, pointer chasing, repeated work, or poor cache locality.
 
-### 15.4 `pow52()` micro-optimization
+### 16.4 `pow52()` micro-optimization
 
 Use a compile-time power table or incremental multiplication after larger changes. Current direct share is 1.41%, and fixed-array canonical processing may make the call disappear naturally.
 
-### 15.5 Incremental metrics and streaming snapshots
+### 16.5 Incremental metrics and streaming snapshots
 
 If frequent `--save-every` operation matters:
 
@@ -1911,15 +2379,17 @@ If frequent `--save-every` operation matters:
 
 This is separate from training throughput.
 
-### 15.6 Minimal-perfect-hash frozen buckets
+### 16.6 Minimal-perfect-hash frozen buckets
 
 Once training freezes, each bucket's key set is static. A serving/evaluation artifact could rebuild every bucket as a minimal perfect hash over its packed cards keys (`extern/pthash` is already in-tree and used for the equity data) with the slab reordered to match, eliminating stored keys and probing entirely. Not applicable during training because the key set grows. Defer until a serving-format need exists.
 
-## 16. Testing strategy
+## 17. Testing strategy
 
 Testing should be proportional to the change. The items below are added only when their corresponding phase is implemented; they are not an upfront requirement for the optimization programme.
 
-### 16.1 Minimum tests for the immediate correctness patch
+2026-07-26: deterministic whole-solver differential comparisons referenced below are dropped per §19. Component-level tests (keys, equity, normalization, serialization) are retained; whole-solver equivalence is validated by exploitability evaluation instead.
+
+### 17.1 Minimum tests for the immediate correctness patch
 
 Tests must call production code or observe its outputs. Do not duplicate scheduling, batching, or sampling formulas in test files.
 
@@ -1939,7 +2409,7 @@ Deferred until a direct test is worthwhile (small deterministic solver fixture, 
 
 This is the complete required test scope for Phase 0. Unrelated serialization, convergence, and broad randomized tests are not required.
 
-### 16.2 Tests added with later representation changes
+### 17.2 Tests added with later representation changes
 
 Add one narrow test alongside each affected representation:
 
@@ -1951,7 +2421,7 @@ Add one narrow test alongside each affected representation:
 
 Do not rerun snapshot compatibility tests for phases that do not alter serialized data.
 
-### 16.3 Tests added with traversal/update changes
+### 17.3 Tests added with traversal/update changes
 
 - Persistent frames: one deterministic small-tree comparison of emitted updates.
 - Update-record pool: assert deal-wide uniqueness across all target traversals, then run one complete-deal map-versus-record comparison through global reduction.
@@ -1961,7 +2431,7 @@ Do not rerun snapshot compatibility tests for phases that do not alter serialize
 
 Floating-point comparisons should use the project's existing tolerance unless operation order is intentionally preserved exactly.
 
-### 16.4 Tests added with parallel algorithm changes
+### 17.4 Tests added with parallel algorithm changes
 
 - Persistent OpenMP region at batch size one: one deterministic comparison against the serial reducer.
 - Sharded reduction: one same-key/clamping case and one deterministic comparison against serial reduction.
@@ -1969,7 +2439,7 @@ Floating-point comparisons should use the project's existing tolerance unless op
 
 Full exploitability campaigns, large randomized matrices, and repeated sanitizer runs are optional diagnostic tools, not routine acceptance requirements for every optimization patch.
 
-## 17. Instrumentation to add
+## 18. Instrumentation to add
 
 Low-overhead counters, enabled only for benchmark/debug builds where appropriate:
 
@@ -1995,13 +2465,24 @@ Low-overhead counters, enabled only for benchmark/debug builds where appropriate
 
 These counters will show whether structural changes remove work rather than merely moving it between symbols.
 
-## 18. Performance acceptance framework
+## 19. Performance acceptance framework
 
-Use the Phase 2.5 clean 2.5M-deal result in §4.7 as the current equal-work reference for Phase 3+: **18.643 s median** for 5M target traversals (five-run mean 18.488 s). Retain the full 16.129–20.372-second range because this workload showed meaningful system noise. The 5M-deal / 10M-target result is a scaling reference, not an equal-state replacement. Phase 2 (§4.6), Phase 1 (§4.5), and the historical 43.374-second main loop remain earlier reference points.
+For Phase 6 and later, use the 2026-07-23 combined state (`hollow-postflop-20260723-041158`) as the equal-work reference: **6.138 s median** (clean run-only times 6.096/6.138/6.397 s, ~815k targets/s for 5M target traversals). The Phase 2.5 clean 2.5M-deal result in §4.7 (**18.643 s median**, five-run mean 18.488 s, range 16.129–20.372 s) is the historical Phase 3–5 reference; retain its full range because that workload showed meaningful system noise. The 5M-deal / 10M-target result is a scaling reference, not an equal-state replacement. Phase 2 (§4.6), Phase 1 (§4.5), and the historical 43.374-second main loop remain earlier reference points.
+
+Determinism decision (2026-07-26): the solver's master RNG (`seed_maker_`) is
+seeded from `random_device` with no seed plumbing, so run-to-run bitwise
+reproducibility never existed and was never verified. Rather than building it,
+deterministic differential acceptance is dropped. Correctness acceptance for
+Phase 6+ is focused component/unit tests plus exploitability evaluation of
+trained strategies. The exploitability protocol (measurement method, workload,
+repeats, regression threshold) is TBD and must be defined before the first
+Phase 6/7 acceptance that relies on it. A `--seed` option may still be added
+for benchmark repeatability, but it is a convenience, not an acceptance
+mechanism.
 
 For each phase:
 
-1. Pass correctness and differential tests.
+1. Pass correctness tests (component/unit plus exploitability, per the decision above).
 2. Confirm exact deal-sample and derived target-traversal counts.
 3. Compare median training-only wall time across at least three runs.
 4. Reject changes slower by more than 3% unless they enable a documented later phase or fix correctness.
@@ -2019,7 +2500,7 @@ Suggested long-term, nonbinding targets after rebaselining:
 
 
 
-## 19. Implementation order and dependencies
+## 20. Implementation order and dependencies
 
 
 | Order | Change                                 | Depends on                    | Risk                        |
@@ -2042,15 +2523,16 @@ Suggested long-term, nonbinding targets after rebaselining:
 | 16    | Update-record vector                   | Uniqueness proof              | Medium/high                 |
 | 17    | Fixed `CardsClusterKey`                | Serialization compatibility   | Medium/high                 |
 | 18    | Dense action IDs/buckets               | Registry and load design      | High                        |
-| 19    | Slab-backed buckets and packed keys    | Action buckets, update records | Medium/high                |
-| 20    | Persistent OpenMP region               | Persistent workers            | High                        |
-| 21    | Configurable sync batch                | Convergence validation        | High/algorithmic            |
-| 22    | Sharded reduction                      | Update records/action buckets | High                        |
+| 19    | Equity/canonical span and fixed-buffer cleanup | Action buckets, fixed canonical storage | Medium; implemented, accepted 2026-07-23 |
+| 20    | Persistent OpenMP region               | Persistent workers, §13.0 instrumentation | High                        |
+| 21    | Configurable sync batch                | Persistent region; default deferred to post-Phase-8 convergence validation | High/algorithmic            |
+| 22    | Sharded reduction (mechanism validation on map-backed buckets) | Persistent region, action buckets, §14.0 gate | High; tuning provisional until slabs |
+| 23    | Slab-backed buckets and packed keys    | Action buckets, update records; triggers Phase 6/7 re-tune | Medium/high                |
 
 
 
 
-## 20. Working checklist
+## 21. Working checklist
 
 
 
@@ -2061,7 +2543,7 @@ Suggested long-term, nonbinding targets after rebaselining:
 - [x] Execute exactly requested deal-sample counts and every alive target per deal.
 - [x] Replace `preflop_hands_index_` with a global sample cursor.
 - [x] Add `RegretData` cache regression test (direct).
-- [ ] Add direct integration tests for RNG, run counts, and sample scheduling (no duplicated formulas).
+- [ ] Add direct integration tests for run counts and sample scheduling (no duplicated formulas); RNG determinism testing dropped 2026-07-26 (§19).
 
 
 
@@ -2097,21 +2579,21 @@ Suggested long-term, nonbinding targets after rebaselining:
 
 ### Key/data representation
 
-- [ ] Prove deal-wide update-key uniqueness across every target traversal.
-- [ ] Replace the per-deal map with a reusable worker-owned record pool if safe.
-- [ ] Replace the `shared_ptr<UpdateData>` handoff with non-owning record spans.
-- [ ] Preserve deal reduction order and per-deal CFR+ aggregation boundaries.
-- [ ] Rewrite `EquityCalc` non-owning inputs with spans and clean up its call sites.
-- [ ] Replace `LivePlayersIdx` hash lookup with dense indexing and integrate it into MCCFR worker topology.
+- [~] Prove deal-wide update-key uniqueness across every target traversal; debug assertions exist, deterministic acceptance remains.
+- [x] Replace the per-deal map with a reusable worker-owned record pool.
+- [x] Replace the `shared_ptr<UpdateData>` handoff with non-owning record spans.
+- [x] Preserve deal reduction order and per-deal CFR+ aggregation boundaries for the current one-deal-per-worker cycle.
+- [x] Rewrite the hot `EquityCalc` and `CanonicalFormCardsT` paths around spans/fixed buffers; precompute/tooling-only vector seams are deferred.
+- [~] Replace `LivePlayersIdx` hash lookup with dense indexing and finish hot-path worker topology cleanup.
 - [x] Trim `RegretData` to regret sums and unnormalized cumulative-strategy sums.
 - [x] Convert `CardsClusterKey` to array plus observed-stage count (already present by Phase 3).
 - [x] Convert canonical intermediate vectors to arrays plus counts.
-- [x] Preserve snapshot compatibility.
+- [~] Preserve snapshot compatibility; the historical array representation passed, while the early packed-key format still needs a versioned legacy policy.
 - [x] Build action-key interning registry.
 - [x] Assign dense action IDs before training.
 - [x] Convert CFR storage to action buckets.
 - [ ] Assert fixed action-count and observed-stage invariants per bucket at registry build.
-- [ ] Pack `CardsClusterKey` into 128 bits with an in-band observed-stage count.
+- [~] Pack `CardsClusterKey` into 128 bits with an in-band observed-stage count; representation landed, empty-key validation and legacy snapshot policy remain.
 - [ ] Replace per-infoset `RegretData` objects with per-bucket slabs and slot maps.
 - [ ] Carry slot hints in update records.
 - [ ] Re-verify old-snapshot round-trip after packed keys and slabs.
@@ -2120,17 +2602,20 @@ Suggested long-term, nonbinding targets after rebaselining:
 
 ### Parallel architecture
 
+- [ ] Add the reduction-vs-traversal timing split and batch counters (§13.0).
 - [ ] Introduce a persistent OpenMP region.
-- [ ] Verify batch-size-one equivalence.
-- [ ] Make samples per synchronization configurable.
-- [ ] Measure convergence versus batch size.
-- [ ] Partition update records by reduction shard.
-- [ ] Implement one-writer-per-shard reduction.
-- [ ] Preserve same-key clamping semantics.
+- [ ] Validate batch-size-one via §19 exploitability (bitwise equivalence dropped).
+- [ ] Make samples per synchronization configurable (exploratory sweep only; default deferred).
+- [ ] Measure serial-reduction share before implementing sharded reduction (§14.0 gate).
+- [ ] Partition update records by reduction shard (bucket-based `action_id % n_shards`).
+- [ ] Implement one-writer-per-shard reduction behind a narrow accumulate-into-storage boundary.
+- [ ] Preserve per-deal aggregation boundaries and CFR+ clamping formulas (§14.4; cross-deal order not required).
+- [ ] After Phase 8: re-measure reduction share, re-tune shard count and batch size, then run the convergence comparison for any batch-size default change.
+- [ ] Define the exploitability evaluation protocol (§19) before the first Phase 6/7 acceptance that relies on it.
 
 
 
-## 21. Benchmark history template
+## 22. Benchmark history template
 
 Append one row per accepted phase or material experiment. Record startup, profile, IPC, RSS, and context-switch detail in the matching §4.x section—not in this summary table.
 
@@ -2151,28 +2636,60 @@ Append one row per accepted phase or material experiment. Record startup, profil
 | 2026-07-12 | `hollow-postflop-20260712-054532` | Phase 4+5 repeat A | 16 | 6.887²       | 726        | Combined state after both Phase 4 and Phase 5 were finished |
 | 2026-07-12 | `hollow-postflop-20260712-060808` | Phase 4+5 repeat B | 16 | 8.525²       | 587        | Combined Phase 4+5 repeat; noisy clean timings |
 | 2026-07-12 | `hollow-postflop-20260712-061127` | Phase 4+5 repeat C | 16 | 7.481²       | 668        | Combined Phase 4+5 repeat; noisy clean timings |
+| 2026-07-21 | `hollow-postflop-20260721-035209` | Phase 5.5 regression | 16 | 10.128²      | 494        | Span/fixed-buffer cleanup; three-run clean median, not accepted before Phase 6/7 |
+| 2026-07-23 | `hollow-postflop-20260723-041158` | Phase 5.5 + follow-ups | 16 | 6.138²      | 815        | Three-run clean median; current combined state clears the performance gate |
 
 
 ² Clean `ParallelHollowMCCFR::run()` median where repeated run-only timings were available. For the Phase 2.5 rows, profiled `run()` times were 19.488 s and 33.973 s respectively. For the July 12 experiment rows, the profile directories retain profiled `run()` timing; repeated clean run-only timings were captured in the chat/terminal transcript, while `clean-run-times.txt` records whole-process elapsed time.
 
 
 
-## 22. Immediate next implementation slice
+## 23. Immediate next implementation slice
 
-The deal-owned Phase 2.5 worker now has an equal-work baseline and a true 5M-deal / 10M-target scaling profile, each accompanied by five clean timing runs (§4.7). The benchmark wrapper records profiled output, flat reports, and clean end-to-end timing. A future refinement should also tee each clean run's console output so its run-only timings can be summarized without relying on a separately retained terminal transcript.
+The current implementation has moved beyond the original Phase 3 record-map
+replacement: workers own reusable `UpdateRecord` pools, reduction consumes
+non-owning record spans, Phase 4 fixed-storage key work is complete, Phase 5
+action buckets are in place, and Phase 5.5 is accepted on both performance and
+focused correctness. The immediate next slice is Phase 6 persistent OpenMP
+region work (§13), using `hollow-postflop-20260723-041158` as the baseline.
+Packed-key snapshot migration/versioning remains attached to the partial Phase 8
+task rather than blocking Phase 6.
 
-Continue with Phase 3 append-only update records:
+Next order (sequencing decision 2026-07-26; see §13.0, §14.0):
 
-1. Use the current map's insertion result to prove deal-wide uniqueness across every target traversal owned by one worker (§10.2).
-2. Replace the per-deal map with a reusable worker-owned `UpdateRecord` pool (§10.1).
-3. Replace the `shared_ptr<UpdateData>` handoff with worker-owned record spans whose lifetime ends before the next deal (§10.3).
-4. Preserve per-deal aggregation boundaries, outer deal order, and CFR+ same-key clamping semantics (§10.4).
-5. Move completed frame keys into records and new global entries only after verifying GTL failed-insertion behavior (§10.5).
-6. Add duplicate, record-pool growth, global hit/insert, and traversal-versus-reduction counters (§10.6).
-7. Re-profile the record slice alone against the §4.7 Phase 2.5 clean median and flat profile.
-8. Then measure the `EquityCalc` span cleanup (§10.7) and `LivePlayersIdx` integration (§10.8) as separate slices.
-9. Keep the completed two-vector `RegretData` representation and snapshot compatibility checks in the comparison (§10.9).
+1. Add the §13.0 prerequisite instrumentation: reduction-vs-traversal timing
+   split, batch/partial-batch counters, per-worker update-storage growth.
+2. Phase 6 (§13): persistent `omp parallel` region at batch size one; verify
+   the context-switch drop and no throughput regression against the 6.138 s
+   reference, with quality validated per §19; then add the
+   `samples_per_worker_per_sync` knob and sweep it exploratorily without
+   changing the default.
+3. Phase 7 (§14): evaluate the §14.0 measurement gate first; if serial
+   reduction justifies the work, implement bucket-owned sharded reduction
+   behind a narrow accumulate-into-storage boundary, preserving per-deal
+   aggregation boundaries (§14.4) and validating quality per §19. Record
+   scaling results as provisional.
+4. Phase 8 (§15): resolve the packed-key legacy snapshot policy, then per-bucket
+   slabs and slot hints; swap only the reduction accumulate function.
+5. Re-tune after Phase 8: re-measure reduction share, shard counts, and batch
+   size; only then run the multi-seed convergence comparison for any batch-size
+   default change.
 
-Outstanding from earlier phases: direct integration tests for RNG, run counts, and sample scheduling (§0.6); deterministic solver regression (§8.8, §9.7, §16.3); cache hit/miss instrumentation (§17).
+Keep partial Phase 8 packed-key legacy snapshot compatibility open (§15.1)
+until step 4.
 
-Do not combine fixed `CardsClusterKey` (Phase 4), slab-backed buckets (Phase 5.5), persistent OpenMP batching (Phase 6), or sharded reduction (Phase 7) into the Phase 3 series until update records are measured independently.
+Deferred from Phase 5.5 (not blocking acceptance): precompute combo
+`vector<vector<uint8_t>>` enumeration, `PlayerRoundCards` stage-rebuild staging
+vectors, `handsAndBoardToCanonical` heap returns on `TwoPlayerEquityMap` lookup.
+
+Keep these bookkeeping items open while doing the cleanup: final deterministic
+deal-key uniqueness acceptance (§10.2), record-pool growth counters (§10.6),
+the dense `LivePlayersIdx` hot-path cleanup (§10.8), direct integration tests
+for run counts/sample scheduling (§0.6), and cache hit/miss instrumentation
+(§18). Deterministic solver-regression items (§8.8, §9.7, §17.3) are dropped
+per §19 (2026-07-26), replaced by the TBD exploitability protocol.
+
+Do not combine slab-backed buckets (Phase 8), persistent OpenMP batching
+(Phase 6), or sharded reduction (Phase 7) into the next benchmark. The packed
+cards key, direct cluster cache, worker-owned lazy equity lookup and action
+buckets are already part of the 2026-07-23 current-tree baseline.

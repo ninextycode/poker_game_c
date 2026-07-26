@@ -130,27 +130,17 @@ void FirstPlayerEquityCache::insertEquityValueInto(
 pair<uint64_t, float> FirstPlayerEquityCache::computeEquityEntry(
     const Hand& hand0,
     const Hand& hand1,
-    const vector<uint8_t>& community_cards
-) const {
-    array<uint8_t, 5> board{};
-    const size_t n = community_cards.size();
-    for (size_t i = 0; i < n; i++) {
-        board[i] = community_cards[i];
-    }
-    return computeEquityEntry(hand0, hand1, board, n);
-}
-
-pair<uint64_t, float> FirstPlayerEquityCache::computeEquityEntry(
-    const Hand& hand0,
-    const Hand& hand1,
     const array<uint8_t, 5>& community_cards,
     size_t n_community
 ) const {
     IntermediateKey interm_key = getIntermediateKey(
         hand0, hand1, community_cards, n_community
     );
-    float equity = equity_calc_.calculateEquityFirstPlayer(
-        hand0, hand1, span(community_cards.data(), n_community)
+    const Hand hu_hands[2] = {hand0, hand1};
+    float equity = equity_calc_.getEquity(
+        hu_hands,
+        span(community_cards.data(), n_community),
+        0
     );
     // The key is canonical (smaller hand first); store equity in that same
     // orientation so it matches getFirstPlayerEquity's swap handling on lookup.
@@ -163,7 +153,7 @@ pair<uint64_t, float> FirstPlayerEquityCache::computeEquityEntry(
 
 void FirstPlayerEquityCache::precomputeStageBoards(
     Stage stage,
-    const vector<vector<uint8_t>>& boards,
+    span<const BoardPrefix> boards,
     const vector<vector<Hand>>& player_hands,
     const array<bool, 1326>& in_both_ranges
 ) {
@@ -184,10 +174,11 @@ void FirstPlayerEquityCache::precomputeStageBoards(
     size_t n_iterator_pairs = 0;
     size_t n_skipped_swapped = 0;
     for (size_t bi = 0; bi < boards.size(); bi++) {
-        const vector<uint8_t>& board = boards[bi];
-        const uint8_t n_board = static_cast<uint8_t>(board.size());
+        const BoardPrefix& board = boards[bi];
+        const uint8_t n_board = board.n;
+        span<const uint8_t> board_span(board.cards.data(), n_board);
         for (
-            JointIndexIterator it(player_hands, board);
+            JointIndexIterator it(player_hands, board_span);
             it.hasValue();
             it.advance()
         ) {
@@ -217,7 +208,7 @@ void FirstPlayerEquityCache::precomputeStageBoards(
             item.hand1 = hand1;
             item.n_board = n_board;
             for (uint8_t j = 0; j < n_board; j++) {
-                item.board[j] = board[j];
+                item.board[j] = board.cards[j];
             }
             work.push_back(item);
         }
@@ -280,17 +271,18 @@ void FirstPlayerEquityCache::precomputeStageBoards(
 void FirstPlayerEquityCache::precompute(
     const HandRange& first_player_range,
     const HandRange& second_player_range,
-    vector<uint8_t> fixed_community_cards,
+    span<const uint8_t> fixed_community_cards,
     Stage first_stage,
     Stage last_stage
 ) {
-    const Clock::time_point precompute_t0 = Clock::now();
-    cerr << k_log_prefix << " precompute start (stages "
-         << to_string(first_stage) << ".." << to_string(last_stage) << ")\n";
-
-    if (last_stage >= Stage::RIVER) {
-        throw invalid_argument("FirstPlayerEquityCache: last_stage must be at most turn");
+    if (first_stage < Stage::PREFLOP || first_stage > Stage::TURN
+        || last_stage < Stage::PREFLOP || last_stage > Stage::TURN
+        || first_stage > last_stage) {
+        throw invalid_argument(
+            "FirstPlayerEquityCache::precompute: invalid stage range"
+        );
     }
+
     size_t n_fixed_cc = fixed_community_cards.size();
     if (n_fixed_cc != 0 &&
         n_fixed_cc != 3 &&
@@ -300,22 +292,36 @@ void FirstPlayerEquityCache::precompute(
         throw invalid_argument("FirstPlayerEquityCache: wrong fixed_community_cards size");
     }
 
-    if (n_fixed_cc > 3) {
-        std::sort(fixed_community_cards.begin(), fixed_community_cards.begin() + 3);
+    if (n_fixed_cc == 5) {
+        // precompute: fixed river board, no cacheable stages
+        return;
     }
+
+    const Clock::time_point precompute_t0 = Clock::now();
+    cout << k_log_prefix << " precompute start (stages "
+         << to_string(first_stage) << ".." << to_string(last_stage) << ")\n";
+
+    array<uint8_t, 5> fixed_community_buf{};
+    copy(fixed_community_cards.begin(), fixed_community_cards.end(), fixed_community_buf.begin());
+    if (n_fixed_cc > 3) {
+        sort(fixed_community_buf.begin(), fixed_community_buf.begin() + 3);
+    }
+    span<const uint8_t> fixed_community_cards_span(
+        fixed_community_buf.data(), n_fixed_cc
+    );
 
     const Clock::time_point setup_t0 = Clock::now();
     const vector<vector<Hand>> player_hands = {
-        first_player_range.getAliveHands(fixed_community_cards),
-        second_player_range.getAliveHands(fixed_community_cards),
+        first_player_range.getAliveHands(fixed_community_cards_span),
+        second_player_range.getAliveHands(fixed_community_cards_span),
     };
 
     // Hands present in BOTH players' ranges. Used to drop the redundant swapped
     // orientation of a matchup without losing keys that only one range can produce.
     const array<bool, 1326> in_first =
-        first_player_range.getAliveHandsMask(fixed_community_cards);
+        first_player_range.getAliveHandsMask(fixed_community_cards_span);
     const array<bool, 1326> in_second =
-        second_player_range.getAliveHandsMask(fixed_community_cards);
+        second_player_range.getAliveHandsMask(fixed_community_cards_span);
     array<bool, 1326> in_both_ranges{};
     size_t n_in_both = 0;
     for (size_t i = 0; i < in_both_ranges.size(); i++) {
@@ -338,7 +344,13 @@ void FirstPlayerEquityCache::precompute(
 
     // hands only (preflop) — a single empty board
     if (should_compute_stage(Stage::PREFLOP)) {
-        precomputeStageBoards(Stage::PREFLOP, {{}}, player_hands, in_both_ranges);
+        BoardPrefix empty_board{};
+        precomputeStageBoards(
+            Stage::PREFLOP,
+            span<const BoardPrefix>(&empty_board, 1),
+            player_hands,
+            in_both_ranges
+        );
     }
 
     // hands + fixed community cards, by stages, starting with 3 for flop
@@ -350,17 +362,18 @@ void FirstPlayerEquityCache::precompute(
         Stage stage = stageFromNCommunityCards(n_fixed_cards);
         if (!should_compute_stage(stage)) { continue; }
 
-        vector<uint8_t> community_cards(
-            fixed_community_cards.begin(),
-            fixed_community_cards.begin() + n_fixed_cards
-        );
-        precomputeStageBoards(stage, {community_cards}, player_hands, in_both_ranges);
+        BoardPrefix prefix{};
+        prefix.n = static_cast<uint8_t>(n_fixed_cards);
+        for (size_t i = 0; i < n_fixed_cards; i++) {
+            prefix.cards[i] = fixed_community_cards_span[i];
+        }
+        precomputeStageBoards(stage, span<const BoardPrefix>(&prefix, 1), player_hands, in_both_ranges);
     }
 
     // generate combinations of extra community cards, till turn
     // do not compute river, call equity_calc directly
     vector<bool> fixed_community_cards_mask(52, false);
-    for (uint8_t card : fixed_community_cards) {
+    for (uint8_t card : fixed_community_cards_span) {
         fixed_community_cards_mask[card] = true;
     }
 
@@ -384,17 +397,18 @@ void FirstPlayerEquityCache::precompute(
         );
 
         // Expand each extra-card combination into a full board (fixed prefix + extras).
-        vector<vector<uint8_t>> boards;
+        vector<BoardPrefix> boards;
         boards.reserve(extra_cc_combs.size());
         for (const vector<uint8_t>& extra_cc : extra_cc_combs) {
-            vector<uint8_t> community_cards(n_fixed_cc + n_extra_cards);
+            BoardPrefix prefix{};
+            prefix.n = static_cast<uint8_t>(n_fixed_cc + n_extra_cards);
             for (size_t i = 0; i < n_fixed_cc; i++) {
-                community_cards[i] = fixed_community_cards[i];
+                prefix.cards[i] = fixed_community_cards_span[i];
             }
             for (size_t i = 0; i < n_extra_cards; i++) {
-                community_cards[i + n_fixed_cc] = extra_cc[i];
+                prefix.cards[i + n_fixed_cc] = extra_cc[i];
             }
-            boards.push_back(std::move(community_cards));
+            boards.push_back(prefix);
         }
         logPrecomputeStep(
             to_string(stage) + " board_gen",
@@ -416,8 +430,11 @@ float FirstPlayerEquityCache::getFirstPlayerEquity(
 ) const {
     Stage stage = stageFromNCommunityCards(community_cards.size());
     if (stage == Stage::RIVER) {
-        return equity_calc_.calculateEquityRiverFirstPlayer(
-            hand0, hand1, community_cards
+        const Hand hu_hands[2] = {hand0, hand1};
+        return equity_calc_.getEquity(
+            hu_hands,
+            community_cards,
+            0
         );
     }
 
@@ -468,27 +485,38 @@ FirstPlayerEquityCache::IntermediateKey FirstPlayerEquityCache::getIntermediateK
 }
 
 
-double FirstPlayerEquityCache::calculateEquityFirstPlayer(
-    const Hand& first_player,
-    span<const Hand> opponents,
-    span<const uint8_t> community_cards
+double FirstPlayerEquityCache::getEquity(
+    span<const Hand> hands,
+    span<const uint8_t> community_cards,
+    size_t player_index
 ) const {
-    if (opponents.size() != 1) {
-        throw invalid_argument(
-            "FirstPlayerEquityCache::calculateEquityFirstPlayer: opponents size must be 1"
-        );
+    if (hands.size() != 2) {
+        throw invalid_argument("FirstPlayerEquityCache::getEquity: hands size must be 2");
     }
-    return getFirstPlayerEquity(first_player, opponents[0], community_cards);
+    if (player_index >= hands.size()) {
+        throw invalid_argument("FirstPlayerEquityCache::getEquity: player_index out of range");
+    }
+
+    double first_player_equity = getFirstPlayerEquity(hands[0], hands[1], community_cards);
+    return player_index == 0 ? first_player_equity : 1.0 - first_player_equity;
 }
 
 
-vector<double> FirstPlayerEquityCache::calculateEquity(
+vector<double> FirstPlayerEquityCache::getEquity(
     span<const Hand> hands,
     span<const uint8_t> community_cards
 ) const {
     if (hands.size() != 2) {
-        throw invalid_argument("FirstPlayerEquityCache::calculateEquity: hands size must be 2");
+        throw invalid_argument("FirstPlayerEquityCache::getEquity: hands size must be 2");
     }
     double eq0 = getFirstPlayerEquity(hands[0], hands[1], community_cards);
     return {eq0, 1.0 - eq0};
+}
+
+double FirstPlayerEquityCache::getEquityFirstPlayer(
+    const Hand& first_player,
+    const Hand& second_player,
+    span<const uint8_t> community_cards
+) const {
+    return getFirstPlayerEquity(first_player, second_player, community_cards);
 }

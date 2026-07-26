@@ -37,6 +37,8 @@ public:
         optional<uint32_t> n_turn_clusters = nullopt,
         optional<uint32_t> n_river_clusters = nullopt
     );
+    CardsClusterMap(const CardsClusterMap&) = default;
+    CardsClusterMap(CardsClusterMap&&) noexcept = default;
     ~CardsClusterMap() = default;
 
     static Stage getStageFromNumberOfCards(int n_cards);

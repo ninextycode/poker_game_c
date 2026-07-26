@@ -451,7 +451,7 @@ array<bool, 1326> HandRange::getAliveHandsMask(span<const uint8_t> dead_cards) c
     return alive_hands_mask;
 }
 
-vector<Hand> HandRange::getAliveHands(const vector<uint8_t>& dead_cards) const {
+vector<Hand> HandRange::getAliveHands(span<const uint8_t> dead_cards) const {
     array<bool, 1326> alive_hands_mask = getAliveHandsMask(dead_cards);
     vector<Hand> hands;
     for (size_t i = 0; i < alive_hands_mask.size(); ++i) {

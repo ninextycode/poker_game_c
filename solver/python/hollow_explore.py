@@ -47,7 +47,7 @@ def collapse_chance_nodes(node: sp.RoundNode) -> sp.RoundNode:
 
 
 def canonical_form_cards_from_infoset(info: sp.RoundInfoSet) -> list[int]:
-    """Return canonical card bytes for the current infoset (wrapper over C++ `getCanonicalFormCards`)."""
+    """Return canonical card bytes for the current infoset (wrapper over C++ `get_canonical_form_cards`)."""
     return list(info.get_canonical_form_cards())
 
 

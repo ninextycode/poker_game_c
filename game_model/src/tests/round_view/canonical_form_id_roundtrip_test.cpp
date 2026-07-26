@@ -1,6 +1,7 @@
 #include "hand_data/card.h"
 #include "round_view/canonical_form_cards.h"
 #include <gtest/gtest.h>
+#include <array>
 #include <vector>
 
 using namespace std;
@@ -30,7 +31,7 @@ vector<uint8_t> holeThroughRiverCards() {
 }
 
 void expectRoundTrip(const vector<uint8_t>& layout, CanonicalFormCards::CanonicalFormType form) {
-    vector<uint8_t> canon = CanonicalFormCards::cardsToCanonicalForm(layout, form);
+    const HandAndCommunityCards canon = CanonicalFormCards::cardsToCanonicalForm(layout, form);
     const size_t n = canon.size();
     ASSERT_GE(n, 2u);
     const uint64_t id = CanonicalFormCards::getCardsFormId(canon.data(), n);
@@ -53,4 +54,39 @@ TEST(CanonicalFormIdRoundTrip, StageIndependentSizes567) {
     expectRoundTrip(holeAndFlopCards(), CanonicalFormCards::CanonicalFormType::STAGE_INDEPENDENT);
     expectRoundTrip(holeThroughTurnCards(), CanonicalFormCards::CanonicalFormType::STAGE_INDEPENDENT);
     expectRoundTrip(holeThroughRiverCards(), CanonicalFormCards::CanonicalFormType::STAGE_INDEPENDENT);
+}
+
+TEST(CanonicalFormSpanOverload, HandsAndBoardAcceptsArrayInputs) {
+    const Hand hand_0 = Hand(
+        Card::cardStringToIndex("As"), Card::cardStringToIndex("Kh")
+    );
+    const Hand hand_1 = Hand(
+        Card::cardStringToIndex("Qd"), Card::cardStringToIndex("Jc")
+    );
+    const Hand hands_arr[2] = {hand_0, hand_1};
+
+    const array<uint8_t, 3> board = {{
+        Card::cardStringToIndex("2h"),
+        Card::cardStringToIndex("3d"),
+        Card::cardStringToIndex("4c"),
+    }};
+
+    const auto canon = CanonicalFormCards::handsAndBoardToCanonical(
+        span<const Hand>(hands_arr),
+        span<const uint8_t>(board),
+        CanonicalFormCards::CanonicalFormType::STAGE_INDEPENDENT
+    );
+
+    EXPECT_GT(canon.form_id, 0u);
+    EXPECT_EQ(canon.community_cards.size(), 3u);
+    ASSERT_EQ(canon.hands.size(), 2u);
+}
+
+TEST(CanonicalFormSpanOverload, CardsToCanonicalFormAcceptsSpan) {
+    const vector<uint8_t> layout = holeThroughTurnCards();
+    const auto canon = CanonicalFormCards::cardsToCanonicalForm(
+        span<const uint8_t>(layout),
+        CanonicalFormCards::CanonicalFormType::STAGE_DEPENDENT
+    );
+    EXPECT_EQ(canon.size(), layout.size());
 }

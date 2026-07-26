@@ -53,11 +53,13 @@ uint64_t canonical_board_packed_id(
     const Hand& p1,
     const vector<uint8_t>& board_cards
 ) {
+    const Hand hu_hands[2] = {p0, p1};
     const auto canon = CanonicalFormCards::handsAndBoardToCanonical(
-        {p0, p1}, board_cards,
+        span<const Hand>(hu_hands),
+        span<const uint8_t>(board_cards),
         CanonicalFormCards::CanonicalFormType::STAGE_INDEPENDENT
     );
-    vector<uint8_t> packed(4 + canon.community_cards.size());
+    array<uint8_t, 8> packed{};
     packed[0] = canon.hands[0].hand[0];
     packed[1] = canon.hands[0].hand[1];
     packed[2] = canon.hands[1].hand[0];
@@ -65,14 +67,14 @@ uint64_t canonical_board_packed_id(
     for (size_t i = 0; i < canon.community_cards.size(); ++i) {
         packed[4 + i] = canon.community_cards[i];
     }
-    return CanonicalFormCards::getCardsFormId(packed.data(), packed.size());
+    return CanonicalFormCards::getCardsFormId(packed.data(), 4 + canon.community_cards.size());
 }
 
 void print_hu_board_line(
     string_view line_prefix,
     const Hand& p0,
     const Hand& p1,
-    const vector<uint8_t>& board_cards
+    span<const uint8_t> board_cards
 ) {
     cout << line_prefix << " p0=" << Card::cardIndexToString(p0[0]) << ' '
          << Card::cardIndexToString(p0[1]) << " (" << static_cast<int>(p0[0]) << ','
@@ -94,8 +96,10 @@ void print_equity_mismatch_line(
     float pre_v,
     float ref_v
 ) {
+    const Hand hu_hands[2] = {p0, p1};
     const auto canon = CanonicalFormCards::handsAndBoardToCanonical(
-        {p0, p1}, board_cards,
+        span<const Hand>(hu_hands),
+        span<const uint8_t>(board_cards),
         CanonicalFormCards::CanonicalFormType::STAGE_INDEPENDENT
     );
     const auto flags = cout.flags();

@@ -14,6 +14,7 @@
 #include "solver/misc_utils/log_utils.h"
 #include "solver/mixed_cards_node/range_cards_data.h"
 #include "solver/round_cards/canonical_cards_cache.h"
+#include "solver/round_cards/cards_key_cache_canon.h"
 #include "solver/round_cards/equity_cache.h"
 #include "solver/round_cards/equity_calc.h"
 #include "solver/round_cards/hand_range.h"

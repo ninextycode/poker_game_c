@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <span>
 #include <vector>
 
 using namespace std;
@@ -110,7 +111,7 @@ class JointIndexIterator {
 public:
     JointIndexIterator(
         const vector<vector<Hand>>& player_hands,
-        const vector<uint8_t>& dead_cards
+        span<const uint8_t> dead_cards
     );
 
     static vector<vector<Hand>> toVector(

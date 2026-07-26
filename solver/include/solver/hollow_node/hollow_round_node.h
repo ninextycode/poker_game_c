@@ -151,16 +151,12 @@ public:
 
     vector<double> getRoundEV() const override;
     vector<double> getRoundEV(
-        const vector<Hand>& seat_hands,
-        span<const uint8_t> community_cards,
-        const IEquityMap& equity_map
+        const IPlayerEquityLookup& equity_lookup
     ) const;
 
     double getPlayerEV(
         int player_idx,
-        const vector<Hand>& seat_hands,
-        span<const uint8_t> community_cards,
-        const IEquityMap& equity_map
+        const IPlayerEquityLookup& equity_lookup
     ) const;
 
     uint8_t getTypeTag() const override { return TYPE_TAG; }

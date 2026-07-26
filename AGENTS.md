@@ -14,3 +14,5 @@ Never edit CMakeLists.txt files wihtout an explicit request
 Avoid unnecessarily declaring local variables "const"
 
 Aim to preserve comments that describe the logic of the algorithm or computation, as long as it remains relevant
+
+If you want to rebuild and/or run tests, ask me first

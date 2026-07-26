@@ -15,12 +15,14 @@
 #include "solver/mccfr/hollow_mccfr.h"
 #include "solver/round_cards/cards_data_interface.h"
 #include "solver/round_cards/card_sampler.h"
-#include "solver/mccfr/hollow_mccfr_define.h"
+#include "community_cards.h"
+#include "solver/round_cards/player_equity_lookup.h"
 
 using namespace std;
 
 namespace hollow_mccfr {
 
+struct ParallelHollowMCCFRWorkerEquityLookupTestAccess;
 
 struct StrategyDelta {
     vector<double> regret_delta;
@@ -67,7 +69,10 @@ public:
         const vector<optional<HandRange>>& ranges,
         vector<uint8_t> fixed_community_cards,
         shared_ptr<ICardsClusterKeyMap> cluster_cards_keys_map,
-        shared_ptr<IEquityMap> equity_map
+        shared_ptr<IEquityMap> equity_map,
+        // Master seed for worker RNG streams. Reproducible for the same seed
+        // and thread count; nullopt seeds from random_device (old behavior).
+        optional<uint64_t> master_seed = nullopt
     );
 
     void run(size_t n_preflop_samples, bool parallel = true);
@@ -95,6 +100,7 @@ private:
     shared_ptr<ICardsClusterKeyMap> cluster_cards_keys_map_;
     shared_ptr<IEquityMap> equity_map_;
     vector<ParallelHollowMCCFRWorker> workers_;
+    size_t max_total_n_actions_ = 0;
 
     size_t global_training_index_ = 0;
     Stats stats_;
@@ -102,19 +108,23 @@ private:
 
 
 class ParallelHollowMCCFRWorker {
-public:
+    friend class ParallelHollowMCCFR;
+    friend struct ParallelHollowMCCFRWorkerEquityLookupTestAccess;
+
+private:
     ParallelHollowMCCFRWorker(
         const shared_ptr<HollowActionNode>& root_node,
         shared_ptr<const BucketedCFRData> cfr_data,
         const shared_ptr<ICardsClusterKeyMap>& cluster_cards_keys_map,
         const shared_ptr<IEquityMap>& equity_map,
+        const LivePlayersIdx& alive_players_idx,
+        size_t max_total_n_actions,
         uint64_t action_rng_seed,
         uint64_t card_sampler_seed
     );
 
-    void runForOneCardsSample(
+    void runAllSeatsOneCardsSample(
         const vector<Hand>& sampled_alive_hands,
-        const LivePlayersIdx& alive_players_idx,
         const vector<uint8_t>& fixed_community_cards
     );
 
@@ -124,16 +134,14 @@ public:
         );
     }
 
-private:
     struct TraversalFrame {
         enum class Phase : uint8_t {
-            Initialize,
             TraverseChildren,
             Finalize
         };
 
         const HollowRoundNode* node = nullptr;
-        Phase phase = Phase::Initialize;
+        Phase phase = Phase::TraverseChildren;
         double active_player_reach_probability = 1.0;
         size_t sampled_child_idx = 0;
 
@@ -142,8 +150,9 @@ private:
         // the frame's pointer is to point to the cards_keys_by_player_ calalog entry
         const CardsClusterKey* cards_key = nullptr;
 
-        vector<double> strategy;
-        vector<double> child_values;
+        span<double> strategy;
+        span<double> child_values;
+        size_t n_assigned_child_values = 0;
         double node_value = 0.0;
 
         // Unchecked downcasts. The traversal flow guarantees the node kind; the
@@ -160,25 +169,13 @@ private:
             assert(node && node->isTerminal() && !node->isShowdown());
             return static_cast<const HollowTerminalNodeFold*>(node);
         }
-        void resetForNode(
-            const HollowRoundNode* next_node, double reach_probability
-        ) {
-            node = next_node;
-            phase = Phase::Initialize;
-            active_player_reach_probability = reach_probability;
-            sampled_child_idx = 0;
-            action_id = ActionKeyRegistry::INVALID_ID;
-            cards_key = nullptr;
-            strategy.clear();
-            child_values.clear();
-            node_value = 0.0;
-        }
     };
 
     // use references to the parent object (it outlives every run)
     const shared_ptr<HollowActionNode>& root_node_;
     const shared_ptr<ICardsClusterKeyMap>& cluster_cards_keys_map_;
     const shared_ptr<IEquityMap>& equity_map_;
+    const LivePlayersIdx& alive_players_idx_;
 
     // copied to keep the const-on-pointee guarantee:
     // a worker must not mutate the shared regret data
@@ -186,6 +183,9 @@ private:
 
     rng::SplitMix64 action_rng_;
     SimpleCardSampler card_sampler_;
+    vector<double> strategy_buffer_;
+    vector<double> child_values_buffer_;
+    size_t next_child_data_offset_ = 0;
     vector<TraversalFrame> stack_frames_;
     size_t stack_depth_ = 0;
     // Use flat data vector for update data,
@@ -216,23 +216,26 @@ private:
     gtl::flat_hash_set<DealUpdateKey, DealUpdateKeyHash> deal_keys_debug_;
     #endif
 
-    int active_player_idx_ = 0;
-    vector<Hand> seat_hands_;
-    array<uint8_t, 5> community_cards_{};
+    int active_player_seat_ = 0;
+    CommunityCards community_cards_{5};
+    array<optional<HeadsUpPlayerEquityLookup>, N_BETTING_STAGES> player_equity_stage_{};
     Stage first_cards_key_stage_ = Stage::PREFLOP;
     Stage last_cards_key_stage_ = Stage::RIVER;
-    // Indexed by player; inactive seats remain empty (default-initialized)
-    vector<ICardsClusterKeyMap::KeysByStages> cards_keys_by_player_;
+    // Indexed by alive rank (aIdx); size is fixed at 2
+    array<Hand, 2> seat_hands_{};
+    array<int, 2> player_seats_{-1, -1};
+    array<ICardsClusterKeyMap::KeysByStages, 2> cards_keys_by_player_{};
 
     TraversalFrame& getStackTopFrame();
     void pushStackFrame(
         const HollowRoundNode* node, double reach_probability
     );
     void popStackFrame();
+    void allocateFrameChildData(TraversalFrame& frame, size_t n_actions);
+    void releaseFrameChildData(size_t n_actions);
 
     void resetWorker(
         const vector<Hand>& sampled_alive_hands,
-        const LivePlayersIdx& alive_players_idx,
         const vector<uint8_t>& fixed_community_cards
     );
     void runCfrTraversal(int player_idx);
@@ -240,19 +243,24 @@ private:
         ActionId action_id, CardsClusterKey cards_key, size_t n_actions
     );
 
-    span<const uint8_t> getCommunityCards(Stage stage) const;
     const CardsClusterKey& cardsKeyForPlayerStage(int player, Stage stage) const;
 
-    void initializeFrame(TraversalFrame& frame);
-    void processNextChild(TraversalFrame& frame);
+    const IPlayerEquityLookup& getPlayerEquityLookupForStage(Stage stage);
+
+    void initializeFrame(
+        TraversalFrame& frame,
+        const HollowRoundNode* node,
+        double reach_probability
+    );
+    void processFrameNodeNextChild(TraversalFrame& frame);
     void finalizeFrame(TraversalFrame& frame);
     void popFrameAndPropagateValue();
 
-    double getActivePlayerTerminalValue(const TraversalFrame& frame) const;
+    double getActivePlayerTerminalValue(const TraversalFrame& frame);
 
     void initializeActivePlayerFrame(TraversalFrame& frame);
     void initializeOpponentFrame(TraversalFrame& frame);
-    void initializeKeyAndStrategy(TraversalFrame& frame);
+    void initializeFrameKeyAndStrategy(TraversalFrame& frame);
 
     void finalizeActivePlayerFrame(TraversalFrame& frame);
     void finalizeOpponentFrame(TraversalFrame& frame);
@@ -260,7 +268,7 @@ private:
     void pushActivePlayerChildFrame(TraversalFrame& frame, size_t child_idx);
     void pushSampledOpponentChildFrame(TraversalFrame& frame);
 
-    size_t sampleAction(const vector<double>& strategy);
+    size_t sampleAction(span<const double> strategy);
 };
 
 }  // namespace hollow_mccfr

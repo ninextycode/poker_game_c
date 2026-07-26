@@ -163,7 +163,7 @@ float EquityPrecompute<F>::getFirstPlayerEquity(
     }
 
     const size_t pack_n = 4 + nb;
-    vector<uint8_t> packed(pack_n);
+    array<uint8_t, 8> packed{}; // 4 for hands of 2 player, 4 for commpuity cards up to turn
     bool swap_first_player = false;
 
     if (is_canonical) {
@@ -175,13 +175,12 @@ float EquityPrecompute<F>::getFirstPlayerEquity(
             packed[4 + i] = community_cards[i];
         }
     } else {
-        // TODO update when canonical form is using span
-        vector<uint8_t> community_vec(community_cards.begin(), community_cards.end());
+        const Hand hu_hands[2] = {hand0, hand1};
         const auto canon = CanonicalFormCards::handsAndBoardToCanonical(
-            {hand0, hand1}, community_vec,
+            span<const Hand>(hu_hands),
+            community_cards,
             CanonicalFormCards::CanonicalFormType::STAGE_INDEPENDENT
         );
-        packed.resize(4 + canon.community_cards.size());
         packed[0] = canon.hands[0].hand[0];
         packed[1] = canon.hands[0].hand[1];
         packed[2] = canon.hands[1].hand[0];
@@ -193,7 +192,7 @@ float EquityPrecompute<F>::getFirstPlayerEquity(
         swap_first_player = canon.hands[0].original_index != 0;
     }
 
-    const uint64_t id = CanonicalFormCards::getCardsFormId(packed.data(), packed.size());
+    const uint64_t id = CanonicalFormCards::getCardsFormId(packed.data(), pack_n);
     const size_t idx = size_t(mph_(id));
     float v = flat_equity_storage_to_float(flat_equity_.at(idx));
 

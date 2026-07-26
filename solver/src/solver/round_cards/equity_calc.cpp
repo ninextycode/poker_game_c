@@ -118,10 +118,17 @@ const shared_ptr<EquityCalc>& EquityCalc::instance_ptr() {
 }
 
 
-vector<double> EquityCalc::calculateEquityPreTurn(
+vector<double> EquityCalc::getEquityPreTurn(
     span<const Hand> hands,
     span<const uint8_t> community_cards
 ) const {
+    if (hands.size() == 2) {
+        vector<double> output(hands.size());
+        output[0] = getEquityPreTurnFirstPlayer(hands[0], hands[1], community_cards);
+        output[1] = 1.0 - output[0];
+        return output;
+    }
+
     vector<ompeval::CardRange> ranges;
     for (const Hand& hand : hands) {
         const vector<array<uint8_t, 2>> combos{hand.toArray()};
@@ -151,7 +158,7 @@ vector<double> EquityCalc::calculateEquityPreTurn(
     );
 
     if (!success) {
-        throw runtime_error("calculateEquityPreTurn: failed to start equity calculation");
+        throw runtime_error("getEquityPreTurn: failed to start equity calculation");
     }
     equity_calc_.wait();
 
@@ -163,7 +170,7 @@ vector<double> EquityCalc::calculateEquityPreTurn(
     return vector<double>(eq_start, eq_end);
 }
 
-vector<double> EquityCalc::calculateEquityTurn(
+vector<double> EquityCalc::getEquityTurn(
     span<const Hand> hands,
     span<const uint8_t> community_cards
 ) const {
@@ -223,7 +230,7 @@ vector<double> EquityCalc::calculateEquityTurn(
 }
 
 
-vector<double> EquityCalc::calculateEquityRiver(
+vector<double> EquityCalc::getEquityRiver(
     span<const Hand> hands,
     span<const uint8_t> community_cards
 ) const {
@@ -264,54 +271,101 @@ EquityCalc::EquityCalc(
 {}
 
 
-vector<double> EquityCalc::calculateEquity(
+void EquityCalc::getEquityInto(
     span<const Hand> hands,
     span<const uint8_t> community_cards,
+    span<double> output,
     bool is_canonical
 ) const {
-    if (hands.size() == 2) {
-        double first_player_equity = 
-            calculateEquityFirstPlayer(
-                hands[0], hands[1], community_cards, is_canonical
-            );
-        return {first_player_equity, 1.0 - first_player_equity};
-    
+    if (output.size() < hands.size()) {
+        throw invalid_argument("getEquityInto: output span is too small");
     }
 
-    switch (community_cards.size()) {
-        case 0:
-        case 3:
-            return calculateEquityPreTurn(hands, community_cards);
-        case 4:
-            return calculateEquityTurn(hands, community_cards);
-        case 5:
-            return calculateEquityRiver(hands, community_cards);
-        default:
-            throw invalid_argument("calculateEquity: community_cards.size must be 0, 3, 4, or 5");
+    if (hands.size() == 2) {
+        double first_player_equity =
+            getEquityFirstPlayer(
+                hands[0], hands[1], community_cards, is_canonical
+            );
+        output[0] = first_player_equity;
+        output[1] = 1.0 - first_player_equity;
+        return;
+    }
+
+    // TODO remove
+    vector<double> equity = [&]() {
+        switch (community_cards.size()) {
+            case 0:
+            case 3:
+                return getEquityPreTurn(hands, community_cards);
+            case 4:
+                return getEquityTurn(hands, community_cards);
+            case 5:
+                return getEquityRiver(hands, community_cards);
+            default:
+                throw invalid_argument("getEquityInto: community_cards.size must be 0, 3, 4, or 5");
+        }
+    }();
+
+    for (size_t i = 0; i < hands.size(); ++i) {
+        output[i] = equity[i];
     }
 }
 
 
-double EquityCalc::calculateEquityFirstPlayer(
+vector<double> EquityCalc::getEquity(
+    span<const Hand> hands,
+    span<const uint8_t> community_cards
+) const {
+    vector<double> output(hands.size());
+    getEquityInto(hands, community_cards, output, false);
+    return output;
+}
+
+
+double EquityCalc::getEquity(
+    span<const Hand> hands,
+    span<const uint8_t> community_cards,
+    size_t player_index,
+    bool is_canonical
+) const {
+    if (player_index >= hands.size()) {
+        throw invalid_argument("getEquity: player_index out of range");
+    }
+
+    if (hands.size() == 2) {
+        double first_player_equity = getEquityFirstPlayer(
+            hands[0], hands[1], community_cards, is_canonical
+        );
+        return player_index == 0 ? first_player_equity : 1.0 - first_player_equity;
+    }
+
+    vector<double> output(hands.size());
+    getEquityInto(hands, community_cards, output, is_canonical);
+    return output[player_index];
+}
+
+
+double EquityCalc::getEquityFirstPlayer(
     const Hand& hand_1, const Hand& hand_2,
     span<const uint8_t> community_cards,
     bool is_canonical
 ) const {
     switch (community_cards.size()) {
         case 0:
-            return calculateEquityPreflopFirstPlayer(hand_1, hand_2, is_canonical);
+            return getEquityPreflopFirstPlayer(hand_1, hand_2, is_canonical);
         case 3:
-            return calculateEquityFlopFirstPlayer(hand_1, hand_2, community_cards, is_canonical);
+            return getEquityFlopFirstPlayer(hand_1, hand_2, community_cards, is_canonical);
         case 4:
-            return calculateEquityTurnFirstPlayer(hand_1, hand_2, community_cards, is_canonical);
+            return getEquityTurnFirstPlayer(hand_1, hand_2, community_cards, is_canonical);
         case 5:
-            return calculateEquityRiverFirstPlayer(hand_1, hand_2, community_cards);
+            return getEquityRiverFirstPlayer(hand_1, hand_2, community_cards);
         default:
-            throw invalid_argument("calculateEquityFirstPlayer: community_cards.size must be 0, 3, 4, or 5");
+            throw invalid_argument("getEquity: community_cards.size must be 0, 3, 4, or 5");
     }
 }
 
-double EquityCalc::calculateEquityPreflopFirstPlayer(
+
+double EquityCalc::getEquityPreflopFirstPlayer(
     const Hand& hand_1, const Hand& hand_2, bool is_canonical
 ) const {
     if (preflop_precomp_.has_value()) {
@@ -319,60 +373,135 @@ double EquityCalc::calculateEquityPreflopFirstPlayer(
             hand_1, hand_2, span<const uint8_t>{}, is_canonical
         );
     } else {
-        const Hand hu_hands[2] = {hand_1, hand_2};
-        return calculateEquityPreTurn(hu_hands, {})[0];
+        return getEquityPreTurnFirstPlayer(hand_1, hand_2, {});
     }
 }
 
-double EquityCalc::calculateEquityFlopFirstPlayer(
+
+double EquityCalc::getEquityPreTurnFirstPlayer(
+    const Hand& hand_1,
+    const Hand& hand_2,
+    span<const uint8_t> community_cards
+) const {
+    const vector<array<uint8_t, 2>> combos_1{hand_1.toArray()};
+    const vector<array<uint8_t, 2>> combos_2{hand_2.toArray()};
+    vector<ompeval::CardRange> ranges;
+    ranges.emplace_back(combos_1);
+    ranges.emplace_back(combos_2);
+
+    uint64_t board_mask = 0;
+    for (uint8_t card : community_cards) {
+        board_mask |= ompeval::EquityCalculator::cardIdxToBitMask(card);
+    }
+
+    bool enumerate_all = true;
+    uint64_t dead_cards = 0;
+    double update_interval = 0.2;
+    double std_ev_target = 5e-5;
+    unsigned thread_count = 0;
+
+    bool success = equity_calc_.start(
+        ranges,
+        board_mask,
+        dead_cards,
+        enumerate_all,
+        std_ev_target,
+        nullptr,
+        update_interval,
+        thread_count
+    );
+
+    if (!success) {
+        throw runtime_error("getEquityPreTurnFirstPlayer: failed to start equity calculation");
+    }
+    equity_calc_.wait();
+
+    return equity_calc_.getResults().equity[0];
+}
+
+
+double EquityCalc::getEquityFlopFirstPlayer(
     const Hand& hand_1,
     const Hand& hand_2,
     span<const uint8_t> community_cards,
     bool is_canonical
 ) const {
-    if (community_cards.size() != 3) {
-        throw invalid_argument("calculateFlopEquityFirstPlayer: community_cards.size must be 3");
-    }
-
     if (flop_precomp_.has_value()) {
         return flop_precomp_->getFirstPlayerEquity(
             hand_1, hand_2, community_cards, is_canonical
         );
     } else {
-        const Hand hu_hands[2] = {hand_1, hand_2};
-        return calculateEquityPreTurn(hu_hands, community_cards)[0];
+        return getEquityPreTurnFirstPlayer(
+            hand_1, hand_2, community_cards
+        );
     }
 }
 
-double EquityCalc::calculateEquityTurnFirstPlayer(
+double EquityCalc::getEquityTurnFirstPlayer(
     const Hand& hand_1,
     const Hand& hand_2,
     span<const uint8_t> community_cards,
     bool is_canonical
 ) const {
-    if (community_cards.size() != 4) {
-        throw invalid_argument("calculateTurnEquityFirstPlayer: community_cards.size must be 4");
-    }
-
     if (turn_precomp_.has_value()) {
         return turn_precomp_->getFirstPlayerEquity(
             hand_1, hand_2, community_cards, is_canonical
         );
     } else {
-        const Hand hu_hands[2] = {hand_1, hand_2};
-        return calculateEquityTurn(hu_hands, community_cards)[0];
+        return getEquityTurnFirstPlayerFallback(
+            hand_1, hand_2, community_cards
+        );
     }
 }
 
-double EquityCalc::calculateEquityRiverFirstPlayer(
+
+double EquityCalc::getEquityTurnFirstPlayerFallback(
     const Hand& hand_1,
     const Hand& hand_2,
     span<const uint8_t> community_cards
 ) const {
-    if (community_cards.size() != 5) {
-        throw invalid_argument("calculateRiverEquityFirstPlayer: community_cards.size must be 5");
+    array<bool, 52> used{};
+
+    for (uint8_t card : hand_1) { used[card] = true; }
+    for (uint8_t card : hand_2) { used[card] = true; }
+    for (uint8_t card : community_cards) { used[card] = true; }
+
+    double sum_equity = 0.0;
+    double n_turns = 0.0;
+    array<uint8_t, 5> river_board{};
+    copy(community_cards.begin(), community_cards.begin() + 4, river_board.begin());
+
+    for (uint8_t card = 0; card < 52; ++card) {
+        if (used[card]) { continue; }
+
+        n_turns += 1.0;
+        river_board[4] = card;
+
+        ompeval::Hand omp_hand_1 = cardsToOmpevalHand(
+            hand_1, span<const uint8_t>(river_board.data(), 5)
+        );
+        ompeval::Hand omp_hand_2 = cardsToOmpevalHand(
+            hand_2, span<const uint8_t>(river_board.data(), 5)
+        );
+        uint16_t rank_1 = hand_eval_.evaluate(omp_hand_1);
+        uint16_t rank_2 = hand_eval_.evaluate(omp_hand_2);
+
+        if (rank_1 > rank_2) {
+            sum_equity += 1.0;
+        } else if (rank_1 == rank_2) {
+            sum_equity += 0.5;
+        }
     }
 
+    return sum_equity / n_turns;
+}
+
+
+double EquityCalc::getEquityRiverFirstPlayer(
+    const Hand& hand_1,
+    const Hand& hand_2,
+    span<const uint8_t> community_cards
+) const {
     ompeval::Hand omp_hand_1 = cardsToOmpevalHand(hand_1, community_cards);
     ompeval::Hand omp_hand_2 = cardsToOmpevalHand(hand_2, community_cards);
     

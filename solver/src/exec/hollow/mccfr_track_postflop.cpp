@@ -10,6 +10,7 @@
 #include "solver/straregy_key/cards_cluster_map.h"
 #include "solver/game_node/round_node.h"
 #include "solver/round_cards/canonical_cards_cache.h"
+#include "solver/round_cards/cards_key_cache_direct.h"
 #include "solver/round_cards/equity_cache.h"
 #include "solver/round_cards/equity_calc.h"
 #include "solver/round_cards/hand_range.h"
@@ -32,6 +33,7 @@
 #include <iostream>
 #include <memory>
 #include <optional>
+#include <random>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -77,6 +79,8 @@ struct CliOpts {
     bool mp = false;
     bool no_turn_eq = false;
     bool is_help = false;
+
+    optional<uint64_t> seed;
 };
 
 RegretMetrics getRegretMetrics(const StrategyRegretMap<HollowMCCFR::SKey>& regret_data) {
@@ -185,7 +189,6 @@ array<uint8_t, 3> parseFlopCards(vector<string> flop) {
     return flop_cards;
 }
 
-
 void initOutputRoot(const filesystem::path& out_path, bool force) {
     if (filesystem::exists(out_path)) {
         if (!filesystem::is_directory(out_path)) {
@@ -291,6 +294,11 @@ void parsePostflopCli(int argc, char** argv, CliOpts& opts) {
         "--mp",
         opts.mp,
         "Enable OpenMP parallelization in ParallelHollowMCCFR::run"
+    );
+    app.add_option(
+        "--seed",
+        opts.seed,
+        "Master RNG seed; reproducible for the same seed and thread count. Omit for a random seed"
     );
 
     try {
@@ -476,7 +484,7 @@ int main(int argc, char** argv) {
         HandRange range_utg = HandRange::createRangeFromWeights(makeUtgOpenRangeWeights());
         HandRange range_bb = HandRange::createRangeFromWeights(makeBBCallCappedRangeWeights());
 
-        game_info.cluster_maps_path = clusters_path;
+        game_info.cluster_maps_path = filesystem::absolute(clusters_path);
         game_info.num_players = n_players;
         game_info.small_blind_chips = RoundNode::SMALL_BLIND_SIZE;
         game_info.big_blind_chips = RoundNode::BIG_BLIND_SIZE;
@@ -636,13 +644,19 @@ int main(int argc, char** argv) {
          << endl;
     cout << sep_line << endl;
 
-    shared_ptr<CardsClusterKeyFromCanonCache> cluster_keys =
-        make_shared<CardsClusterKeyFromCanonCache>(cluster_map, canon_cache);
+    shared_ptr<ICardsClusterKeyMap> cluster_keys = 
+        make_shared<CardsClusterKeyDirectCache>(*cluster_map, *canon_cache);
+    // all cluster data we need is now in direct_cache
+    canon_cache.reset();
+    cluster_map.reset();
 
     auto bucketed_cfr_store = make_shared<BucketedCFRData>(BucketedCFRData::forTree(*hollow_root));
     if (loaded_regret_data.has_value()) {
         bucketed_cfr_store->importFlatRegretMap(std::move(*loaded_regret_data));
     }
+
+    const uint64_t master_seed = opts.seed.value_or(random_device{}());
+    cout << "Master seed: " << master_seed << endl;
 
     ParallelHollowMCCFR parallel_mccfr(
         hollow_root,
@@ -650,7 +664,8 @@ int main(int argc, char** argv) {
         deal_ranges,
         flop_vec,
         cluster_keys,
-        equity_cache
+        equity_cache,
+        master_seed
     );
 
     size_t n_runs_per_step = 

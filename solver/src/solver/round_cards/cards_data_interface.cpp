@@ -1,6 +1,16 @@
 #include "solver/round_cards/cards_data_interface.h"
+#include "solver/round_cards/default_equity_lookup.h"
 
 using namespace std;
+
+unique_ptr<IPlayerEquityLookup> IEquityMap::makePlayerEquityLookup(
+    span<const Hand> hands_by_seat,
+    span<const uint8_t> community_cards_for_stage
+) const {
+    return make_unique<DefaultEquityLookup>(
+        hands_by_seat, community_cards_for_stage, *this
+    );
+}
 
 void ICardsClusterKeyMap::KeysByStages::reset() {
     preflop_key.reset();

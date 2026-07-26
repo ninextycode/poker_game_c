@@ -173,10 +173,10 @@ string format_board(const vector<uint8_t>& board) {
 }
 
 /** Packed id: `getCardsFormId` on `handsAndBoardToCanonical(..., k_canonical_form_type)` layout. */
-uint64_t canonical_form_id_from_deal(const vector<Hand>& hands, const vector<uint8_t>& community) {
+uint64_t canonical_form_id_from_deal(const vector<Hand>& hands, span<const uint8_t> community) {
     const auto canon = CanonicalFormCards::handsAndBoardToCanonical(hands, community, k_canonical_form_type);
     const size_t pack_n = 4 + canon.community_cards.size();
-    vector<uint8_t> packed(pack_n);
+    array<uint8_t, 8> packed{};
     packed[0] = canon.hands[0].hand[0];
     packed[1] = canon.hands[0].hand[1];
     packed[2] = canon.hands[1].hand[0];
@@ -184,7 +184,7 @@ uint64_t canonical_form_id_from_deal(const vector<Hand>& hands, const vector<uin
     for (size_t i = 0; i < canon.community_cards.size(); ++i) {
         packed[4 + i] = canon.community_cards[i];
     }
-    return CanonicalFormCards::getCardsFormId(packed.data(), packed.size());
+    return CanonicalFormCards::getCardsFormId(packed.data(), pack_n);
 }
 
 /** Inverse of `CanonicalFormCards::getCardsFormId` for fixed length (base-52, first card is high digit). */

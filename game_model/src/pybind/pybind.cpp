@@ -114,11 +114,14 @@ PYBIND11_MODULE(game_model_py, m) {
         .def_static(
             "cards_to_canonical_form",
             [](const vector<uint8_t>& cards, CanonicalFormCards::CanonicalFormType form_type) {
-                return CanonicalFormCards::cardsToCanonicalForm(cards, form_type);
+                const HandAndCommunityCards canon = CanonicalFormCards::cardsToCanonicalForm(
+                    span<const uint8_t>(cards), form_type
+                );
+                return vector<uint8_t>(canon.span().begin(), canon.span().end());
             },
             py::arg("cards"),
             py::arg("canonical_form_type") = CanonicalFormCards::CanonicalFormType::STAGE_DEPENDENT,
-            "Single-player packed order matches RoundCards.get_cards: hole0, hole1, then community "
+            "Single-player packed order: hole0, hole1, then community "
             "for the street (len 2 preflop, 5 flop, 6 turn, 7 river). No opponent cards required."
         );
           

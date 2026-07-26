@@ -18,7 +18,12 @@ PYBIND11_MODULE(cpp_utils_py, m) {
 
 	m.def(
 		"cards_to_canonical_form",
-		&CanonicalFormCards::cardsToCanonicalForm,
+		[](const vector<uint8_t>& cards, CanonicalFormCards::CanonicalFormType canonical_form_type) {
+			const HandAndCommunityCards canon = CanonicalFormCards::cardsToCanonicalForm(
+				span<const uint8_t>(cards), canonical_form_type
+			);
+			return vector<uint8_t>(canon.span().begin(), canon.span().end());
+		},
 		py::arg("cards"),
 		py::arg("canonical_form_type") = CanonicalFormCards::CanonicalFormType::STAGE_DEPENDENT,
 		"Map cards to suit-isomorphism canonical form (encoding: card = rank*4 + suit, 0..51).");

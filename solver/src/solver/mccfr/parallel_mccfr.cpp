@@ -1,6 +1,7 @@
 #include "solver/mccfr/parallel_mccfr.h"
 #include "hand_data/hand.h"
 #include "hand_data/stage.h"
+#include "solver/hollow_node/hollow_round_node.h"
 #include "utils.h"
 
 #include <algorithm>
@@ -20,6 +21,24 @@ vector<int> deadPlayersFromRanges(const vector<optional<HandRange>>& ranges) {
         }
     }
     return dead_players;
+}
+
+
+// For every root-to-leaf path, sums the number of actions (children) of each
+// action node along the path; returns the maximum such sum over all paths.
+size_t getMaxActionsRootToLeaf(const shared_ptr<HollowRoundNode>& node) {
+    if (node == nullptr || node->isTerminal()) {
+        return 0;
+    }
+    
+    const auto* action_node = static_cast<const HollowActionNode*>(node.get());
+    const vector<shared_ptr<HollowRoundNode>>& children = action_node->getChildren();
+
+    size_t best_subpath = 0;
+    for (const shared_ptr<HollowRoundNode>& child : children) {
+        best_subpath = max(best_subpath, getMaxActionsRootToLeaf(child));
+    }
+    return children.size() + best_subpath;
 }
 
 
@@ -44,8 +63,10 @@ ParallelHollowMCCFR::ParallelHollowMCCFR(
     const vector<optional<HandRange>>& ranges,
     vector<uint8_t> fixed_community_cards,
     shared_ptr<ICardsClusterKeyMap> cluster_cards_keys_map,
-    shared_ptr<IEquityMap> equity_map
+    shared_ptr<IEquityMap> equity_map,
+    optional<uint64_t> master_seed
 ) :
+    seed_maker_(master_seed),
     root_node_(std::move(root_node)),
     cfr_data_(std::move(cfr_data)),
     alive_players_idx_(ranges.size(), deadPlayersFromRanges(ranges)),
@@ -53,7 +74,9 @@ ParallelHollowMCCFR::ParallelHollowMCCFR(
     fixed_community_cards_(std::move(fixed_community_cards)),
     cluster_cards_keys_map_(std::move(cluster_cards_keys_map)),
     equity_map_(std::move(equity_map))
-{}
+{
+    max_total_n_actions_ = getMaxActionsRootToLeaf(root_node_);
+}
 
 void ParallelHollowMCCFR::run(size_t n_preflop_samples, bool parallel) {
     if (n_preflop_samples == 0) {
@@ -75,6 +98,8 @@ void ParallelHollowMCCFR::run(size_t n_preflop_samples, bool parallel) {
             cfr_data_,
             cluster_cards_keys_map_,
             equity_map_,
+            alive_players_idx_,
+            max_total_n_actions_,
             seed_maker_.uniform64(),
             seed_maker_.uniform64()
         );
@@ -101,9 +126,8 @@ void ParallelHollowMCCFR::run(size_t n_preflop_samples, bool parallel) {
 
             const vector<Hand>& sampled_alive_hands =
                 preflop_hands_.joint_hands[current_preflop_idx];
-            worker.runForOneCardsSample(
+            worker.runAllSeatsOneCardsSample(
                 sampled_alive_hands,
-                alive_players_idx_,
                 fixed_community_cards_
             );
 
@@ -156,21 +180,36 @@ ParallelHollowMCCFRWorker::ParallelHollowMCCFRWorker(
     shared_ptr<const BucketedCFRData> cfr_data,
     const shared_ptr<ICardsClusterKeyMap>& cluster_cards_keys_map,
     const shared_ptr<IEquityMap>& equity_map,
+    const LivePlayersIdx& alive_players_idx,
+    size_t max_total_n_actions,
     uint64_t action_rng_seed,
     uint64_t card_sampler_seed
 ) :
     root_node_(root_node),
     cluster_cards_keys_map_(cluster_cards_keys_map),
     equity_map_(equity_map),
+    alive_players_idx_(alive_players_idx),
     cfr_data_(std::move(cfr_data)),
     action_rng_(action_rng_seed),
     card_sampler_(card_sampler_seed),
+    strategy_buffer_(max_total_n_actions, 0.0),
+    child_values_buffer_(max_total_n_actions, 0.0),
     first_cards_key_stage_(root_node_->getCurrentStage()),
     last_cards_key_stage_(Stage::RIVER)
-{}
+{
+    if (alive_players_idx_.nAlive() != 2) {
+        throw invalid_argument(
+            "ParallelHollowMCCFRWorker: only two alive players are supported"
+        );
+    }
+    player_seats_ = {
+        alive_players_idx_.sIdx(0),
+        alive_players_idx_.sIdx(1)
+    };
+}
 
 
-size_t ParallelHollowMCCFRWorker::sampleAction(const vector<double>& strategy) {
+size_t ParallelHollowMCCFRWorker::sampleAction(span<const double> strategy) {
     double r = action_rng_.uniform01();
     for (size_t i = 0; i < strategy.size() - 1; ++i) {
         r -= strategy[i];
@@ -185,74 +224,89 @@ ParallelHollowMCCFRWorker::getStackTopFrame() {
     return stack_frames_[stack_depth_ - 1];
 }
 
-void ParallelHollowMCCFRWorker::pushStackFrame(
-    const HollowRoundNode* node, double reach_probability
-) {
-    // Dynamically expand but never shrink the frame stack to avoid reallocations.
-    if (stack_depth_ == stack_frames_.size()) {
-        stack_frames_.emplace_back();
-    }
-    TraversalFrame& frame = stack_frames_[stack_depth_];
-    frame.resetForNode(node, reach_probability);
-    stack_depth_++;
-}
-
 void ParallelHollowMCCFRWorker::popStackFrame() {
     if (stack_depth_ == 0) {
         throw logic_error("ParallelHollowMCCFRWorker: popStackFrame on empty stack");
     }
+    TraversalFrame& top_frame = stack_frames_[stack_depth_ - 1];
+    releaseFrameChildData(top_frame.strategy.size());
     stack_depth_--;
+}
+
+void ParallelHollowMCCFRWorker::allocateFrameChildData(
+    TraversalFrame& frame, size_t n_actions
+) {
+    size_t end = next_child_data_offset_ + n_actions;
+    if (end > strategy_buffer_.size() || end > child_values_buffer_.size()) {
+        throw logic_error(
+            "ParallelHollowMCCFRWorker: frame child-data request exceeds preallocated buffer"
+        );
+    }
+    frame.strategy = span<double>(
+        strategy_buffer_.data() + next_child_data_offset_, n_actions
+    );
+    frame.child_values = span<double>(
+        child_values_buffer_.data() + next_child_data_offset_, n_actions
+    );
+    next_child_data_offset_ = end;
+}
+
+void ParallelHollowMCCFRWorker::releaseFrameChildData(size_t n_actions) {
+    if (n_actions > next_child_data_offset_) {
+        throw logic_error(
+            "ParallelHollowMCCFRWorker: cannot release more child data than was taken"
+        );
+    }
+    next_child_data_offset_ -= n_actions;
 }
 
 void ParallelHollowMCCFRWorker::resetWorker(
     const vector<Hand>& sampled_alive_hands,
-    const LivePlayersIdx& alive_players_idx,
     const vector<uint8_t>& fixed_community_cards
 ) {
-    // track both the stack depth and
-    // the size of the update records vector
-    // to avoid size reductions and data reallocations
-    stack_depth_ = 0;
-    n_update_records_ = 0;
     #ifndef NDEBUG
     deal_keys_debug_.clear();
     #endif
 
-    size_t n_players = alive_players_idx.nPlayers();
+    // track the size of the update records vector
+    // to avoid size reductions and data reallocations
+    n_update_records_ = 0;
 
-    seat_hands_.assign(n_players, EMPTY_HAND);
-    for (size_t i = 0; i < alive_players_idx.nAlive(); ++i) {
-        int player_seat = alive_players_idx.sIdx(i);
-        seat_hands_[player_seat] = sampled_alive_hands[i];
+    for (size_t alive_i = 0; alive_i < 2; ++alive_i) {
+        seat_hands_[alive_i] = sampled_alive_hands[alive_i];
     }
 
+    // resample cards
     card_sampler_.resetAllCards();
-    for (size_t alive_i = 0; alive_i < alive_players_idx.nAlive(); ++alive_i) {
-        int player_seat = alive_players_idx.sIdx(alive_i);
-        const Hand& hand = seat_hands_[player_seat];
+    for (size_t alive_i = 0; alive_i < 2; ++alive_i) {
+        const Hand& hand = seat_hands_[alive_i];
         card_sampler_.burnCards(span<const uint8_t>(hand.data(), hand.size()));
     }
     card_sampler_.burnCards(fixed_community_cards);
+    array<uint8_t, 5> sampled_board{};
     copy(
         fixed_community_cards.begin(),
         fixed_community_cards.end(),
-        community_cards_.begin()
+        sampled_board.begin()
     );
     card_sampler_.sampleCards(
-        span<uint8_t>(community_cards_).subspan(fixed_community_cards.size())
+        span<uint8_t>(
+            sampled_board.data() + fixed_community_cards.size(),
+            5 - fixed_community_cards.size()
+        )
     );
+    community_cards_ = CommunityCards(span<const uint8_t>(sampled_board.data(), sampled_board.size()));
 
-    // initialize (player, stage) -> key data
-    if (cards_keys_by_player_.size() != n_players) {
-        cards_keys_by_player_.resize(n_players);
+    for (optional<HeadsUpPlayerEquityLookup>& lookup : player_equity_stage_) {
+        lookup.reset();
     }
 
-    // populate/overwrite (player, stage) -> key data
-    span<const uint8_t> full_board(community_cards_);
-    for (size_t alive_i = 0; alive_i < alive_players_idx.nAlive(); ++alive_i) {
-        int player_seat = alive_players_idx.sIdx(alive_i);
-        cards_keys_by_player_[player_seat] = cluster_cards_keys_map_->getClusterCardsKeys(
-            seat_hands_[player_seat],
+    // populate/overwrite (alive rank, stage) -> key data
+    // eager, not lazy, because preflop to river keys are computed in one call
+    span<const uint8_t> full_board = community_cards_;
+    for (size_t alive_i = 0; alive_i < 2; ++alive_i) {
+        cards_keys_by_player_[alive_i] = cluster_cards_keys_map_->getClusterCardsKeys(
+            seat_hands_[alive_i],
             full_board,
             first_cards_key_stage_,
             last_cards_key_stage_
@@ -260,43 +314,59 @@ void ParallelHollowMCCFRWorker::resetWorker(
     }
 }
 
-span<const uint8_t> ParallelHollowMCCFRWorker::getCommunityCards(Stage stage) const {
-    return span<const uint8_t>(community_cards_.data(), nCardsOnStage(stage));
-}
-
 const CardsClusterKey& ParallelHollowMCCFRWorker::cardsKeyForPlayerStage(
     int player_idx, Stage stage
 ) const {
-    return cards_keys_by_player_[player_idx].at(stage).value();
+    return cards_keys_by_player_[alive_players_idx_.aIdx(player_idx)].at(stage).value();
 }
 
-void ParallelHollowMCCFRWorker::runForOneCardsSample(
+const IPlayerEquityLookup& ParallelHollowMCCFRWorker::getPlayerEquityLookupForStage(
+    Stage stage
+) {
+    if (stage == SHOWDOWN) {
+        stage = RIVER;
+    }
+    optional<HeadsUpPlayerEquityLookup>& lookup = player_equity_stage_[stage];
+    if (!lookup.has_value()) {
+        size_t n_board = nCardsOnStage(stage);
+        span<const uint8_t> board = community_cards_.span().subspan(0, n_board);
+        double first_eq = equity_map_->getEquityFirstPlayer(
+            seat_hands_[0],
+            seat_hands_[1],
+            board
+        );
+        lookup.emplace(player_seats_[0], player_seats_[1], first_eq);
+    }
+    return *lookup;
+}
+
+void ParallelHollowMCCFRWorker::runAllSeatsOneCardsSample(
     const vector<Hand>& sampled_alive_hands,
-    const LivePlayersIdx& alive_players_idx,
     const vector<uint8_t>& fixed_community_cards
 ) {
-    resetWorker(sampled_alive_hands, alive_players_idx, fixed_community_cards);
+    resetWorker(sampled_alive_hands, fixed_community_cards);
 
-    for (size_t alive_i = 0; alive_i < alive_players_idx.nAlive(); ++alive_i) {
-        int player_seat = alive_players_idx.sIdx(alive_i);
-        runCfrTraversal(player_seat);
+    for (size_t alive_i = 0; alive_i < 2; ++alive_i) {
+        runCfrTraversal(player_seats_[alive_i]);
     }
 }
 
-void ParallelHollowMCCFRWorker::runCfrTraversal(int active_player_idx) {
-    active_player_idx_ = active_player_idx;
+void ParallelHollowMCCFRWorker::runCfrTraversal(int active_player_seat) {
+    active_player_seat_ = active_player_seat;
+
+    // reset the stack and child-data offset
+    // these resets are per each player, not per worker run
     stack_depth_ = 0;
+    next_child_data_offset_ = 0;
+
     pushStackFrame(root_node_.get(), 1.0);
 
     while (stack_depth_ > 0) {
         TraversalFrame& frame = getStackTopFrame();
 
         switch (frame.phase) {
-            case TraversalFrame::Phase::Initialize:
-                initializeFrame(frame);
-                break;
             case TraversalFrame::Phase::TraverseChildren:
-                processNextChild(frame);
+                processFrameNodeNextChild(frame);
                 break;
             case TraversalFrame::Phase::Finalize:
                 finalizeFrame(frame);
@@ -306,12 +376,26 @@ void ParallelHollowMCCFRWorker::runCfrTraversal(int active_player_idx) {
 }
 
 
-void ParallelHollowMCCFRWorker::initializeFrame(TraversalFrame& frame) {
+void ParallelHollowMCCFRWorker::initializeFrame(
+    TraversalFrame& frame,
+    const HollowRoundNode* node,
+    double reach_probability
+) {
+    frame.node = node;
+    frame.active_player_reach_probability = reach_probability;
+    frame.sampled_child_idx = 0;
+    frame.action_id = ActionKeyRegistry::INVALID_ID;
+    frame.cards_key = nullptr;
+    frame.strategy = span<double>{};
+    frame.child_values = span<double>{};
+    frame.n_assigned_child_values = 0;
+    frame.node_value = 0.0;
+
     if (frame.node->isTerminal()) {
         frame.node_value = getActivePlayerTerminalValue(frame);
         popFrameAndPropagateValue();
     } else {
-        if (frame.castActionNode()->getCurrentPlayer() == active_player_idx_) {
+        if (frame.castActionNode()->getCurrentPlayer() == active_player_seat_) {
             initializeActivePlayerFrame(frame);
         } else {
             initializeOpponentFrame(frame);
@@ -320,84 +404,58 @@ void ParallelHollowMCCFRWorker::initializeFrame(TraversalFrame& frame) {
     }
 }
 
-double ParallelHollowMCCFRWorker::getActivePlayerTerminalValue(const TraversalFrame& frame) const {
+double ParallelHollowMCCFRWorker::getActivePlayerTerminalValue(const TraversalFrame& frame) {
     if (frame.node->isShowdown()) {
         const auto* showdown_node = frame.castShowdownNode();
-        Stage stage = showdown_node->getCurrentStage();
         return showdown_node->getPlayerEV(
-            active_player_idx_, seat_hands_, getCommunityCards(stage), *equity_map_
+            active_player_seat_,
+            getPlayerEquityLookupForStage(showdown_node->getCurrentStage())
         );
     } else { // if not showdown node, then fold node
-        return frame.castFoldNode()->getPlayerEV(active_player_idx_);
+        return frame.castFoldNode()->getPlayerEV(active_player_seat_);
     }
 }
 
 void ParallelHollowMCCFRWorker::initializeActivePlayerFrame(TraversalFrame& frame) {
-    const auto* action_node = frame.castActionNode();
-    Stage stage = action_node->getCurrentStage();
-    frame.action_id = action_node->getActionId();
-    frame.cards_key = &cardsKeyForPlayerStage(active_player_idx_, stage);
-
-    size_t n_actions = action_node->getChildren().size();
-    if (optional<const RegretData*> regret = cfr_data_->findRegret(
-            frame.action_id, *frame.cards_key
-        )) {
-        strategy_utils::normalizeStrategy((*regret)->getRegretSum(), frame.strategy);
-    } else {
-        strategy_utils::assignUniformStrategy(n_actions, frame.strategy);
-    }
+    initializeFrameKeyAndStrategy(frame);
 }
 
 void ParallelHollowMCCFRWorker::initializeOpponentFrame(TraversalFrame& frame) {
-    const auto* action_node = frame.castActionNode();
-    int opponent_idx = action_node->getCurrentPlayer();
-
-    Stage stage = action_node->getCurrentStage();
-    frame.action_id = action_node->getActionId();
-    frame.cards_key = &cardsKeyForPlayerStage(opponent_idx, stage);
-
-    size_t n_actions = action_node->getChildren().size();
-    if (optional<const RegretData*> regret = cfr_data_->findRegret(
-            frame.action_id, *frame.cards_key
-        )) {
-        strategy_utils::normalizeStrategy((*regret)->getRegretSum(), frame.strategy);
-    } else {
-        strategy_utils::assignUniformStrategy(n_actions, frame.strategy);
-    }
-
+    initializeFrameKeyAndStrategy(frame);
     frame.sampled_child_idx = sampleAction(frame.strategy);
 }
 
-void ParallelHollowMCCFRWorker::initializeKeyAndStrategy(TraversalFrame& frame) {
+void ParallelHollowMCCFRWorker::initializeFrameKeyAndStrategy(TraversalFrame& frame) {
     const auto* action_node = frame.castActionNode();
     Stage stage = action_node->getCurrentStage();
     frame.action_id = action_node->getActionId();
     frame.cards_key = &cardsKeyForPlayerStage(action_node->getCurrentPlayer(), stage);
 
     size_t n_actions = action_node->getChildren().size();
+    allocateFrameChildData(frame, n_actions);
     if (optional<const RegretData*> regret = cfr_data_->findRegret(
             frame.action_id, *frame.cards_key
         )) {
         strategy_utils::normalizeStrategy((*regret)->getRegretSum(), frame.strategy);
     } else {
-        strategy_utils::assignUniformStrategy(n_actions, frame.strategy);
+        strategy_utils::assignUniformStrategy(frame.strategy);
     }
 }
 
 
-void ParallelHollowMCCFRWorker::processNextChild(TraversalFrame& frame) {
+void ParallelHollowMCCFRWorker::processFrameNodeNextChild(TraversalFrame& frame) {
     // Only action nodes reach the child-traversal phase.
     const auto* action_node = frame.castActionNode();
 
-    if (action_node->getCurrentPlayer() == active_player_idx_) {
-        size_t next_child_idx = frame.child_values.size();
+    if (action_node->getCurrentPlayer() == active_player_seat_) {  // active player frame
+        size_t next_child_idx = frame.n_assigned_child_values;
         if (next_child_idx < action_node->getChildren().size()) {
             pushActivePlayerChildFrame(frame, next_child_idx);
         } else {
             frame.phase = TraversalFrame::Phase::Finalize;
         }
-    } else {
-        if (frame.child_values.empty()) {
+    } else {  // opponent frame
+        if (frame.n_assigned_child_values == 0) {
             pushSampledOpponentChildFrame(frame);
         } else {
             frame.phase = TraversalFrame::Phase::Finalize;
@@ -425,9 +483,21 @@ void ParallelHollowMCCFRWorker::pushSampledOpponentChildFrame(TraversalFrame& fr
     );
 }
 
+void ParallelHollowMCCFRWorker::pushStackFrame(
+    const HollowRoundNode* node, double reach_probability
+) {
+    // Dynamically expand but never shrink the frame stack to avoid reallocations.
+    if (stack_depth_ == stack_frames_.size()) {
+        stack_frames_.emplace_back();
+    }
+    TraversalFrame& frame = stack_frames_[stack_depth_];
+    stack_depth_++;
+    initializeFrame(frame, node, reach_probability);
+}
+
 void ParallelHollowMCCFRWorker::finalizeFrame(TraversalFrame& frame) {
     const auto* action_node = frame.castActionNode();
-    if (action_node->getCurrentPlayer() == active_player_idx_) {
+    if (action_node->getCurrentPlayer() == active_player_seat_) {
         finalizeActivePlayerFrame(frame);
     } else {
         finalizeOpponentFrame(frame);
@@ -436,7 +506,7 @@ void ParallelHollowMCCFRWorker::finalizeFrame(TraversalFrame& frame) {
 
 void ParallelHollowMCCFRWorker::finalizeActivePlayerFrame(TraversalFrame& frame) {
     assert(frame.cards_key != nullptr);
-    assert(frame.action_id != kInvalidActionId);
+    assert(frame.action_id != ActionKeyRegistry::INVALID_ID);
     size_t n_actions = frame.strategy.size();
 
     #ifndef NDEBUG
@@ -493,6 +563,9 @@ void ParallelHollowMCCFRWorker::finalizeActivePlayerFrame(TraversalFrame& frame)
 UpdateRecord& ParallelHollowMCCFRWorker::getNextUpdateRecordEntry(
     ActionId action_id, CardsClusterKey cards_key, size_t n_actions
 ) {
+    // increase the size of the update records stack if needed
+    // return the last entry, for it to be filled with 
+    // the new update record - with cumulative_strategy_delta and regret_delta
     if (n_update_records_ == update_records_.size()) {
         update_records_.emplace_back(action_id, std::move(cards_key), n_actions);
         return update_records_.back();
@@ -507,7 +580,7 @@ UpdateRecord& ParallelHollowMCCFRWorker::getNextUpdateRecordEntry(
 
 
 void ParallelHollowMCCFRWorker::finalizeOpponentFrame(TraversalFrame& frame) {
-    frame.node_value = frame.child_values.front();
+    frame.node_value = frame.child_values[0];
     popFrameAndPropagateValue();
 }
 
@@ -521,5 +594,6 @@ void ParallelHollowMCCFRWorker::popFrameAndPropagateValue() {
 
     // we just popped the top frame, so the new top frame is the parent
     TraversalFrame& parent = getStackTopFrame();
-    parent.child_values.push_back(value);
+    parent.child_values[parent.n_assigned_child_values] = value;
+    parent.n_assigned_child_values++;
 }
