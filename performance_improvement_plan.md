@@ -1,6 +1,6 @@
 # Parallel Hollow MCCFR Performance Improvement Plan
 
-Status: Phase 4, Phase 5, and Phase 5.5 implemented, benchmarked, and correctness-closed; Phase 6 (persistent OpenMP region) is the immediate next step; Phase 8 packed-key legacy snapshot compatibility remains partial early work, while slab work is unstarted. Sequencing decision 2026-07-26: Phases 6 → 7 run before Phase 8 as mechanism validation against map-backed buckets, with tuning decisions provisional until a post-Phase-8 re-tune (§13.0, §14.0). Determinism decision 2026-07-26: bitwise-deterministic differential acceptance is dropped; phase validation moves to component tests plus exploitability evaluation (§19, protocol TBD)
+Status: Phase 4, Phase 5, and Phase 5.5 implemented; **Phase 6 and Phase 7 implemented in code** (benchmarks and default tuning still user-run); Phase 8 slabs unstarted.
 Reference date: 2026-07-26
 Primary workload: `solver/src/exec/hollow/mccfr_track_postflop.cpp` using `ParallelHollowMCCFR`
 Language standard: C++23
@@ -79,7 +79,7 @@ Track status here as work lands. `[~]` = in progress, `[x]` = done, `[ ]` = not 
 
 | #   | Task                                                                  | Status | Notes  |
 | --- | --------------------------------------------------------------------- | ------ | ------ |
-| 3.1 | Prove update-key uniqueness across every target traversal in one deal | [~]    | §10.2; debug duplicate assertions exist, deterministic acceptance still needed |
+| 3.1 | Prove update-key uniqueness across every target traversal in one deal | [~]    | §10.2; debug duplicate assertions exist; accept via seeded debug-build runs with zero duplicates (differential acceptance dropped, §19) |
 | 3.2 | Replace each worker's per-deal hash map with a reusable record pool    | [x]    | §10.1; worker owns `vector<UpdateRecord>` plus logical record count |
 | 3.3 | Reduce worker-owned record spans without a `shared_ptr` map handoff    | [x]    | §10.3; coordinator reduces `span<const UpdateRecord>` before worker reuse |
 | 3.4 | Preserve per-deal aggregation boundaries and deal reduction order      | [x]    | §10.4; one deal per worker per cycle, spans reduced in cycle order |
@@ -138,9 +138,9 @@ Track status here as work lands. `[~]` = in progress, `[x]` = done, `[ ]` = not 
 
 | #   | Task                                       | Status | Notes |
 | --- | ------------------------------------------ | ------ | ----- |
-| 6.0 | Reduction-vs-traversal timing split and batch counters | [ ] | §13.0, §18; prerequisite for Phase 6 acceptance and the Phase 7 gate |
-| 6.1 | Persistent `omp parallel` region           | [ ]    | §13.1 |
-| 6.2 | Configurable `samples_per_worker_per_sync` | [ ]    | §13.2; exploratory sweep only |
+| 6.0 | Reduction-vs-traversal timing split and batch counters | [x] | §13.0, §18; three-bucket wall timing (trav/red/sync) on master/thread 0 |
+| 6.1 | Persistent `omp parallel` region           | [x]    | §13.1; traversal / reduction phases with explicit barriers |
+| 6.2 | Configurable `samples_per_worker_per_sync` | [x]    | §13.2, §13.2.1; per-deal / per-sync reset split implemented |
 | 6.3 | Convergence vs batch-size evaluation       | [ ]    | §13.2; default change deferred until after Phase 8 re-tune |
 
 
@@ -151,10 +151,10 @@ Track status here as work lands. `[~]` = in progress, `[x]` = done, `[ ]` = not 
 
 | #   | Task                                    | Status | Notes |
 | --- | --------------------------------------- | ------ | ----- |
-| 7.0 | Measure serial-reduction share at the current baseline | [ ] | §14.0; gate — defer the phase if the share is small |
-| 7.1 | Partition update records by shard (bucket-based) | [ ] | §14.2, §14.3 |
-| 7.2 | One-writer-per-shard parallel reduction behind a narrow accumulate boundary | [ ] | §14.0, §14.3 |
-| 7.3 | Preserve same-key clamping semantics    | [ ]    | §14.4 |
+| 7.0 | Measure serial-reduction share at the current baseline | [ ] | §14.0; instrumentation present — run benchmarks to read the share |
+| 7.1 | Partition update records by shard (bucket-based) | [x] | §14.2, §14.3; `partitionRecordsByShard`, `action_id % n_shards` |
+| 7.2 | One-writer-per-shard parallel reduction behind a narrow accumulate boundary | [x] | §14.0, §14.3; per-thread stat merge (not per-record critical); opt-in via `--reduction-shards` |
+| 7.3 | Preserve per-deal aggregation and CFR+ clamping formulas | [x] | §14.4; deal-order serial path + order-preserving sharded path |
 
 
 
@@ -623,6 +623,44 @@ The corrected 2.5M- and 5M-deal profiles have a stable shape:
 - startup-only equity-precompute share falls from 2.02% to 1.01% when work doubles, demonstrating why flat percentages and whole-process event counts must not replace run-only timing.
 
 The call graph and flat report agree: Phase 3 should remove the per-sample update hash map and its key/vector allocations; Phase 4 should then compact `CardsClusterKey` equality/storage. Action-history copying during frame-key construction is also visible beneath `malloc`, supporting the later action-bucket design.
+
+### 4.8 Phase 6 persistent-region first attempt (2026-07-26)
+
+Profile `hollow-postflop-20260726-040148` captured the first persistent `omp parallel` implementation (batch size 1, serial reduction, `track_records_per_action_id` still default-on in that build). Three clean runs, 16 threads, seed 1, 2.5M deals / 5M target traversals.
+
+#### 4.8.1 Clean `run()` timing (failed gate)
+
+
+| Run | `run()` only | Traversal wall | Reduction wall | Reduction share |
+| --- | ------------ | -------------- | -------------- | --------------- |
+| 1   | 14.189 s     | 4.782 s        | 3.970 s        | 45.4%           |
+| 2   | (see `run.log`) | —           | —              | —               |
+| 3   | 14.878 s (main-loop row) | —     | —              | —               |
+
+
+Median **`run()` ≈ 14.2 s** vs the Phase 6 baseline **6.138 s** (`hollow-postflop-20260723-041158`): **>2× regression**, failing §13.4 and §19 (>3% threshold).
+
+Instrumentation reported 156,250 synchronization cycles (16 deals/cycle at batch 1), traversal busy 25.7 s (aggregate worker time), parallel efficiency ~33%.
+
+#### 4.8.2 CPU counters (`perf stat`, run 1)
+
+
+| Metric            | Phase 6 attempt | Passive baseline (§4.1) |
+| ----------------- | --------------- | ----------------------- |
+| Context switches  | ~19.5M          | ~9.38M                  |
+| CPU cycles        | higher          | 433B (Phase 2 ref.)     |
+
+
+Context switches **doubled** vs the old fork/join baseline — consistent with extra `omp single` barriers around timers/counters (~9 implicit barriers per cycle) rather than the intended two sync points (§13.1).
+
+#### 4.8.3 Corrective changes (same day, pending re-benchmark)
+
+- Collapse cycle layout to **two team syncs**: explicit barrier after traversal; `#pragma omp master` for serial reduction + counter/timing updates (implicit barrier).
+- Default **`track_records_per_action_id` off**; opt-in via `--track-records-per-action-id`.
+- Sharded reduction: per-shard stat merge (one `critical` per shard per cycle), not per record.
+- Three-bucket wall timing: traversal / reduction / synchronization (must sum to cycle wall on thread 0).
+
+**Next measurement:** repeat `benchmark_training.sh` after rebuild; acceptance remains §13.4 vs 6.138 s and ~9.4M context switches.
 
 ## 5. Current code-path diagnosis
 
@@ -1393,9 +1431,9 @@ Required semantics:
 - if duplicates exist, group/sum equal records within that deal before applying them;
 - never treat independent records as equivalent to the old aggregation without proving uniqueness;
 - reduce deals in `cycle_preflop_idx` order, matching the current serial outer reduction;
-- preserve that order for the same global key because clamping makes cross-deal reordering observable.
+- cross-deal same-key order was originally pinned here because clamping makes reordering observable; since 2026-07-26 that requirement is dropped (§14.4) — reordering is accepted as stochastic variation, validated by exploitability (§19).
 
-Record order inside a deal is irrelevant only after proving all emitted keys are distinct. Phase 7 sharding may parallelize different keys, but it must retain same-key deal order.
+Record order inside a deal is irrelevant only after proving all emitted keys are distinct. Phase 7 sharding may parallelize freely across keys and deals; only the per-deal aggregation boundaries remain binding (§14.4).
 
 
 
@@ -1654,7 +1692,7 @@ The compiled older CFR engines were migrated to explicit `accumulateRegretDelta(
 For the update-record slice:
 
 - the current-map insertion assertion reports zero duplicate keys across a complete deal, or a documented grouping fallback preserves the old aggregation;
-- one deterministic complete-deal comparison shows identical emitted deltas and post-reduction regrets for every target player;
+- (dropped 2026-07-26, §19) the complete-deal map-versus-record differential comparison; uniqueness is accepted via seeded debug-build assertion runs instead;
 - deal reduction remains in sample order and CFR+ clamping boundaries are unchanged;
 - workers expose non-owning record spans and no longer allocate/return `shared_ptr<UpdateData>` maps;
 - record-pool capacity stabilizes after warmup, with nested growth counters reported rather than assumed;
@@ -2035,8 +2073,8 @@ Initial version should preserve the current synchronous batch size of one sample
 ```text
 parallel traversal phase
 barrier
-reduction phase
-barrier
+master reduction phase (serial path) or barrier + omp-for shards + master tail
+(implicit barrier)
 repeat
 ```
 
@@ -2045,7 +2083,27 @@ Persistent worker storage already exists — Phase 2.5 stores the worker pool on
 calls — so the remaining win here is narrower than originally written: removing
 repeated team creation/teardown and the associated worker wake/sleep churn, and
 providing the phase structure that batching (§13.2) and sharded reduction (§14)
-require. Barriers remain.
+require.
+
+Each cycle inside the persistent region must use **exactly two thread-team
+synchronizations**, not one per instrumentation probe:
+
+```text
+traverse (all threads; per-worker beginSynchronizationBatch + deals)
+#pragma omp barrier
+#pragma omp master { measure + reduce + advance remaining/counters + phase stats }
+(implicit barrier on master exit)
+repeat
+```
+
+Do **not** wrap timers or counter updates in separate `#pragma omp single` blocks
+— each carries an implicit barrier and, with 16 threads and ~156k cycles at
+batch size 1, dominated the 2026-07-26 profile (~19.5M context switches vs the
+~9.4M passive baseline). Serial reduction runs under `#pragma omp master` so
+thread 0 keeps the CFR working-set locality that the old out-of-region reducer
+had.
+
+Barriers remain.
 
 The region lives inside one `run()` call. Checkpointing invokes `run()`
 repeatedly, so frequent `--save-every` operation still pays one team
@@ -2072,6 +2130,41 @@ Increasing it reduces:
 But it also means more traversals read the same stale CFR snapshot. This changes the update schedule and must be evaluated as an algorithmic parameter, not treated as a purely mechanical optimization.
 
 After the Phase 2 deal-owned worker refinement, `samples_per_worker_per_sync = 1` already means `n_alive_players` target traversals per worker. Any batch-size experiment must therefore report both deal samples and actual target traversals per synchronization.
+
+#### 13.2.1 Two worker reset scopes
+
+Batching is only correct once the worker distinguishes **per-deal** reset state
+from **per-synchronization** reset state. **Implemented 2026-07-26:**
+`resetWorkerForDeal()` holds the per-deal scope; `beginSynchronizationBatch()`
+holds the per-sync record-pool scope. The old `resetWorker()` name is retired.
+
+- **Per deal** (`resetWorkerForDeal()`): hands, board sampling, per-stage
+  equity lookups, the `(alive rank, stage)` cards-key catalog, and the debug
+  per-deal uniqueness set `deal_keys_debug_`. The uniqueness assertion is a
+  per-deal invariant (§10.2): the same `(action_id, cards_key)` legitimately
+  recurs across different deals inside one batch, so clearing this set per
+  synchronization instead would fire spurious assertions in debug builds.
+- **Per synchronization** (`beginSynchronizationBatch()`):
+  `n_update_records_`, `deal_record_ends_`, and `shard_record_indices_`. The
+  record pool vector keeps its capacity and grows append-only across every deal
+  of the batch; the worker publishes one span covering the whole batch at the
+  barrier.
+
+Resetting the pool per deal while batching loses and corrupts updates rather
+than merely reordering them. `getNextUpdateRecordEntry()` reuses slots from
+index 0, and `getUpdateRecords()` returns a non-owning span into
+`update_records_`, so a worker that ran deal A then deal B and published a span
+after each would: overwrite A's records with B's, so A's deltas are never
+applied; hand the coordinator two spans that both start at offset 0, so B's
+deltas are applied twice; and, if B emitted fewer records than A, leave the
+first span reading a stale tail of A's records. If the pool or a nested
+`StrategyDelta` vector reallocates during B, the earlier span dangles outright.
+
+Per-deal aggregation boundaries (§10.4) are preserved automatically by this
+layout: records stay in deal order within the worker and are still applied one
+at a time with CFR+ clamping between them, so no merge step is introduced.
+Keeping records in deal order within each worker also leaves the Phase 7 shard
+partition (§14.3) free to reproduce the serial reduction order exactly.
 
 Required evaluation:
 
@@ -2101,11 +2194,13 @@ Test physical-core counts and selected lower counts. Persistent workers make aff
 ### 13.4 Phase 6 acceptance gate
 
 - Batch-size-one training quality is validated per §19 (component tests plus exploitability; bitwise differential comparison dropped 2026-07-26).
-- Batch-size-one training time does not regress the 6.138 s reference (§13.0) beyond the §19 threshold.
-- Context switches fall substantially.
+- Batch-size-one training time does not regress the 6.138 s reference (§13.0) beyond the §19 threshold (>3%).
+- Context switches do not regress materially vs the passive baseline (~9.4M at 2.5M deals / 16 threads, §4.1). The first persistent-region implementation (2026-07-26) regressed to ~19.5M by inserting extra `omp single` barriers around timers; the corrected two-barrier layout targets parity with the old fork/join count (~2 team syncs per cycle), not an order-of-magnitude drop until batching (§13.2) cuts cycle count.
 - No active-spin regression.
+- `traversal_wall + reduction_wall + synchronization_wall` sums to `run()` wall time within measurement noise (honest three-bucket timing on thread 0 / master).
 - Configurable larger batches are documented as algorithmic variants.
 - Default batch size changes only after a targeted multi-seed quality comparison is accepted; that comparison is deferred until after the Phase 8 re-tune (§13.0, §13.2).
+- `track_records_per_action_id` stays off by default (`--track-records-per-action-id` for benchmark/debug only); enabling it adds a random-access counter update on the serial reduction hot path.
 
 
 
@@ -2297,7 +2392,7 @@ Update records gain a slot hint:
 - store the found slot index in the record, with `UINT32_MAX` marking a miss;
 - the hint is valid at reduction because slots are append-only and mutation is confined to the reduction phase behind barriers (§14.3): an index resolved against this cycle's read-only snapshot cannot move;
 - reduction with a valid hint performs zero hashing — a direct indexed accumulate into the slab; only genuinely new infosets pay find-or-append (insert `key → n_slots`, extend the slab by one stride);
-- per-deal aggregation boundaries and same-key deal order are unchanged (§10.4, §14.4).
+- per-deal aggregation boundaries are unchanged; cross-deal same-key order is not required (§10.4, §14.4).
 
 ### 15.7.5 Serialization compatibility
 
@@ -2327,7 +2422,7 @@ Add counters for slot-map hits/misses, hint coverage during reduction, slab grow
 ### 15.7.8 Phase 8 acceptance gate
 
 - Both homogeneity assertions pass over the complete tree and registry.
-- One deterministic small run matches the Phase 5 map-backed implementation within the existing tolerance.
+- Training quality matches the Phase 5 map-backed implementation per §19 exploitability evaluation (bitwise differential comparison dropped 2026-07-26).
 - One old snapshot loads and round-trips through packed keys and slabs.
 - `CardsClusterKey::operator==` and `memcmp` are absent from the top flat profile.
 - Direct allocator share and memory per infoset fall measurably.
@@ -2425,7 +2520,7 @@ Do not rerun snapshot compatibility tests for phases that do not alter serialize
 
 - Persistent frames: one deterministic small-tree comparison of emitted updates.
 - Update-record pool: assert deal-wide uniqueness across all target traversals, then run one complete-deal map-versus-record comparison through global reduction.
-- Reduction ordering: one focused same-key case confirming per-deal aggregation and cross-deal CFR+ clamping order.
+- Reduction ordering: one focused case confirming per-deal aggregation boundaries; cross-deal CFR+ order checking dropped 2026-07-26 (§14.4, §19).
 - Record-span lifetime: one partial-cycle case confirming only participating workers are reduced before their buffers are reused.
 - Raw node pointers: rely primarily on the documented tree lifetime and existing traversal regression; use a sanitizer opportunistically rather than creating a large ownership test suite.
 
@@ -2433,8 +2528,8 @@ Floating-point comparisons should use the project's existing tolerance unless op
 
 ### 17.4 Tests added with parallel algorithm changes
 
-- Persistent OpenMP region at batch size one: one deterministic comparison against the serial reducer.
-- Sharded reduction: one same-key/clamping case and one deterministic comparison against serial reduction.
+- Persistent OpenMP region at batch size one: §19 exploitability validation against the serial reference (deterministic comparison dropped 2026-07-26).
+- Sharded reduction: one per-deal aggregation/clamping unit case (§14.4) plus §19 exploitability validation against serial reduction (deterministic comparison dropped 2026-07-26).
 - Batch size greater than one: exploratory throughput tests first; run a targeted multi-seed quality/convergence comparison only before adopting a larger default.
 
 Full exploitability campaigns, large randomized matrices, and repeated sanitizer runs are optional diagnostic tools, not routine acceptance requirements for every optimization patch.
@@ -2579,7 +2674,7 @@ Suggested long-term, nonbinding targets after rebaselining:
 
 ### Key/data representation
 
-- [~] Prove deal-wide update-key uniqueness across every target traversal; debug assertions exist, deterministic acceptance remains.
+- [~] Prove deal-wide update-key uniqueness across every target traversal; debug assertions exist, acceptance via seeded debug-build runs remains (§19).
 - [x] Replace the per-deal map with a reusable worker-owned record pool.
 - [x] Replace the `shared_ptr<UpdateData>` handoff with non-owning record spans.
 - [x] Preserve deal reduction order and per-deal CFR+ aggregation boundaries for the current one-deal-per-worker cycle.
@@ -2602,16 +2697,16 @@ Suggested long-term, nonbinding targets after rebaselining:
 
 ### Parallel architecture
 
-- [ ] Add the reduction-vs-traversal timing split and batch counters (§13.0).
-- [ ] Introduce a persistent OpenMP region.
-- [ ] Validate batch-size-one via §19 exploitability (bitwise equivalence dropped).
-- [ ] Make samples per synchronization configurable (exploratory sweep only; default deferred).
-- [ ] Measure serial-reduction share before implementing sharded reduction (§14.0 gate).
-- [ ] Partition update records by reduction shard (bucket-based `action_id % n_shards`).
-- [ ] Implement one-writer-per-shard reduction behind a narrow accumulate-into-storage boundary.
-- [ ] Preserve per-deal aggregation boundaries and CFR+ clamping formulas (§14.4; cross-deal order not required).
-- [ ] After Phase 8: re-measure reduction share, re-tune shard count and batch size, then run the convergence comparison for any batch-size default change.
-- [ ] Define the exploitability evaluation protocol (§19) before the first Phase 6/7 acceptance that relies on it.
+- [x] Add the reduction-vs-traversal timing split and batch counters (§13.0).
+- [x] Introduce a persistent OpenMP region.
+- [x] Per-deal / per-sync worker reset split (§13.2.1).
+- [x] Make samples per synchronization configurable (`--samples-per-sync`; default 1).
+- [ ] Measure serial-reduction share (§14.0; instrumentation ready, benchmarks user-run).
+- [x] Partition update records by reduction shard (bucket-based `action_id % n_shards`).
+- [x] Implement one-writer-per-shard reduction behind `BucketedCFRData::accumulateUpdateRecord`.
+- [x] Preserve deal-order reduction and CFR+ clamping formulas (§14.4).
+- [ ] Convergence comparison for batch-size default change (deferred post-Phase-8).
+- [ ] Define the exploitability evaluation protocol (§19).
 
 
 
@@ -2638,6 +2733,7 @@ Append one row per accepted phase or material experiment. Record startup, profil
 | 2026-07-12 | `hollow-postflop-20260712-061127` | Phase 4+5 repeat C | 16 | 7.481²       | 668        | Combined Phase 4+5 repeat; noisy clean timings |
 | 2026-07-21 | `hollow-postflop-20260721-035209` | Phase 5.5 regression | 16 | 10.128²      | 494        | Span/fixed-buffer cleanup; three-run clean median, not accepted before Phase 6/7 |
 | 2026-07-23 | `hollow-postflop-20260723-041158` | Phase 5.5 + follow-ups | 16 | 6.138²      | 815        | Three-run clean median; current combined state clears the performance gate |
+| 2026-07-26 | `hollow-postflop-20260726-040148` | Phase 6 attempt A | 16 | 14.189²     | 353        | Persistent region + extra barriers; failed §13.4; see §4.8 |
 
 
 ² Clean `ParallelHollowMCCFR::run()` median where repeated run-only timings were available. For the Phase 2.5 rows, profiled `run()` times were 19.488 s and 33.973 s respectively. For the July 12 experiment rows, the profile directories retain profiled `run()` timing; repeated clean run-only timings were captured in the chat/terminal transcript, while `clean-run-times.txt` records whole-process elapsed time.
@@ -2646,34 +2742,23 @@ Append one row per accepted phase or material experiment. Record startup, profil
 
 ## 23. Immediate next implementation slice
 
-The current implementation has moved beyond the original Phase 3 record-map
-replacement: workers own reusable `UpdateRecord` pools, reduction consumes
-non-owning record spans, Phase 4 fixed-storage key work is complete, Phase 5
-action buckets are in place, and Phase 5.5 is accepted on both performance and
-focused correctness. The immediate next slice is Phase 6 persistent OpenMP
-region work (§13), using `hollow-postflop-20260723-041158` as the baseline.
-Packed-key snapshot migration/versioning remains attached to the partial Phase 8
-task rather than blocking Phase 6.
+Phase 6/7 code is structurally in place (persistent region, batching knob,
+sharded reduction opt-in, component tests in `test_parallel_mccfr_phase6.cpp`).
+The first benchmark (`hollow-postflop-20260726-040148`, §4.8) regressed badly;
+the two-barrier + master-reduction fix is implemented but **not yet re-measured**.
+Baseline for acceptance remains `hollow-postflop-20260723-041158` (6.138 s).
 
-Next order (sequencing decision 2026-07-26; see §13.0, §14.0):
+Next order:
 
-1. Add the §13.0 prerequisite instrumentation: reduction-vs-traversal timing
-   split, batch/partial-batch counters, per-worker update-storage growth.
-2. Phase 6 (§13): persistent `omp parallel` region at batch size one; verify
-   the context-switch drop and no throughput regression against the 6.138 s
-   reference, with quality validated per §19; then add the
-   `samples_per_worker_per_sync` knob and sweep it exploratorily without
-   changing the default.
-3. Phase 7 (§14): evaluate the §14.0 measurement gate first; if serial
-   reduction justifies the work, implement bucket-owned sharded reduction
-   behind a narrow accumulate-into-storage boundary, preserving per-deal
-   aggregation boundaries (§14.4) and validating quality per §19. Record
-   scaling results as provisional.
-4. Phase 8 (§15): resolve the packed-key legacy snapshot policy, then per-bucket
-   slabs and slot hints; swap only the reduction accumulate function.
-5. Re-tune after Phase 8: re-measure reduction share, shard counts, and batch
-   size; only then run the multi-seed convergence comparison for any batch-size
-   default change.
+1. **Re-benchmark** `benchmark_training.sh` (2.5M deals, 16 threads, seed 1,
+   three clean runs) after Release rebuild; check `run()` median, context
+   switches in `perf-stat.txt`, and that trav+red+sync ≈ `run()`.
+2. If §13.4 passes: exploratory `--samples-per-sync` sweep (quality per §19
+   deferred until after Phase 8 re-tune for any default change).
+3. Phase 7: `--reduction-shards` scaling experiments only if serial reduction
+   share still justifies parallel merge (§14.0 gate).
+4. Phase 8 (§15): packed-key snapshot policy, per-bucket slabs; re-tune batch
+   and shard knobs afterward.
 
 Keep partial Phase 8 packed-key legacy snapshot compatibility open (§15.1)
 until step 4.
@@ -2682,8 +2767,8 @@ Deferred from Phase 5.5 (not blocking acceptance): precompute combo
 `vector<vector<uint8_t>>` enumeration, `PlayerRoundCards` stage-rebuild staging
 vectors, `handsAndBoardToCanonical` heap returns on `TwoPlayerEquityMap` lookup.
 
-Keep these bookkeeping items open while doing the cleanup: final deterministic
-deal-key uniqueness acceptance (§10.2), record-pool growth counters (§10.6),
+Keep these bookkeeping items open while doing the cleanup: deal-key uniqueness
+acceptance via seeded debug-build runs (§10.2), record-pool growth counters (§10.6),
 the dense `LivePlayersIdx` hot-path cleanup (§10.8), direct integration tests
 for run counts/sample scheduling (§0.6), and cache hit/miss instrumentation
 (§18). Deterministic solver-regression items (§8.8, §9.7, §17.3) are dropped

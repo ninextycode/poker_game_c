@@ -20,6 +20,8 @@ class HollowActionNode;
 
 namespace hollow_mccfr {
 
+struct UpdateRecord;
+
 class BucketedCFRData {
     /*
     * This class is used to store the regret data 
@@ -44,6 +46,9 @@ public:
     pair<RegretData&, bool> tryEmplaceRegret(
         ActionId action_id, const CardsClusterKey& cards_key, int n_actions
     );
+
+    // Single-record CFR+ accumulation boundary used by parallel reduction.
+    bool accumulateUpdateRecord(const UpdateRecord& record);
 
     size_t numInfosets() const;
 

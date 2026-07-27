@@ -34,8 +34,8 @@ struct StrategyDelta {
           cumulative_strategy_delta(n_actions, 0.0) {}
 
     void resize(size_t n_actions) {
-        regret_delta.resize(n_actions);
-        cumulative_strategy_delta.resize(n_actions);
+        regret_delta.assign(n_actions, 0.0);
+        cumulative_strategy_delta.assign(n_actions, 0.0);
     }
 };
 
@@ -59,6 +59,12 @@ struct UpdateRecord {
     {}
 };
 
+struct WorkerRecordPoolStats {
+    size_t peak_record_count = 0;
+    size_t peak_record_capacity = 0;
+    size_t growth_events = 0;
+};
+
 class ParallelHollowMCCFRWorker;
 
 class ParallelHollowMCCFR {
@@ -77,18 +83,78 @@ public:
 
     void run(size_t n_preflop_samples, bool parallel = true);
 
+    void setSamplesPerWorkerPerSync(size_t n) { samples_per_worker_per_sync_ = max(size_t(1), n); }
+    size_t samplesPerWorkerPerSync() const { return samples_per_worker_per_sync_; }
+
+    // Zero disables sharded reduction (serial deal-order reduction).
+    void setNReductionShards(size_t n) { n_reduction_shards_ = n; }
+    size_t nReductionShards() const { return n_reduction_shards_; }
+
+    void setTrackRecordsPerActionId(bool enabled) { track_records_per_action_id_ = enabled; }
 
     struct Stats {
         size_t records_accumulated = 0;
         size_t strategy_entries_created = 0;
         size_t strategy_entries_updated = 0;
+
+        size_t cycles = 0;
+        size_t partial_cycles = 0;
+        size_t deals_executed = 0;
+        size_t target_traversals_executed = 0;
+
+        double traversal_wall_time_s = 0.0;
+        double traversal_busy_time_s = 0.0;
+        double reduction_wall_time_s = 0.0;
+        double synchronization_wall_time_s = 0.0;
+
+        // Legacy names retained for callers that still read them.
         double traversal_compute_time_s = 0.0;
         double updates_accumulation_time_s = 0.0;
+
+        vector<WorkerRecordPoolStats> worker_record_pool_stats;
+        vector<uint64_t> records_per_action_id;
     };
 
     const Stats& stats() const { return stats_; }
+
+    struct TestAccess;
 private:
-    void accumulateUpdateRecords(span<const UpdateRecord> records);
+    ParallelHollowMCCFRWorker makeWorker(
+        uint64_t action_rng_seed,
+        uint64_t card_sampler_seed
+    );
+
+    bool accumulateUpdateRecord(const UpdateRecord& record);
+
+    struct ReduceStatsDelta {
+        size_t records_accumulated = 0;
+        size_t strategy_entries_created = 0;
+        size_t strategy_entries_updated = 0;
+    };
+
+    ReduceStatsDelta accumulateUpdateRecordNoStats(const UpdateRecord& record);
+
+    void mergeReduceStats(const ReduceStatsDelta& delta);
+
+    void reduceCycleRecordsDealOrder(
+        size_t n_this_cycle,
+        size_t n_threads,
+        span<const span<const UpdateRecord>> worker_spans
+    );
+
+    void reduceCycleRecordsSharded(
+        size_t n_this_cycle,
+        size_t n_threads,
+        span<const span<const UpdateRecord>> worker_spans
+    );
+
+    void advanceCycleCounters(size_t n_this_cycle, size_t n_deals_per_cycle);
+
+    void recordCyclePhaseStats(
+        double cycle_wall_t0,
+        double cycle_trav_wall_s,
+        double cycle_red_wall_s
+    );
 
     rng::SplitMix64 seed_maker_;
 
@@ -101,8 +167,12 @@ private:
     shared_ptr<IEquityMap> equity_map_;
     vector<ParallelHollowMCCFRWorker> workers_;
     size_t max_total_n_actions_ = 0;
+    size_t n_alive_players_ = 0;
 
     size_t global_training_index_ = 0;
+    size_t samples_per_worker_per_sync_ = 1;
+    size_t n_reduction_shards_ = 0;
+    bool track_records_per_action_id_ = false;
     Stats stats_;
 };
 
@@ -110,6 +180,7 @@ private:
 class ParallelHollowMCCFRWorker {
     friend class ParallelHollowMCCFR;
     friend struct ParallelHollowMCCFRWorkerEquityLookupTestAccess;
+    friend struct ParallelHollowMCCFR::TestAccess;
 
 private:
     ParallelHollowMCCFRWorker(
@@ -128,11 +199,30 @@ private:
         const vector<uint8_t>& fixed_community_cards
     );
 
+    // Per-synchronization scope (§13.2.1): reset the append-only record pool once per
+    // barrier cycle. The pool vector keeps its capacity; only logical counts clear.
+    void beginSynchronizationBatch();
+
+    // Bookkeeping after each deal inside a batch; does not reset the pool.
+    void markDealRecordsComplete();
+
     span<const UpdateRecord> getUpdateRecords() const {
         return span<const UpdateRecord>(
             update_records_.data(), n_update_records_
         );
     }
+
+    span<const UpdateRecord> dealRecords(size_t batch_deal_index) const;
+
+    void partitionRecordsByShard(size_t n_shards);
+
+    void ensureShardRecordIndicesCapacity(size_t n_shards);
+
+    const vector<vector<uint32_t>>& shardRecordIndices() const {
+        return shard_record_indices_;
+    }
+
+    WorkerRecordPoolStats recordPoolStats() const;
 
     struct TraversalFrame {
         enum class Phase : uint8_t {
@@ -196,6 +286,9 @@ private:
     // This is dependent on the use of ActionHistoryKey class
     vector<UpdateRecord> update_records_;
     size_t n_update_records_ = 0;
+    vector<size_t> deal_record_ends_;
+    vector<vector<uint32_t>> shard_record_indices_;
+    WorkerRecordPoolStats pool_stats_;
 
     #ifndef NDEBUG
     struct DealUpdateKey {
@@ -234,7 +327,9 @@ private:
     void allocateFrameChildData(TraversalFrame& frame, size_t n_actions);
     void releaseFrameChildData(size_t n_actions);
 
-    void resetWorker(
+    // Per-deal scope (§13.2.1): hands, board, equity lookups, cards-key catalog, and
+    // deal_keys_debug_. Must not touch n_update_records_ or other sync-scoped state.
+    void resetWorkerForDeal(
         const vector<Hand>& sampled_alive_hands,
         const vector<uint8_t>& fixed_community_cards
     );
@@ -242,6 +337,7 @@ private:
     UpdateRecord& getNextUpdateRecordEntry(
         ActionId action_id, CardsClusterKey cards_key, size_t n_actions
     );
+    void trackRecordPoolGrowth(size_t old_capacity, size_t new_capacity);
 
     const CardsClusterKey& cardsKeyForPlayerStage(int player, Stage stage) const;
 
@@ -269,6 +365,73 @@ private:
     void pushSampledOpponentChildFrame(TraversalFrame& frame);
 
     size_t sampleAction(span<const double> strategy);
+};
+
+struct ParallelHollowMCCFR::TestAccess {
+    static BucketedCFRData& cfrData(ParallelHollowMCCFR& solver) {
+        return *solver.cfr_data_;
+    }
+
+    static void resetStats(ParallelHollowMCCFR& solver) {
+        solver.stats_ = {};
+    }
+
+    static void reduceDealOrder(
+        ParallelHollowMCCFR& solver,
+        size_t n_this_cycle,
+        size_t n_threads,
+        span<const span<const UpdateRecord>> worker_spans
+    ) {
+        solver.reduceCycleRecordsDealOrder(n_this_cycle, n_threads, worker_spans);
+    }
+
+    static void reduceSharded(
+        ParallelHollowMCCFR& solver,
+        size_t n_this_cycle,
+        size_t n_threads,
+        span<const span<const UpdateRecord>> worker_spans
+    ) {
+        solver.reduceCycleRecordsSharded(n_this_cycle, n_threads, worker_spans);
+    }
+
+    static vector<ParallelHollowMCCFRWorker>& workers(ParallelHollowMCCFR& solver) {
+        return solver.workers_;
+    }
+
+    static size_t& globalTrainingIndex(ParallelHollowMCCFR& solver) {
+        return solver.global_training_index_;
+    }
+
+    static void loadWorkerRecords(
+        ParallelHollowMCCFRWorker& worker,
+        vector<UpdateRecord> records
+    ) {
+        worker.update_records_ = std::move(records);
+        worker.n_update_records_ = worker.update_records_.size();
+        worker.deal_record_ends_ = {worker.n_update_records_};
+    }
+
+    static span<const UpdateRecord> workerRecords(const ParallelHollowMCCFRWorker& worker) {
+        return worker.getUpdateRecords();
+    }
+
+    static void partitionWorkerRecordsByShard(
+        ParallelHollowMCCFRWorker& worker,
+        size_t n_shards
+    ) {
+        worker.partitionRecordsByShard(n_shards);
+    }
+
+    static span<const UpdateRecord> workerDealRecords(
+        const ParallelHollowMCCFRWorker& worker,
+        size_t batch_deal_index
+    ) {
+        return worker.dealRecords(batch_deal_index);
+    }
+
+    static size_t workerRecordCount(const ParallelHollowMCCFRWorker& worker) {
+        return worker.n_update_records_;
+    }
 };
 
 }  // namespace hollow_mccfr

@@ -1,5 +1,6 @@
 #include "solver/mccfr/bucketed_cfr_data.h"
 #include "solver/hollow_node/hollow_round_node.h"
+#include "solver/mccfr/parallel_mccfr.h"
 
 #include <stdexcept>
 
@@ -39,6 +40,23 @@ pair<RegretData&, bool> BucketedCFRData::tryEmplaceRegret(
     ActionBucket& bucket = action_buckets_[action_id];
     auto [it, inserted] = bucket.try_emplace(cards_key, n_actions);
     return {it->second, inserted};
+}
+
+bool BucketedCFRData::accumulateUpdateRecord(const UpdateRecord& record) {
+    const StrategyDelta& update = record.update;
+    if (update.regret_delta.size() != update.cumulative_strategy_delta.size()) {
+        throw invalid_argument(
+            "UpdateRecord regret_delta and cumulative_strategy_delta "
+            "must have the same size"
+        );
+    }
+    int n_actions = int(update.regret_delta.size());
+    auto [regret_data, inserted] = tryEmplaceRegret(
+        record.action_id, record.cards_key, n_actions
+    );
+    regret_data.accumulateRegretDelta(update.regret_delta);
+    regret_data.accumulateStrategyDelta(update.cumulative_strategy_delta);
+    return inserted;
 }
 
 size_t BucketedCFRData::numInfosets() const {

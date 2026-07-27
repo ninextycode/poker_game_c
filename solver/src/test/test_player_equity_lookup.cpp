@@ -163,7 +163,7 @@ struct ParallelHollowMCCFRWorkerEquityLookupTestAccess {
         const vector<Hand>& sampled_alive_hands,
         const vector<uint8_t>& fixed_community_cards
     ) {
-        worker.resetWorker(sampled_alive_hands, fixed_community_cards);
+        worker.resetWorkerForDeal(sampled_alive_hands, fixed_community_cards);
     }
 
     static const IPlayerEquityLookup& lookupForStage(

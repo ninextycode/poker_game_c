@@ -40,6 +40,7 @@
 #include <system_error>
 #include <utility>
 #include <vector>
+#include <omp.h>
 
 using namespace std;
 using namespace hollow_mccfr;
@@ -81,6 +82,9 @@ struct CliOpts {
     bool is_help = false;
 
     optional<uint64_t> seed;
+    size_t samples_per_sync = 1;
+    size_t reduction_shards = 0;
+    bool track_records_per_action_id = false;
 };
 
 RegretMetrics getRegretMetrics(const StrategyRegretMap<HollowMCCFR::SKey>& regret_data) {
@@ -299,6 +303,21 @@ void parsePostflopCli(int argc, char** argv, CliOpts& opts) {
         "--seed",
         opts.seed,
         "Master RNG seed; reproducible for the same seed and thread count. Omit for a random seed"
+    );
+    app.add_option(
+        "--samples-per-sync",
+        opts.samples_per_sync,
+        "Deal samples each worker runs before the next CFR reduction (default 1)"
+    )->check(CLI::PositiveNumber);
+    app.add_option(
+        "--reduction-shards",
+        opts.reduction_shards,
+        "Shard count for parallel CFR reduction; 0 keeps serial reduction (default 0)"
+    )->check(CLI::NonNegativeNumber);
+    app.add_flag(
+        "--track-records-per-action-id",
+        opts.track_records_per_action_id,
+        "Count update records per ActionId during reduction (benchmark/debug; serial reduction only)"
     );
 
     try {
@@ -667,6 +686,11 @@ int main(int argc, char** argv) {
         equity_cache,
         master_seed
     );
+    parallel_mccfr.setSamplesPerWorkerPerSync(opts.samples_per_sync);
+    parallel_mccfr.setNReductionShards(opts.reduction_shards);
+    parallel_mccfr.setTrackRecordsPerActionId(opts.track_records_per_action_id);
+    cout << "Samples per worker per sync: " << opts.samples_per_sync << endl;
+    cout << "Reduction shards: " << opts.reduction_shards << endl;
 
     size_t n_runs_per_step = 
         opts.save_every > 0 ? opts.save_every : opts.n_iterations;
@@ -730,21 +754,87 @@ int main(int argc, char** argv) {
     cout << log_utils::formatDouble(training_run_only_sec, 3) << " s" << endl;
 
     const ParallelHollowMCCFR::Stats& train_stats = parallel_mccfr.stats();
-    cout << "  traversal compute in ";
-    cout << log_utils::formatDouble(train_stats.traversal_compute_time_s, 3) << " s" << endl;
-    cout << "  update accumulation in ";
-    cout << log_utils::formatDouble(train_stats.updates_accumulation_time_s, 3) << " s" << endl;
+    cout << "  traversal wall in ";
+    cout << log_utils::formatDouble(train_stats.traversal_wall_time_s, 3) << " s" << endl;
+    cout << "  traversal busy in ";
+    cout << log_utils::formatDouble(train_stats.traversal_busy_time_s, 3) << " s" << endl;
+    cout << "  reduction wall in ";
+    cout << log_utils::formatDouble(train_stats.reduction_wall_time_s, 3) << " s" << endl;
+    cout << "  synchronization wall in ";
+    cout << log_utils::formatDouble(train_stats.synchronization_wall_time_s, 3) << " s" << endl;
 
-    size_t n_alive_players = count_if(
-        deal_ranges.begin(), deal_ranges.end(), [](const optional<HandRange>& range) {
-            return range.has_value();
+    double phase_total_s = train_stats.traversal_wall_time_s
+        + train_stats.reduction_wall_time_s
+        + train_stats.synchronization_wall_time_s;
+    if (phase_total_s > 0.0) {
+        cout << "  reduction share ";
+        cout << log_utils::formatDouble(
+            100.0 * train_stats.reduction_wall_time_s / phase_total_s, 1
+        ) << "%" << endl;
+        cout << "  synchronization share ";
+        cout << log_utils::formatDouble(
+            100.0 * train_stats.synchronization_wall_time_s / phase_total_s, 1
+        ) << "%" << endl;
+    }
+
+    if (training_run_only_sec > 0.0) {
+        cout << "  run() phase sum (trav+red+sync) ";
+        cout << log_utils::formatDouble(phase_total_s, 3) << " s" << endl;
+    }
+
+    size_t n_threads_report = opts.mp ? omp_get_max_threads() : 1;
+    if (train_stats.traversal_wall_time_s > 0.0 && n_threads_report > 0) {
+        cout << "  parallel efficiency ";
+        cout << log_utils::formatDouble(
+            100.0 * train_stats.traversal_busy_time_s
+                / (train_stats.traversal_wall_time_s * n_threads_report),
+            1
+        ) << "%" << endl;
+    }
+
+    if (train_stats.cycles > 0) {
+        cout << "Synchronization cycles: "
+             << log_utils::formatLongInt(train_stats.cycles)
+             << " (partial "
+             << log_utils::formatLongInt(train_stats.partial_cycles)
+             << ")" << endl;
+        cout << "Average deals per cycle: "
+             << log_utils::formatDouble(
+                 double(train_stats.deals_executed) / double(train_stats.cycles), 2
+             ) << endl;
+        if (train_stats.deals_executed > 0) {
+            cout << "Average records per deal: "
+                 << log_utils::formatDouble(
+                     double(train_stats.records_accumulated)
+                         / double(train_stats.deals_executed),
+                     1
+                 ) << endl;
         }
-    );
+    }
+
+    if (!train_stats.worker_record_pool_stats.empty()) {
+        size_t peak_records = 0;
+        size_t peak_capacity = 0;
+        size_t growth_events = 0;
+        for (const WorkerRecordPoolStats& worker_stats :
+             train_stats.worker_record_pool_stats) {
+            peak_records = max(peak_records, worker_stats.peak_record_count);
+            peak_capacity = max(peak_capacity, worker_stats.peak_record_capacity);
+            growth_events += worker_stats.growth_events;
+        }
+        cout << "Peak worker record count: "
+             << log_utils::formatLongInt(peak_records) << endl;
+        cout << "Peak worker record capacity: "
+             << log_utils::formatLongInt(peak_capacity) << endl;
+        cout << "Worker record-pool growth events: "
+             << log_utils::formatLongInt(growth_events) << endl;
+    }
+
     cout << "Deal samples executed: "
-         << log_utils::formatLongInt(run_count)
+         << log_utils::formatLongInt(train_stats.deals_executed)
          << endl;
     cout << "Target traversals executed: "
-         << log_utils::formatLongInt(run_count * n_alive_players)
+         << log_utils::formatLongInt(train_stats.target_traversals_executed)
          << endl;
 
     cout << "Done.\n";

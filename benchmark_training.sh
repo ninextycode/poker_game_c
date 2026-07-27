@@ -150,6 +150,17 @@ perf record \
     -- "$BIN" "${PERF_ARGS[@]}" \
     2>&1 | tee "$PROFILE_DIR/run.log"
 
+OMP_WAIT_POLICY=${OMP_WAIT_POLICY:-PASSIVE} \
+OMP_DYNAMIC=${OMP_DYNAMIC:-FALSE} \
+OMP_NUM_THREADS="$THREADS" \
+OMP_PLACES=${OMP_PLACES:-cores} \
+OMP_PROC_BIND=${OMP_PROC_BIND:-close} \
+perf stat \
+    -e task-clock,context-switches,cpu-migrations,cycles,instructions \
+    -o "$PROFILE_DIR/perf-stat.txt" \
+    -- "$BIN" "${PERF_ARGS[@]}" --force \
+    2>&1 | tee "$PROFILE_DIR/perf-stat-run.log"
+
 perf report \
     -i "$PROFILE_DIR/perf.data" \
     --stdio \
