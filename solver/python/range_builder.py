@@ -1,7 +1,5 @@
 """Preflop 13×13 chart helpers for hand keys and export (matches ``strategy_mix_grid`` layout)."""
 
-from __future__ import annotations
-
 from collections.abc import Iterator
 
 # Must match ``strategy_mix_grid.RANK_LABELS`` (rank index 0 = deuce, 12 = ace).

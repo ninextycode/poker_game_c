@@ -41,7 +41,7 @@ TEST(ActionKeyRegistryTest, EqualActionKeysShareId) {
 
     ActionKeyRegistry registry = ActionKeyRegistry::traverseTreeAssignIds(*root);
 
-    EXPECT_EQ(root->getActionId(), child->getActionId());
+    EXPECT_EQ(root->getActionKeyId(), child->getActionKeyId());
     EXPECT_EQ(registry.size(), 1u);
 }
 
@@ -55,7 +55,7 @@ TEST(ActionKeyRegistryTest, DistinctActionKeysGetDistinctIds) {
 
     ActionKeyRegistry registry = ActionKeyRegistry::traverseTreeAssignIds(*root);
 
-    EXPECT_NE(root->getActionId(), child->getActionId());
+    EXPECT_NE(root->getActionKeyId(), child->getActionKeyId());
     EXPECT_EQ(registry.size(), 2u);
-    EXPECT_EQ(registry.getActionHistoryKey(root->getActionId()).getActionHistory(), root_history);
+    EXPECT_EQ(registry.getActionHistoryKey(root->getActionKeyId()).getActionHistory(), root_history);
 }

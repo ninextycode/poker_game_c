@@ -11,5 +11,5 @@ using namespace std;
 namespace hollow_mccfr {
 
     using SKey = StrategyKey<CardsClusterKey, ActionHistoryKey>;
-    using ActionBucket = gtl::flat_hash_map<CardsClusterKey, RegretData>;
+    using ActionBucketFlatMap = gtl::flat_hash_map<CardsClusterKey, RegretData>;
 }

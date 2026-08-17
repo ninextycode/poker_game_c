@@ -8,25 +8,25 @@
 
 using namespace std;
 
-using ActionId = uint32_t;
+using ActionKeyId = uint32_t;
 
 class HollowActionNode;
 
 class ActionKeyRegistry {
 public:
-    inline static constexpr ActionId INVALID_ID = std::numeric_limits<ActionId>::max();
+    inline static constexpr ActionKeyId INVALID_ID = std::numeric_limits<ActionKeyId>::max();
 
     ActionKeyRegistry() = default;
 
-    ActionId getOrAddActionId(const ActionHistoryKey& key);
-    ActionId getActionId(const ActionHistoryKey& key) const;
+    ActionKeyId getOrAddActionKeyId(const ActionHistoryKey& key);
+    ActionKeyId getActionKeyId(const ActionHistoryKey& key) const;
 
-    const ActionHistoryKey& getActionHistoryKey(ActionId id) const;
+    const ActionHistoryKey& getActionHistoryKey(ActionKeyId id) const;
     size_t size() const { return action_keys_.size(); }
 
     static ActionKeyRegistry traverseTreeAssignIds(HollowActionNode& root);
 
 private:
-    gtl::flat_hash_map<ActionHistoryKey, ActionId> action_ids_;
+    gtl::flat_hash_map<ActionHistoryKey, ActionKeyId> action_key_ids_;
     vector<ActionHistoryKey> action_keys_;
 };

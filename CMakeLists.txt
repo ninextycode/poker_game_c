@@ -14,7 +14,17 @@ set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -g -fno-omit-frame-pointer")
 
 # Always use optimization flags for all builds, including Debug.
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O3 -mbmi2 -Ofast -march=native -ffast-math -funroll-all-loops -fmodulo-sched -fstrict-aliasing")
-# set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -DNDEBUG")
+
+option(ENABLE_DEBUG "Enable debug mode, do not define NDEBUG" OFF)
+option(ENABLE_TIMING "Enable detailed timing instrumentation" OFF)
+
+if(NOT ENABLE_DEBUG)
+    add_compile_definitions(NDEBUG)
+endif()
+
+if(NOT ENABLE_TIMING)
+    add_compile_definitions(NTIMING)
+endif()
 # comment out for perf
 # set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -flto")
 

@@ -94,8 +94,8 @@ public:
     SKey getStrategyKey() const;
 
     const ActionHistoryKey& getActionKey() const;
-    ActionId getActionId() const { return action_id_; }
-    void setActionId(ActionId action_id) { action_id_ = action_id; }
+    ActionKeyId getActionKeyId() const { return action_key_id_; }
+    void setActionKeyId(ActionKeyId action_key_id) { action_key_id_ = action_key_id; }
     const vector<shared_ptr<HollowRoundNode>>& getChildren() const;
     const vector<int>& getChildrenActions() const;
     shared_ptr<HollowRoundNode> getChildByAction(int action) const;
@@ -120,7 +120,7 @@ private:
     int current_player_idx_;
 
     ActionHistoryKey action_key_;
-    ActionId action_id_ = ActionKeyRegistry::INVALID_ID;
+    ActionKeyId action_key_id_ = ActionKeyRegistry::INVALID_ID;
     shared_ptr<ClusterCardsKeyStore> cards_key_store_;
 
     vector<int> children_actions_;
@@ -136,13 +136,13 @@ public:
 };
 
 
-class HollowTerminalNodePotEquity : public HollowTerminalNode {
+class HollowTerminalNodeShowdown : public HollowTerminalNode {
 public:
     static constexpr uint8_t TYPE_TAG = 1;
     
     bool isShowdown() const override { return true; }
 
-    HollowTerminalNodePotEquity(
+    HollowTerminalNodeShowdown(
         Stage stage,
         const vector<Pot<double>>& contested_pots_bb,
         const vector<double>& player_bets_bb,
@@ -169,7 +169,7 @@ public:
 
     Stage getCurrentStage() const { return stage_; }
     /** Includes `player_equity_store_` shared_ptr identity (`operator==` on shared_ptr). */
-    bool operator==(const HollowTerminalNodePotEquity& other) const;
+    bool operator==(const HollowTerminalNodeShowdown& other) const;
 private:
     Stage stage_;
     vector<Pot<double>> contested_pots_bb_;

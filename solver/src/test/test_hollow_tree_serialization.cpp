@@ -72,7 +72,7 @@ void countHollowTreeNodes(
         }
         return;
     case HollowTerminalNodeFold::TYPE_TAG:
-    case HollowTerminalNodePotEquity::TYPE_TAG:
+    case HollowTerminalNodeShowdown::TYPE_TAG:
         ++terminal_count;
         return;
     default:

@@ -17,3 +17,4 @@ start_dataviewer_frontend_debug.sh
 data
 *.bin
 profiles/
+gitignore_folder/*

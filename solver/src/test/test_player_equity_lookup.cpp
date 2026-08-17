@@ -115,7 +115,7 @@ public:
 shared_ptr<HollowActionNode> makeFlopShowdownTree() {
     vector<Pot<double>> pots = {Pot<double>(vector<int>{0, 1}, 10.0)};
     vector<double> bets = {5.0, 5.0};
-    auto terminal = make_shared<HollowTerminalNodePotEquity>(
+    auto terminal = make_shared<HollowTerminalNodeShowdown>(
         FLOP, pots, bets, nullptr
     );
 
@@ -154,7 +154,8 @@ struct ParallelHollowMCCFRWorkerEquityLookupTestAccess {
             alive_players_idx,
             max_total_n_actions,
             action_rng_seed,
-            card_sampler_seed
+            card_sampler_seed,
+            0
         );
     }
 
@@ -261,12 +262,12 @@ private:
     unordered_map<Key, double, KeyHash> values_;
 };
 
-shared_ptr<HollowTerminalNodePotEquity> makeShowdownNode(
+shared_ptr<HollowTerminalNodeShowdown> makeShowdownNode(
     Stage stage,
     const vector<Pot<double>>& pots,
     const vector<double>& bets
 ) {
-    return make_shared<HollowTerminalNodePotEquity>(
+    return make_shared<HollowTerminalNodeShowdown>(
         stage, pots, bets, nullptr
     );
 }

@@ -1,7 +1,5 @@
 """Re-exports for exploring hollow MCCFR regret checkpoints (see `hollow_explore.py`)."""
 
-from __future__ import annotations
-
 from hollow_explore import (
     LabeledStrategy,
     StrategyExplorer,

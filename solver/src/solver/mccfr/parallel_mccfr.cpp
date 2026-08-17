@@ -5,8 +5,6 @@
 #include "utils.h"
 
 #include <algorithm>
-#include <chrono>
-#include <iostream>
 #include <omp.h>
 
 using namespace std;
@@ -64,7 +62,8 @@ ParallelHollowMCCFR::ParallelHollowMCCFR(
     vector<uint8_t> fixed_community_cards,
     shared_ptr<ICardsClusterKeyMap> cluster_cards_keys_map,
     shared_ptr<IEquityMap> equity_map,
-    optional<uint64_t> master_seed
+    optional<uint64_t> master_seed,
+    size_t n_merge_groups
 ) :
     seed_maker_(master_seed),
     root_node_(std::move(root_node)),
@@ -73,7 +72,8 @@ ParallelHollowMCCFR::ParallelHollowMCCFR(
     preflop_hands_(JointHandRange(ranges, fixed_community_cards).getHandRangeData()),
     fixed_community_cards_(std::move(fixed_community_cards)),
     cluster_cards_keys_map_(std::move(cluster_cards_keys_map)),
-    equity_map_(std::move(equity_map))
+    equity_map_(std::move(equity_map)),
+    n_merge_groups_(n_merge_groups)
 {
     max_total_n_actions_ = getMaxActionsRootToLeaf(root_node_);
     n_alive_players_ = alive_players_idx_.nAlive();
@@ -91,228 +91,256 @@ ParallelHollowMCCFRWorker ParallelHollowMCCFR::makeWorker(
         alive_players_idx_,
         max_total_n_actions_,
         action_rng_seed,
-        card_sampler_seed
+        card_sampler_seed,
+        n_merge_groups_
     );
 }
 
-bool ParallelHollowMCCFR::accumulateUpdateRecord(const UpdateRecord& record) {
-    bool inserted = cfr_data_->accumulateUpdateRecord(record);
-    ReduceStatsDelta delta;
-    delta.records_accumulated = 1;
-    if (inserted) {
-        delta.strategy_entries_created = 1;
-    } else {
-        delta.strategy_entries_updated = 1;
+void ParallelHollowMCCFR::accumulateUpdateRecords(span<const UpdateRecord> records) {
+    for (const UpdateRecord& record : records) {
+        const StrategyDelta& update = record.update;
+        auto [regret_data, _] = cfr_data_->tryEmplaceRegret(
+            record.action_key_id,
+            record.cards_key,
+            int(update.regret_delta.size())
+        );
+
+        regret_data.accumulateRegretDelta(update.regret_delta);
+        regret_data.accumulateStrategyDelta(update.cumulative_strategy_delta);
     }
-    mergeReduceStats(delta);
-    if (track_records_per_action_id_
-        && record.action_id < stats_.records_per_action_id.size()) {
-        ++stats_.records_per_action_id[record.action_id];
-    }
-    return inserted;
 }
 
-ParallelHollowMCCFR::ReduceStatsDelta
-ParallelHollowMCCFR::accumulateUpdateRecordNoStats(const UpdateRecord& record) {
-    bool inserted = cfr_data_->accumulateUpdateRecord(record);
-    ReduceStatsDelta delta;
-    delta.records_accumulated = 1;
-    if (inserted) {
-        delta.strategy_entries_created = 1;
-    } else {
-        delta.strategy_entries_updated = 1;
+
+size_t ParallelHollowMCCFR::reduceWorkersRecords(size_t n_workers) {
+    size_t n_records = 0;
+    for (size_t worker_idx = 0; worker_idx < n_workers; ++worker_idx) {
+        span<const UpdateRecord> records = workers_[worker_idx].getUpdateRecords();
+        accumulateUpdateRecords(records);
+        n_records += records.size();
     }
-    return delta;
+    return n_records;
 }
 
-void ParallelHollowMCCFR::mergeReduceStats(const ReduceStatsDelta& delta) {
-    stats_.records_accumulated += delta.records_accumulated;
-    stats_.strategy_entries_created += delta.strategy_entries_created;
-    stats_.strategy_entries_updated += delta.strategy_entries_updated;
+void ParallelHollowMCCFR::mergeUpdatesSerialForTest(size_t n_workers) {
+    stats_.records_accumulated += reduceWorkersRecords(n_workers);
 }
 
-void ParallelHollowMCCFR::reduceCycleRecordsDealOrder(
-    size_t n_this_cycle,
-    size_t n_threads,
-    span<const span<const UpdateRecord>> worker_spans
+void ParallelHollowMCCFR::mergeUpdatesGroupedSerialForTest(size_t n_workers) {
+    assert(n_merge_groups_ > 0);
+
+    size_t n_records = 0;
+    for (size_t group_idx = 0; group_idx < n_merge_groups_; ++group_idx) {
+        n_records += mergeUpdatesGroup(group_idx, n_workers);
+    }
+    stats_.records_accumulated += n_records;
+}
+
+size_t ParallelHollowMCCFR::mergeUpdatesGroup(
+    size_t group_idx, size_t n_workers
 ) {
-    (void)worker_spans;
-    for (size_t batch_i = 0; batch_i < samples_per_worker_per_sync_; ++batch_i) {
-        for (size_t worker_idx = 0; worker_idx < n_threads; ++worker_idx) {
-            size_t cycle_deal_idx = worker_idx + batch_i * n_threads;
-            if (cycle_deal_idx >= n_this_cycle) {
-                continue;
-            }
-            span<const UpdateRecord> deal_records =
-                workers_[worker_idx].dealRecords(batch_i);
-            for (const UpdateRecord& record : deal_records) {
-                accumulateUpdateRecord(record);
-            }
+    size_t n_records = 0;
+    for (size_t worker_idx = 0; worker_idx < n_workers; ++worker_idx) {
+        const vector<uint32_t>& merge_group_indices =
+            workers_[worker_idx].mergeGroupRecordIndices()[group_idx];
+
+        if (merge_group_indices.empty()) { continue; }
+
+        span<const UpdateRecord> records = workers_[worker_idx].getUpdateRecords();
+        for (uint32_t record_idx : merge_group_indices) {
+            cfr_data_->accumulateUpdateRecord(records[record_idx]);
         }
+        n_records += merge_group_indices.size();
     }
+    return n_records;
 }
 
-void ParallelHollowMCCFR::reduceCycleRecordsSharded(
-    size_t n_this_cycle,
-    size_t n_threads,
-    span<const span<const UpdateRecord>> worker_spans
+void ParallelHollowMCCFR::run(
+    size_t n_preflop_samples, size_t batch_size, bool parallel
 ) {
-    (void)n_this_cycle;
-    (void)worker_spans;
-    size_t n_shards = n_reduction_shards_;
-    assert(n_shards > 0);
-
-    #pragma omp for schedule(dynamic)
-    for (size_t shard = 0; shard < n_shards; ++shard) {
-        ReduceStatsDelta shard_stats;
-        for (size_t worker_idx = 0; worker_idx < n_threads; ++worker_idx) {
-            const vector<uint32_t>& shard_indices =
-                workers_[worker_idx].shardRecordIndices()[shard];
-            if (shard_indices.empty()) {
-                continue;
-            }
-            span<const UpdateRecord> records = workers_[worker_idx].getUpdateRecords();
-            for (uint32_t record_idx : shard_indices) {
-                ReduceStatsDelta delta =
-                    accumulateUpdateRecordNoStats(records[record_idx]);
-                shard_stats.records_accumulated += delta.records_accumulated;
-                shard_stats.strategy_entries_created += delta.strategy_entries_created;
-                shard_stats.strategy_entries_updated += delta.strategy_entries_updated;
-            }
-        }
-
-        #pragma omp critical(parallel_mccfr_stats_merge)
-        {
-            mergeReduceStats(shard_stats);
-        }
-    }
-}
-
-void ParallelHollowMCCFR::advanceCycleCounters(
-    size_t n_this_cycle, size_t n_deals_per_cycle
-) {
-    global_training_index_ += n_this_cycle;
-    stats_.deals_executed += n_this_cycle;
-    stats_.target_traversals_executed += n_this_cycle * n_alive_players_;
-    ++stats_.cycles;
-    if (n_this_cycle < n_deals_per_cycle) {
-        ++stats_.partial_cycles;
-    }
-}
-
-void ParallelHollowMCCFR::recordCyclePhaseStats(
-    double cycle_wall_t0,
-    double cycle_trav_wall_s,
-    double cycle_red_wall_s
-) {
-    double cycle_wall_t1 = omp_get_wtime();
-    double cycle_total_s = cycle_wall_t1 - cycle_wall_t0;
-    stats_.traversal_wall_time_s += cycle_trav_wall_s;
-    stats_.reduction_wall_time_s += cycle_red_wall_s;
-    stats_.synchronization_wall_time_s +=
-        cycle_total_s - cycle_trav_wall_s - cycle_red_wall_s;
-}
-
-void ParallelHollowMCCFR::run(size_t n_preflop_samples, bool parallel) {
     if (n_preflop_samples == 0) {
         return;
     }
 
     logDealKeyCollisionDebug();
 
-    size_t n_threads_requested = parallel ? omp_get_max_threads() : 1;
+    remaining_ = n_preflop_samples;
+    batch_size_ = max(size_t(1), batch_size);
+    size_t n_requested_threads = parallel ? omp_get_max_threads() : 1;
 
     size_t n_preflop_hands = preflop_hands_.joint_hands.size();
     // action_buckets_ is sized at registry build and must not resize during run().
     assert(cfr_data_->actionBuckets().size() == cfr_data_->registry().size());
 
-    workers_.reserve(n_threads_requested);
-    while (workers_.size() < n_threads_requested) {
+    workers_.reserve(n_requested_threads);
+    while (workers_.size() < n_requested_threads) {
         workers_.push_back(makeWorker(
             seed_maker_.uniform64(),
             seed_maker_.uniform64()
         ));
     }
 
-    if (track_records_per_action_id_) {
-        stats_.records_per_action_id.assign(cfr_data_->registry().size(), 0);
-    }
-    stats_.worker_record_pool_stats.assign(n_threads_requested, {});
+    vector<size_t> merge_counts_by_thread(n_requested_threads, 0);
 
-    size_t remaining = n_preflop_samples;
-    vector<span<const UpdateRecord>> worker_spans(n_threads_requested);
-    size_t n_threads = n_threads_requested;
+    // NTIMING suppresses extra timing, main wall time is always measured 
+    #ifndef NTIMING
+    vector<double> traversal_busy_time_by_thread(n_requested_threads, 0.0);
+    double traversal_phase_start = 0.0;
+    #endif
 
-    while (remaining > 0) {
-        size_t n_deals_per_cycle = samples_per_worker_per_sync_ * n_threads;
-        size_t n_this_cycle = min(remaining, n_deals_per_cycle);
-        // §13.1: parallel traverse, then reduce outside the traversal team.
-        double cycle_wall_t0 = omp_get_wtime();
-        double traverse_busy_this_cycle = 0.0;
+    double run_start_wtime = omp_get_wtime();
 
-        #pragma omp parallel if (parallel) num_threads(n_threads_requested) \
-            reduction(+:traverse_busy_this_cycle)
+    #ifndef NTIMING
+    // Boundary between a traversal phase and the reduction that follows it.
+    // It is read the next cycle, after the first barrier.
+    // Set it to the run start time to avoid an "if" check
+    double traversal_phase_end = run_start_wtime;
+    #endif
+
+    // multiple omp threads are going to run the next block of code, even without explicit "for" loop
+    #pragma omp parallel if (parallel) num_threads(n_requested_threads)
+    {
+        // these variables are local for each omp thread
+        const size_t worker_idx = omp_get_thread_num();
+        size_t thread_updated_records = 0;
+        #ifndef NTIMING
+        double thread_traversal_busy = 0.0;
+        #endif
+
+        #pragma omp master
         {
-            const size_t team_size = omp_get_num_threads();
-            size_t worker_idx = omp_get_thread_num();
-
-            if (worker_idx < team_size) {
-                workers_[worker_idx].beginSynchronizationBatch();
-                double traversal_start = omp_get_wtime();
-                ParallelHollowMCCFRWorker& worker = workers_[worker_idx];
-                for (size_t batch_i = 0; batch_i < samples_per_worker_per_sync_; ++batch_i) {
-                    size_t cycle_deal_idx = worker_idx + batch_i * team_size;
-                    if (cycle_deal_idx >= n_this_cycle) {
-                        break;
-                    }
-
-                    size_t current_training_idx = global_training_index_ + cycle_deal_idx;
-                    size_t current_preflop_idx = current_training_idx % n_preflop_hands;
-
-                    const vector<Hand>& sampled_alive_hands =
-                        preflop_hands_.joint_hands[current_preflop_idx];
-                    worker.runAllSeatsOneCardsSample(
-                        sampled_alive_hands,
-                        fixed_community_cards_
-                    );
-                    worker.markDealRecordsComplete();
-                }
-
-                worker_spans[worker_idx] = worker.getUpdateRecords();
-                if (n_reduction_shards_ > 0) {
-                    worker.partitionRecordsByShard(n_reduction_shards_);
-                }
-                traverse_busy_this_cycle += omp_get_wtime() - traversal_start;
-            }
+            current_run_n_threads_ = omp_get_num_threads();
+            stats_.n_run_threads = current_run_n_threads_;
         }
 
-        double cycle_trav_wall_s = omp_get_wtime() - cycle_wall_t0;
-        span<const span<const UpdateRecord>> worker_span_view =
-            span<const span<const UpdateRecord>>(worker_spans.data(), n_threads);
+        while (true) {
+            // initCycleState must stay before the barrier
+            // Then after the barrier the whole team can use the values updated by initCycleState
+            #pragma omp master
+            { initCycleState(); }
 
-        double reduction_t0 = omp_get_wtime();
-        if (n_reduction_shards_ > 0) {
-            #pragma omp parallel num_threads(n_threads)
+            #pragma omp barrier
+
+            #ifndef NTIMING
+            // Must stay after the barrier: passing it is the proof that every
+            // thread has finished reducing
+            #pragma omp master
             {
-                reduceCycleRecordsSharded(n_this_cycle, n_threads, worker_span_view);
+                traversal_phase_start = omp_get_wtime();
+                stats_.reduction_wall_time_s +=
+                    traversal_phase_start - traversal_phase_end;
             }
-        } else {
-            reduceCycleRecordsDealOrder(n_this_cycle, n_threads, worker_span_view);
+            #endif
+
+            // The final cycle's reduction is closed above, before the exit.
+            if (done_) { break; }
+
+            #ifndef NTIMING
+            // exclude barrier waiting time
+            double thread_traversal_busy_start = omp_get_wtime();
+            #endif
+
+            ParallelHollowMCCFRWorker& worker = workers_[worker_idx];
+            worker.resetUpdateRecords();
+
+            // this is a loop over the entries of the batch that is being processed
+            for (size_t batch_entry_i = 0; batch_entry_i < batch_size_; ++batch_entry_i) {
+                // contiguous chunk per worker: worker w owns cycle deals
+                // [w * batch_size_, (w + 1) * batch_size_)
+                size_t cycle_deal_idx =
+                    worker_idx * batch_size_ + batch_entry_i;
+                if (cycle_deal_idx >= n_deals_this_cycle_) { break; }
+
+                size_t current_training_idx = cycle_base_index_ + cycle_deal_idx;
+                size_t current_preflop_idx = current_training_idx % n_preflop_hands;
+
+                // main call to the worker for CFR traversal, accumulare update recordss
+                const vector<Hand>& sampled_alive_hands =
+                    preflop_hands_.joint_hands[current_preflop_idx];
+                worker.runAllSeatsOneCardsSample(
+                    sampled_alive_hands,
+                    fixed_community_cards_
+                );
+            }
+
+            #ifndef NTIMING
+            // measure busy time before the barrier
+            thread_traversal_busy += omp_get_wtime() - thread_traversal_busy_start;
+            #endif
+
+            #pragma omp barrier
+
+            #ifndef NTIMING
+            #pragma omp master
+            {
+                // measure wall time after the barrier
+                // the traversal_phase_end will be used by the next cycle
+                // to measure reduction wall time
+                traversal_phase_end = omp_get_wtime();
+                stats_.traversal_phase_wall_time_s +=
+                    traversal_phase_end - traversal_phase_start;
+            }
+            #endif
+
+            if (n_merge_groups_ > 0) {  // parallel merge
+                #pragma omp for schedule(static) nowait
+                for (size_t group_idx = 0; group_idx < n_merge_groups_; ++group_idx) {
+                    thread_updated_records += mergeUpdatesGroup(
+                        group_idx, current_run_n_threads_
+                    );
+                }
+            } else {
+                #pragma omp master // serial merge
+                {
+                    thread_updated_records += reduceWorkersRecords(current_run_n_threads_);
+                }
+            }
+
+            // Closes the cycle whose traversal and reduction just completed. Must stay
+            // master-only: the merge `omp for` is `nowait`, so some merge threads may still be running
+            // Running finalizeCycleState is safe only because the merge path reads no cycle-loop state
+            // Keep it that way
+            #pragma omp master
+            { finalizeCycleState(); }
         }
-        double cycle_red_wall_s = omp_get_wtime() - reduction_t0;
 
-        stats_.traversal_busy_time_s += traverse_busy_this_cycle;
-        remaining -= n_this_cycle;
-        advanceCycleCounters(n_this_cycle, n_deals_per_cycle);
-        recordCyclePhaseStats(cycle_wall_t0, cycle_trav_wall_s, cycle_red_wall_s);
+        #ifndef NTIMING
+        traversal_busy_time_by_thread[worker_idx] = thread_traversal_busy;
+        #endif
+
+        merge_counts_by_thread[worker_idx] = thread_updated_records;
     }
 
-    for (size_t i = 0; i < n_threads_requested; ++i) {
-        stats_.worker_record_pool_stats[i] = workers_[i].recordPoolStats();
+    for (size_t n_records : merge_counts_by_thread) {
+        stats_.records_accumulated += n_records;
     }
+    stats_.run_wall_time_s += omp_get_wtime() - run_start_wtime;
 
-    stats_.traversal_compute_time_s = stats_.traversal_busy_time_s;
-    stats_.updates_accumulation_time_s = stats_.reduction_wall_time_s;
+    #ifndef NTIMING
+    for (size_t thread_idx = 0; thread_idx < stats_.n_run_threads; ++thread_idx) {
+        stats_.traversal_busy_time_s += traversal_busy_time_by_thread[thread_idx];
+    }
+    #endif
+
+    // Report every worker that exists, not just this run's team: workers_ only ever
+    // grows, and pools built by a wider earlier run still hold their retained memory.
+    stats_.worker_record_pool_stats.resize(workers_.size());
+    for (size_t i = 0; i < workers_.size(); ++i) {
+        stats_.worker_record_pool_stats[i] = workers_[i].getRecordPoolStats();
+    }
+}
+
+void ParallelHollowMCCFR::initCycleState() {
+    n_deals_per_cycle_ = batch_size_ * current_run_n_threads_;
+    n_deals_this_cycle_ = min(remaining_, n_deals_per_cycle_);
+    cycle_base_index_ = global_training_index_;
+    done_ = (n_deals_this_cycle_ == 0);
+}
+
+void ParallelHollowMCCFR::finalizeCycleState() {
+    remaining_ -= n_deals_this_cycle_;
+    global_training_index_ += n_deals_this_cycle_;
+    stats_.deals_executed += n_deals_this_cycle_;
+    ++stats_.cycles;
 }
 
 // ========================================================
@@ -327,7 +355,8 @@ ParallelHollowMCCFRWorker::ParallelHollowMCCFRWorker(
     const LivePlayersIdx& alive_players_idx,
     size_t max_total_n_actions,
     uint64_t action_rng_seed,
-    uint64_t card_sampler_seed
+    uint64_t card_sampler_seed,
+    size_t n_merge_groups
 ) :
     root_node_(root_node),
     cluster_cards_keys_map_(cluster_cards_keys_map),
@@ -338,6 +367,8 @@ ParallelHollowMCCFRWorker::ParallelHollowMCCFRWorker(
     card_sampler_(card_sampler_seed),
     strategy_buffer_(max_total_n_actions, 0.0),
     child_values_buffer_(max_total_n_actions, 0.0),
+    n_merge_groups_(n_merge_groups),
+    merge_group_record_indices_(n_merge_groups),
     first_cards_key_stage_(root_node_->getCurrentStage()),
     last_cards_key_stage_(Stage::RIVER)
 {
@@ -352,62 +383,24 @@ ParallelHollowMCCFRWorker::ParallelHollowMCCFRWorker(
     };
 }
 
-void ParallelHollowMCCFRWorker::beginSynchronizationBatch() {
-    // Sync-scoped only (§13.2.1): logical record count and batch bookkeeping.
+void ParallelHollowMCCFRWorker::resetUpdateRecords() {
+    // zero the counr, keep and re-fill the objects
     n_update_records_ = 0;
-    deal_record_ends_.clear();
-    shard_record_indices_.clear();
-}
-
-void ParallelHollowMCCFRWorker::markDealRecordsComplete() {
-    deal_record_ends_.push_back(n_update_records_);
-    pool_stats_.peak_record_count = max(pool_stats_.peak_record_count, n_update_records_);
-}
-
-span<const UpdateRecord> ParallelHollowMCCFRWorker::dealRecords(
-    size_t batch_deal_index
-) const {
-    if (batch_deal_index >= deal_record_ends_.size()) {
-        return span<const UpdateRecord>();
-    }
-    size_t begin = batch_deal_index == 0 ? 0 : deal_record_ends_[batch_deal_index - 1];
-    size_t end = deal_record_ends_[batch_deal_index];
-    return span<const UpdateRecord>(
-        update_records_.data() + begin, end - begin
-    );
-}
-
-void ParallelHollowMCCFRWorker::ensureShardRecordIndicesCapacity(size_t n_shards) {
-    if (shard_record_indices_.size() != n_shards) {
-        shard_record_indices_.resize(n_shards);
-    }
-    for (vector<uint32_t>& shard_indices : shard_record_indices_) {
-        shard_indices.clear();
+    // reset the merge group indices as well
+    for (vector<uint32_t>& record_indices : merge_group_record_indices_) {
+        record_indices.clear();
     }
 }
 
-void ParallelHollowMCCFRWorker::partitionRecordsByShard(size_t n_shards) {
-    ensureShardRecordIndicesCapacity(n_shards);
-    span<const UpdateRecord> records = getUpdateRecords();
-    for (uint32_t i = 0; i < records.size(); ++i) {
-        size_t shard = records[i].action_id % n_shards;
-        shard_record_indices_[shard].push_back(i);
-    }
+UpdateRecordPoolStats ParallelHollowMCCFRWorker::getRecordPoolStats() const {
+    return pool_stats_;
 }
 
-WorkerRecordPoolStats ParallelHollowMCCFRWorker::recordPoolStats() const {
-    WorkerRecordPoolStats stats = pool_stats_;
-    stats.peak_record_capacity = max(stats.peak_record_capacity, update_records_.size());
-    stats.peak_record_count = max(stats.peak_record_count, n_update_records_);
-    return stats;
-}
-
-void ParallelHollowMCCFRWorker::trackRecordPoolGrowth(
-    size_t old_capacity, size_t new_capacity
-) {
+void ParallelHollowMCCFRWorker::trackRecordPoolGrowth(size_t old_capacity) {
+    size_t new_capacity = update_records_.capacity();
     if (new_capacity > old_capacity) {
         ++pool_stats_.growth_events;
-        pool_stats_.peak_record_capacity = max(pool_stats_.peak_record_capacity, new_capacity);
+        pool_stats_.peak_record_capacity = new_capacity;
     }
 }
 
@@ -549,6 +542,10 @@ void ParallelHollowMCCFRWorker::runAllSeatsOneCardsSample(
     for (size_t alive_i = 0; alive_i < 2; ++alive_i) {
         runCfrTraversal(player_seats_[alive_i]);
     }
+
+    // n_update_records_ grows monotonically until the next per-sync reset, so the
+    // max taken after each deal is the batch-wide occupancy high-water mark.
+    pool_stats_.peak_record_count = max(pool_stats_.peak_record_count, n_update_records_);
 }
 
 void ParallelHollowMCCFRWorker::runCfrTraversal(int active_player_seat) {
@@ -584,7 +581,7 @@ void ParallelHollowMCCFRWorker::initializeFrame(
     frame.node = node;
     frame.active_player_reach_probability = reach_probability;
     frame.sampled_child_idx = 0;
-    frame.action_id = ActionKeyRegistry::INVALID_ID;
+    frame.action_key_id = ActionKeyRegistry::INVALID_ID;
     frame.cards_key = nullptr;
     frame.strategy = span<double>{};
     frame.child_values = span<double>{};
@@ -628,13 +625,13 @@ void ParallelHollowMCCFRWorker::initializeOpponentFrame(TraversalFrame& frame) {
 void ParallelHollowMCCFRWorker::initializeFrameKeyAndStrategy(TraversalFrame& frame) {
     const auto* action_node = frame.castActionNode();
     Stage stage = action_node->getCurrentStage();
-    frame.action_id = action_node->getActionId();
+    frame.action_key_id = action_node->getActionKeyId();
     frame.cards_key = &cardsKeyForPlayerStage(action_node->getCurrentPlayer(), stage);
 
     size_t n_actions = action_node->getChildren().size();
     allocateFrameChildData(frame, n_actions);
     if (optional<const RegretData*> regret = cfr_data_->findRegret(
-            frame.action_id, *frame.cards_key
+            frame.action_key_id, *frame.cards_key
         )) {
         strategy_utils::normalizeStrategy((*regret)->getRegretSum(), frame.strategy);
     } else {
@@ -706,17 +703,17 @@ void ParallelHollowMCCFRWorker::finalizeFrame(TraversalFrame& frame) {
 
 void ParallelHollowMCCFRWorker::finalizeActivePlayerFrame(TraversalFrame& frame) {
     assert(frame.cards_key != nullptr);
-    assert(frame.action_id != ActionKeyRegistry::INVALID_ID);
+    assert(frame.action_key_id != ActionKeyRegistry::INVALID_ID);
     size_t n_actions = frame.strategy.size();
 
     #ifndef NDEBUG
-    DealUpdateKey debug_key{frame.action_id, *frame.cards_key};
+    DealUpdateKey debug_key{frame.action_key_id, *frame.cards_key};
     auto [_, inserted] = deal_keys_debug_.insert(debug_key);
     assert(inserted);
     #endif
 
     UpdateRecord& record = getNextUpdateRecordEntry(
-        frame.action_id, *frame.cards_key, n_actions
+        frame.action_key_id, *frame.cards_key, n_actions
     );
 
     // The main MCCFR compute code
@@ -754,34 +751,41 @@ void ParallelHollowMCCFRWorker::finalizeActivePlayerFrame(TraversalFrame& frame)
         record.update.regret_delta[i] = frame.child_values[i] - frame.node_value;
     }
 
-    ++n_update_records_;
+    pushLastRecordMergeGroupIndex();
 
     popFrameAndPropagateValue();
 }
 
 
+void ParallelHollowMCCFRWorker::pushLastRecordMergeGroupIndex() {
+    if (n_merge_groups_ != 0) {
+        assert(n_update_records_ > 0);
+        uint32_t record_idx = n_update_records_ - 1;
+        const UpdateRecord& record = update_records_[record_idx];
+        size_t group_idx = getMergeGroupIndex(record, n_merge_groups_);
+        merge_group_record_indices_[group_idx].push_back(record_idx);
+    }
+}
+
+
 UpdateRecord& ParallelHollowMCCFRWorker::getNextUpdateRecordEntry(
-    ActionId action_id, CardsClusterKey cards_key, size_t n_actions
+    ActionKeyId action_key_id, CardsClusterKey cards_key, size_t n_actions
 ) {
     // increase the size of the update records stack if needed
-    // return the last entry, for it to be filled with 
+    // bump n_update_records_, return the new un-filled record
     // the new update record - with cumulative_strategy_delta and regret_delta
-    if (n_update_records_ == update_records_.size()) {
-        size_t old_capacity = update_records_.size();
-        update_records_.emplace_back(action_id, std::move(cards_key), n_actions);
-        trackRecordPoolGrowth(old_capacity, update_records_.size());
+    size_t next_record_idx = n_update_records_;
+    ++n_update_records_;
+    if (next_record_idx == update_records_.size()) {
+        size_t old_capacity = update_records_.capacity();
+        update_records_.emplace_back(action_key_id, std::move(cards_key), n_actions);
+        trackRecordPoolGrowth(old_capacity);
         return update_records_.back();
     } else {
-        UpdateRecord& slot = update_records_[n_update_records_];
-        slot.action_id = action_id;
+        UpdateRecord& slot = update_records_[next_record_idx];
+        slot.action_key_id = action_key_id;
         slot.cards_key = std::move(cards_key);
-        size_t old_regret_cap = slot.update.regret_delta.capacity();
-        size_t old_cum_cap = slot.update.cumulative_strategy_delta.capacity();
         slot.update.resize(n_actions);
-        if (slot.update.regret_delta.capacity() > old_regret_cap
-            || slot.update.cumulative_strategy_delta.capacity() > old_cum_cap) {
-            ++pool_stats_.growth_events;
-        }
         return slot;
     }
 }

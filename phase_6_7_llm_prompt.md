@@ -220,7 +220,7 @@ number. No behaviour change.
 
 Extend `ParallelHollowMCCFR::Stats` with:
 
-- `cycles`, `partial_cycles` (a cycle with fewer deals than a full batch);
+- `cycles`;
 - `deals_executed`, `target_traversals_executed`;
 - `traversal_wall_time_s` (phase wall clock, includes imbalance and barrier wait)
   **and** `traversal_busy_time_s` (sum over threads of actual compute time —
@@ -389,7 +389,7 @@ or batching formulas in the test (§17.1).
 1. **Exact deal counts and scheduling.** Using a small tree/fixture, drive
    `ParallelHollowMCCFR::run()` serially with counts `1`, `T-1`, `T`, `T+1` and
    non-multiples of `T`; assert `Stats.deals_executed`,
-   `target_traversals_executed`, `cycles`/`partial_cycles`, and that
+   `target_traversals_executed`, `cycles`, and that
    `run(a); run(b);` matches `run(a+b)` in executed counts and final state.
    (This closes the long-open §0.6 item.)
 2. **Batching equivalence of record emission.** With `samples_per_worker_per_sync

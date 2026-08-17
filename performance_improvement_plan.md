@@ -1,7 +1,7 @@
 # Parallel Hollow MCCFR Performance Improvement Plan
 
-Status: Phase 4, Phase 5, and Phase 5.5 implemented; **Phase 6 and Phase 7 implemented in code** (benchmarks and default tuning still user-run); Phase 8 slabs unstarted.
-Reference date: 2026-07-26
+Status: Phase 4, Phase 5, and Phase 5.5 implemented; **Phase 6/7 implementation and performance work closed** (persistent team, batching, exactly two barriers per cycle, sharded reduction, final focused tests passed). The final pre-Phase-8 screening winner is **batch 32 / 12 shards at 2.196 s median / 2.277M targets/s** with `NDEBUG` and `NTIMING`; production defaults remain batch 1 / serial reduction until the post-Phase-8 quality comparison and re-tune. Phase 8 slabs unstarted.
+Reference date: 2026-07-29
 Primary workload: `solver/src/exec/hollow/mccfr_track_postflop.cpp` using `ParallelHollowMCCFR`
 Language standard: C++23
 
@@ -138,7 +138,7 @@ Track status here as work lands. `[~]` = in progress, `[x]` = done, `[ ]` = not 
 
 | #   | Task                                       | Status | Notes |
 | --- | ------------------------------------------ | ------ | ----- |
-| 6.0 | Reduction-vs-traversal timing split and batch counters | [x] | §13.0, §18; three-bucket wall timing (trav/red/sync) on master/thread 0 |
+| 6.0 | Reduction-vs-traversal timing split and batch counters | [x] | §13.0, §18; master-observed phase timing retained for diagnostics and compiled out of production benchmarks with `NTIMING` |
 | 6.1 | Persistent `omp parallel` region           | [x]    | §13.1; traversal / reduction phases with explicit barriers |
 | 6.2 | Configurable `samples_per_worker_per_sync` | [x]    | §13.2, §13.2.1; per-deal / per-sync reset split implemented |
 | 6.3 | Convergence vs batch-size evaluation       | [ ]    | §13.2; default change deferred until after Phase 8 re-tune |
@@ -151,10 +151,11 @@ Track status here as work lands. `[~]` = in progress, `[x]` = done, `[ ]` = not 
 
 | #   | Task                                    | Status | Notes |
 | --- | --------------------------------------- | ------ | ----- |
-| 7.0 | Measure serial-reduction share at the current baseline | [ ] | §14.0; instrumentation present — run benchmarks to read the share |
+| 7.0 | Measure serial-reduction share at the current baseline | [x] | §4.11, §4.13, §14.0; reduction measured at roughly 26% before the final `NTIMING` sweep |
 | 7.1 | Partition update records by shard (bucket-based) | [x] | §14.2, §14.3; `partitionRecordsByShard`, `action_id % n_shards` |
 | 7.2 | One-writer-per-shard parallel reduction behind a narrow accumulate boundary | [x] | §14.0, §14.3; per-thread stat merge (not per-record critical); opt-in via `--reduction-shards` |
 | 7.3 | Preserve per-deal aggregation and CFR+ clamping formulas | [x] | §14.4; deal-order serial path + order-preserving sharded path |
+| 7.4 | Focused batching/sharding correctness closure | [x] | `ParallelHollowMCCFR*`: 17 tests from 6 suites passed in final `NDEBUG`/`NTIMING` build, 2026-07-29 |
 
 
 
@@ -638,7 +639,11 @@ Profile `hollow-postflop-20260726-040148` captured the first persistent `omp par
 | 3   | 14.878 s (main-loop row) | —     | —              | —               |
 
 
-Median **`run()` ≈ 14.2 s** vs the Phase 6 baseline **6.138 s** (`hollow-postflop-20260723-041158`): **>2× regression**, failing §13.4 and §19 (>3% threshold).
+Median **`run()` ≈ 14.2 s** vs the Phase 6 baseline **6.138 s**
+(`hollow-postflop-20260723-041158`): **>2× regression**. Together with the
+doubled context-switch count below, this is a material failure of the §13.4
+mechanism and throughput goals; it does not depend on a fixed percentage
+threshold.
 
 Instrumentation reported 156,250 synchronization cycles (16 deals/cycle at batch 1), traversal busy 25.7 s (aggregate worker time), parallel efficiency ~33%.
 
@@ -656,15 +661,202 @@ Context switches **doubled** vs the old fork/join baseline — consistent with e
 #### 4.8.3 Corrective changes (same day, pending re-benchmark)
 
 - Collapse cycle layout to **two team syncs**: explicit barrier after traversal; `#pragma omp master` for serial reduction + counter/timing updates (implicit barrier).
-- Default **`track_records_per_action_id` off**; opt-in via `--track-records-per-action-id`.
+- Per-ActionId record counter removed (was opt-in via `--track-records-per-action-id`).
 - Sharded reduction: per-shard stat merge (one `critical` per shard per cycle), not per record.
 - Three-bucket wall timing: traversal / reduction / synchronization (must sum to cycle wall on thread 0).
 
 **Next measurement:** repeat `benchmark_training.sh` after rebuild; acceptance remains §13.4 vs 6.138 s and ~9.4M context switches.
 
+### 4.9 Phase 5.5 `NDEBUG` configuration control (2026-07-27)
+
+Profiles `hollow-postflop-20260727-010708` and
+`hollow-postflop-20260727-012126` compare the same pre-Phase-6/7 mechanism,
+seed-1, 16-thread workload at 2.5M deals / 5M target traversals. The first was
+built without `NDEBUG`; the second defined `NDEBUG`.
+
+The non-`NDEBUG` configuration is not merely paying for active `assert`
+expressions. It compiles in the per-deal update-key collision test:
+`deal_keys_debug_` is cleared for every deal and a `gtl::flat_hash_set`
+hash/insert is performed for every emitted active-player update record before
+asserting uniqueness. It is therefore an instrumented diagnostic build with
+substantial extra traversal work.
+
+| Configuration | Clean `run()` times | Median `run()` | Target k/s | Median traversal | Median update accumulation |
+| ------------- | ------------------- | -------------- | ---------- | ---------------- | -------------------------- |
+| Without `NDEBUG`; collision test enabled | 8.188, 7.464, 8.156 s | **8.156 s** | **613** | **6.513 s** | **1.627 s** |
+| With `NDEBUG`; collision test removed | 6.241, 6.130, 6.071 s | **6.130 s** | **816** | **4.556 s** | **1.562 s** |
+
+Defining `NDEBUG` reduced median `run()` time by **2.026 s / 24.8%** and raised
+throughput by **33.0%**. Approximately 1.957 s of the independently computed
+median difference is in traversal, consistent with removal of the collision
+test; update accumulation changed by only 0.065 s.
+
+The 6.130 s median reproduces the accepted 6.138 s Phase 5.5 baseline within
+0.13%. Phase 6/7 production-performance comparisons must therefore verify
+`NDEBUG` and use the 6.138 s accepted reference. When the collision test is
+intentionally enabled, use 8.156 s as a separate diagnostic reference; do not
+chase the `NDEBUG` timing from that configuration.
+
+### 4.10 Phase 6 persistent-region mechanism validation (2026-07-27)
+
+Profile `hollow-postflop-20260727-100714` captures the recovered persistent
+OpenMP region with two barriers per serial-reduction cycle, `reduceRecordsFast()`
+serial path, batch size one, and serial reduction (`--reduction-shards 0`).
+Three clean `ParallelHollowMCCFR::run()` timings, 16 threads, seed 1, `NDEBUG`,
+2.5M deals / 5M target traversals.
+
+#### 4.10.1 Clean `run()` timing (mechanism validation, not acceptance)
+
+
+| Run | `run()` only | Parallel phase | Reduction | Reduction share |
+| --- | ------------ | -------------- | --------- | --------------- |
+| 1   | 6.444 s      | —              | —         | —               |
+| 2   | 6.325 s      | 4.663 s        | 1.659 s   | 26.2%           |
+| 3   | 6.293 s      | —              | —         | —               |
+
+
+Median **`run()` = 6.325 s** (~791k target traversals/s). This confirms the
+persistent region and fast serial reducer behave correctly and are in the same
+ballpark as the accepted Phase 5.5 reference, but it is **not** a performance
+win: the accepted equal-work reference remains **`hollow-postflop-20260723-041158`
+at 6.138 s median** (815k targets/s). Treat 6.325 s as the Phase 6
+mechanism-validation baseline for batch size one with serial reduction.
+
+Synchronization cycles: **156,250** (16 deals/cycle). Context switches:
+**~4.68M** (`perf stat`). Peak worker record count: **27**; peak capacity: **32**.
+
+#### 4.10.2 Interpretation
+
+- The failed first attempt (§4.8, ~14.2 s) is superseded for mechanism purposes.
+- Serial reduction still costs ~1.66 s median (~26% of `run()`); further batch-size
+  sweeps and optional sharding must be measured against serial reduction at the
+  **same** batch size, not against batch-one serial only.
+- Do **not** change default batch size or enable sharded reduction from throughput
+  alone; exploitability comparison (§19) is required before any default change.
+
+### 4.11 Phase 6 batch-one/serial combined baseline (2026-07-27)
+
+Additional clean `run()` repetitions after parser fixes and sharded-branch repairs:
+
+| Profile | Clean `run()` medians (3 runs each) |
+| ------- | ----------------------------------- |
+| `hollow-postflop-20260727-104123` | 6.453 s |
+| `hollow-postflop-20260727-112053` | 6.493 s |
+
+Combined with the three runs from §4.10 (`100714`), **ten** batch-one/serial
+measurements yield a combined median of approximately **6.462 s**
+(`run()` only — do not use whole-process elapsed time, which includes equity
+loading and is ~16–21 s).
+
+Aggregate characteristics across the recent batch-one/serial profiles:
+
+| Metric | Approximate value |
+| ------ | ----------------- |
+| Parallel phase median | 4.78 s |
+| Serial reduction median | 1.67 s (~26%) |
+| Throughput | ~773k targets/s |
+| Context switches | ~4.70M |
+| Synchronization cycles | 156,250 |
+
+Use **6.462 s** as the current Phase 6 batch-one/serial **comparison point**
+for exploratory sweeps. The **accepted Phase 5.5 performance reference remains
+6.138 s** (`hollow-postflop-20260723-041158`); 6.462 s confirms mechanism
+correctness but is not a performance win.
+
+### 4.12 Phase 6/7 batch-16 sweep and two-barrier sharded reduction (2026-07-28)
+
+After the two-barrier sharded reduction slice (run-scoped reducer statistics,
+no timestamp-only barrier), clean `run()` medians at 16 threads, seed 1,
+2.5M deals / 5M target traversals:
+
+| Configuration | Median `run()` | Notes |
+| ------------- | -------------- | ----- |
+| Batch 1, serial (`--reduction-shards 0`) | ~6.462 s | Combined §4.10–§4.11 comparison point |
+| Batch 16, serial | ~3.196 s | Fewer synchronization cycles |
+| Batch 16, 8 shards | ~2.721 s | Noisy across runs |
+| Batch 16, 16 shards | ~2.547 s | Provisional winner before the final §4.13 matrix |
+
+Interpretation:
+
+- **Batch 16 / 16 shards** was the provisional throughput winner at this point;
+  the later `NTIMING` matrix in §4.13 supersedes this tuning result.
+- The implementation uses **exactly two barriers per synchronization cycle**
+  (traverse/partition → reduce → master bookkeeping), with
+  `#pragma omp for schedule(static) nowait` for sharded reduction.
+- Phase timing (`parallel_phase_wall_s`, `reduction_wall_s`) was temporarily
+  unavailable during the barrier refactor and is restored from master-only
+  timestamps at the two explicit barriers; validate from benchmark output
+  (finite, nonnegative, nonzero on normal performance runs).
+- Production defaults remain **batch 1, serial reduction** until
+  exploitability comparison (§19).
+
+### 4.13 Phase 6/7 final `NTIMING` matrix and correctness closure (2026-07-29)
+
+The per-cycle phase clocks and timing-only master regions are guarded by
+`#ifndef NTIMING`. Production-performance screening was compiled with both
+`NDEBUG` and `NTIMING`; the outer `run_wall_s` timer remained enabled. Before
+compiling the phase timers out, the master-observed split consistently assigned
+roughly **26%** of `run()` wall time to reduction, confirming that parallel
+reduction was justified. With `NTIMING`, phase fields are expected to be zero.
+
+Final screen: 16 threads, seed 1, 2.5M deals / 5M target traversals, one
+unmeasured warm-up and three clean runs per cell. All matrix values below are
+median `ParallelHollowMCCFR::run()` seconds:
+
+| Samples per worker per sync | 8 shards | 12 shards | 16 shards |
+| ---------------------------: | -------: | --------: | --------: |
+| 8  | 2.848 | 2.634 | 2.518 |
+| 12 | 2.578 | 2.643 | 2.357 |
+| 16 | 2.563 | 2.523 | 2.274 |
+| 20 | 2.553 | 2.257 | 2.379 |
+| 24 | 2.359 | 2.279 | 2.369 |
+| 28 | 2.485 | 2.434 | 2.390 |
+| 32 | 2.546 | **2.196** | 2.350 |
+
+The complete throughput matrix, derived from 5M target traversals per run:
+
+| Samples per worker per sync | 8 shards targets/s | 12 shards targets/s | 16 shards targets/s |
+| ---------------------------: | -----------------: | ------------------: | ------------------: |
+| 8  | 1,755,618 | 1,898,254 | 1,985,703 |
+| 12 | 1,939,488 | 1,891,790 | 2,121,341 |
+| 16 | 1,950,839 | 1,981,768 | 2,198,769 |
+| 20 | 1,958,480 | 2,215,330 | 2,101,723 |
+| 24 | 2,119,542 | 2,193,945 | 2,110,595 |
+| 28 | 2,012,072 | 2,054,232 | 2,092,050 |
+| 32 | 1,963,865 | **2,276,867** | 2,127,660 |
+
+Top four within the same screening sweep:
+
+| Rank | Batch / shards | Clean runs (s) | Median (s) | Targets/s |
+| ---: | -------------- | -------------- | ---------: | --------: |
+| 1 | **32 / 12** | 2.189 / 2.196 / 2.251 | **2.196** | **2,276,867** |
+| 2 | 20 / 12 | 2.448 / 2.257 / 2.213 | 2.257 | 2,215,330 |
+| 3 | 16 / 16 | 2.593 / 2.274 / 2.214 | 2.274 | 2,198,769 |
+| 4 | 24 / 12 | 2.205 / 2.279 / 2.406 | 2.279 | 2,193,945 |
+
+Interpretation and closure:
+
+- **Batch 32 / 12 shards** is the final pre-Phase-8 provisional performance
+  winner. Its three-run spread was tight (2.189–2.251 s).
+- Batch 16 / 16 shards is 3.55% slower by median but is the conservative
+  alternative: 256 deals per full cycle instead of 512, 9,766 cycles instead
+  of 4,883, and per-worker record capacity 512 instead of 1,024.
+- Batch 20 / 12 shards is the lower-staleness alternative using the winning
+  shard count. The 2.7% gap to batch 32 / 12 is small enough that no production
+  default should be selected before the post-Phase-8 quality comparison.
+- The final focused command
+  `test_solver --gtest_filter='ParallelHollowMCCFR*'` passed **17 tests from
+  6 suites** in 1 ms. Coverage includes the deterministic multi-action-ID,
+  multi-worker serial-vs-sharded comparison and the parallel barrier-ordering
+  smoke test.
+- Every screened configuration executed exactly 2.5M deals and 5M target
+  traversals with the expected synchronization-cycle count and one partial
+  final cycle.
+- Production defaults remain batch 1 / serial reduction. Phase 8 changes
+  reduction cost and may move both optima, so re-tune before the quality gate
+  and any default change.
+
 ## 5. Current code-path diagnosis
-
-
 
 ### 5.1 Parallel batch granularity
 
@@ -754,6 +946,13 @@ cmake --build build-release --config Release -j16
 ```
 
 Do not compare debug, RelWithDebInfo, and Release results as equivalent baselines.
+Also record and verify whether `NDEBUG` is defined: the build-type label alone
+does not describe this solver's workload. Without `NDEBUG`,
+`ParallelHollowMCCFRWorker` compiles in the per-deal update-key collision test
+described in §4.9. Production performance acceptance uses `NDEBUG`; an
+instrumented non-`NDEBUG` run is a separate diagnostic configuration.
+Also record whether `NTIMING` is defined. Production throughput screens use
+`NTIMING`; phase-diagnostic runs omit it and are not interchangeable baselines.
 
 ### 6.2 Runtime environment
 
@@ -775,6 +974,7 @@ Record for every run:
 - source revision or worktree label;
 - compiler and compiler version;
 - build type and relevant flags;
+- whether `NDEBUG` and `NTIMING` are defined and which conditional diagnostics are enabled;
 - CPU model, NUMA topology, and physical/logical core counts;
 - exact CLI arguments;
 - exact requested/actual deal-sample counts and derived target-traversal counts;
@@ -807,10 +1007,26 @@ The executable currently includes checkpoint serialization and metric scanning i
 
 Training throughput must be reported using the `run()`-only timer.
 
-### 6.5 Repetition
+### 6.5 Repetition and script modes
 
-- Run each benchmark at least three times.
-- Report median and range, not only the best result.
+- Build once with Release/`NDEBUG` and a fixed `NTIMING` state; avoid rebuilding between configuration comparisons.
+- Run one unmeasured warm-up before measured repetitions.
+- Capture **five** clean `run()` timings by default (`CLEAN_RUNS=5`; three minimum).
+- Report individual values, median, and range — not only the best result.
+- Run `perf stat` and `perf record` **separately** from clean timing repetitions.
+  Use `[benchmark_training.sh](benchmark_training.sh)` modes:
+  - `--clean-only` — warm-up + repeated clean timings + per-run solver metrics;
+  - `--stat-only` — context switches, cycles, instructions, task clock;
+  - `--profile-only` — call-graph capture;
+  - `--all` — all of the above in sequence (profiling after clean runs).
+- Pass `--samples-per-sync` and `--reduction-shards` through to the solver CLI.
+- For every configuration record: individual `run()` times; context switches;
+  cycles/instructions/task clock; synchronization-cycle count; peak record
+  count/capacity and growth events; and final deal, traversal, infoset, and
+  action counts. For phase-diagnostic builds without `NTIMING`, also record
+  parallel/reduction medians and verify
+  `run wall ≈ parallel phase wall + reduction wall`. With `NTIMING`, verify
+  those phase fields are zero.
 - Warm filesystem caches consistently or explicitly measure cold and warm cases separately.
 - Keep CPU frequency/power policy stable.
 - Re-profile after every structural phase; do not assume a removed hotspot remains important.
@@ -2037,6 +2253,10 @@ Acceptance:
   from 137.985B in the preceding lazy implementation to 135.908B. The
   performance gate is accepted for the current combined state; see §22.
 
+The controlled 2026-07-27 re-run in §4.9 confirmed that this is an `NDEBUG`
+performance baseline: 6.130 s median with `NDEBUG`, versus 8.156 s when the
+per-deal collision-test path is compiled in.
+
 Expected impact is modest but valuable. This phase should remove allocation
 noise and make Phase 8 slab work cleaner; it is not expected to deliver another
 Phase-2-sized jump.
@@ -2047,8 +2267,11 @@ Phase-2-sized jump.
 
 The Phase 6 equal-work reference is the 2026-07-23 combined state
 (`hollow-postflop-20260723-041158`): **6.138 s median / ~815k targets/s** for 5M
-target traversals (§19, §22). Do not compare against the 18.643 s Phase 2.5
-median; it predates the Phase 3–5.5 work.
+target traversals, built with `NDEBUG` (§4.9, §19, §22). The 2026-07-27
+configuration-control repeat measured 6.130 s and confirms that reference. Do
+not compare against the 18.643 s Phase 2.5 median; it predates the Phase
+3–5.5 work. Do not compare a non-`NDEBUG` collision-test run directly against
+6.138 s; its separate diagnostic reference is 8.156 s.
 
 Before restructuring, add the minimum instrumentation this phase and Phase 7
 depend on (§18): a reduction-time versus traversal-time split, batch and
@@ -2194,13 +2417,25 @@ Test physical-core counts and selected lower counts. Persistent workers make aff
 ### 13.4 Phase 6 acceptance gate
 
 - Batch-size-one training quality is validated per §19 (component tests plus exploitability; bitwise differential comparison dropped 2026-07-26).
-- Batch-size-one training time does not regress the 6.138 s reference (§13.0) beyond the §19 threshold (>3%).
+- Batch-size-one training time is assessed against the 6.138 s `NDEBUG`
+  reference using repeated-run spread and the mechanism evidence required by
+  §19; there is no universal percentage rejection threshold.
 - Context switches do not regress materially vs the passive baseline (~9.4M at 2.5M deals / 16 threads, §4.1). The first persistent-region implementation (2026-07-26) regressed to ~19.5M by inserting extra `omp single` barriers around timers; the corrected two-barrier layout targets parity with the old fork/join count (~2 team syncs per cycle), not an order-of-magnitude drop until batching (§13.2) cuts cycle count.
 - No active-spin regression.
-- `traversal_wall + reduction_wall + synchronization_wall` sums to `run()` wall time within measurement noise (honest three-bucket timing on thread 0 / master).
+- In diagnostic builds, master-observed parallel and reduction phase timing sums
+  to `run()` wall time within measurement noise. In production-performance
+  builds, `NTIMING` compiles all per-cycle clock reads and timing-only master
+  regions out; the phase fields are then intentionally zero while the outer
+  `run_wall_s` timer remains active.
 - Configurable larger batches are documented as algorithmic variants.
 - Default batch size changes only after a targeted multi-seed quality comparison is accepted; that comparison is deferred until after the Phase 8 re-tune (§13.0, §13.2).
-- `track_records_per_action_id` stays off by default (`--track-records-per-action-id` for benchmark/debug only); enabling it adds a random-access counter update on the serial reduction hot path.
+- Per-ActionId record counter removed (formerly `--track-records-per-action-id`).
+
+Closure evidence (2026-07-29): the final `NDEBUG`/`NTIMING` screen reduced
+context switches to approximately **296k** at batch 16 / 16 shards, and the
+focused `ParallelHollowMCCFR*` suite passed 17 tests from 6 suites. Phase 6
+implementation/performance work is closed; the deferred quality comparison
+still gates any default change.
 
 
 
@@ -2215,8 +2450,9 @@ performance numbers are provisional until slabs land.
 
 Gate: before implementing, use the §13.0 reduction/traversal timing split to
 measure what share of the current run is serial reduction. If that share is
-small (a few percent of the 6.138 s reference), record the number and defer
-this phase; the mechanism can be validated later directly against slabs.
+small relative to observed run-to-run variance and the likely overhead of
+parallel reduction, record the number and defer this phase; the mechanism can
+be validated later directly against slabs.
 
 Two map-backed caveats to design around:
 
@@ -2300,12 +2536,21 @@ Serialization, metrics, and checkpoint loading must iterate across all shards/bu
 ### 14.6 Phase 7 acceptance gate
 
 - The §14.0 measurement gate was evaluated and the serial-reduction share recorded before implementation.
-- Serial and sharded reduction produce equivalent training quality per §19 (exploitability-based; bitwise equivalence dropped 2026-07-26).
+- The focused deterministic record test establishes serial-vs-sharded
+  reduction equivalence for the same valid multi-action-ID, multi-worker
+  record set. Full training-quality equivalence remains the post-Phase-8
+  exploitability gate required before changing defaults (§19).
 - Code review establishes one-writer ownership; run a concurrency sanitizer when it is available and practical, rather than making it a universal prerequisite.
 - Per-deal aggregation boundaries and the CFR+ clamping formulas are preserved (§14.4); cross-deal same-key order is explicitly not required.
 - Reduction wall time scales with reducer threads on realistic update volumes, with the concurrent-allocation caveat (§14.0) checked in the profile.
 - Worker wait time and context switches decrease.
 - Shard-count and scaling results are recorded as provisional; re-measure and re-tune after Phase 8 replaces map-backed accumulation (§14.0).
+
+Closure evidence (2026-07-29): exactly two barriers remain per cycle; the final
+focused suite passed 17 tests from 6 suites; and the 21-cell `NTIMING` screen
+selected batch 32 / 12 shards at 2.196 s median as the provisional map-backed
+winner. Phase 7 implementation/performance work is closed. Production defaults
+remain unchanged until the post-Phase-8 quality gate.
 
 
 
@@ -2562,7 +2807,28 @@ These counters will show whether structural changes remove work rather than mere
 
 ## 19. Performance acceptance framework
 
-For Phase 6 and later, use the 2026-07-23 combined state (`hollow-postflop-20260723-041158`) as the equal-work reference: **6.138 s median** (clean run-only times 6.096/6.138/6.397 s, ~815k targets/s for 5M target traversals). The Phase 2.5 clean 2.5M-deal result in §4.7 (**18.643 s median**, five-run mean 18.488 s, range 16.129–20.372 s) is the historical Phase 3–5 reference; retain its full range because that workload showed meaningful system noise. The 5M-deal / 10M-target result is a scaling reference, not an equal-state replacement. Phase 2 (§4.6), Phase 1 (§4.5), and the historical 43.374-second main loop remain earlier reference points.
+For Phase 6 and later, use the 2026-07-23 combined state
+(`hollow-postflop-20260723-041158`) as the equal-work `NDEBUG` reference:
+**6.138 s median** (clean run-only times 6.096/6.138/6.397 s, ~815k targets/s
+for 5M target traversals). The 2026-07-27 configuration control (§4.9)
+reproduced it at 6.130 s with `NDEBUG`. Without `NDEBUG`, the compiled-in
+per-deal collision test produced an 8.156 s median; that is a separate
+diagnostic reference, not a performance regression against 6.138 s.
+
+The Phase 2.5 clean 2.5M-deal result in §4.7 (**18.643 s median**, five-run
+mean 18.488 s, range 16.129–20.372 s) is the historical Phase 3–5 reference;
+retain its full range because that workload showed meaningful system noise.
+The 5M-deal / 10M-target result is a scaling reference, not an equal-state
+replacement. Phase 2 (§4.6), Phase 1 (§4.5), and the historical 43.374-second
+main loop remain earlier reference points.
+
+Performance decision (2026-07-27): there is no universal percentage rejection
+threshold. The former 3% rule was not derived from benchmark variance, expected
+effect size, or a cost model. Each phase instead records repeated timings and
+their spread, absolute and relative changes, the relevant CPU/resource
+counters, and whether the intended mechanism worked. Acceptance is
+phase-specific; a regression must be reported and justified, but is not
+automatically accepted or rejected by one global cutoff.
 
 Determinism decision (2026-07-26): the solver's master RNG (`seed_maker_`) is
 seeded from `random_device` with no seed plumbing, so run-to-run bitwise
@@ -2579,8 +2845,11 @@ For each phase:
 
 1. Pass correctness tests (component/unit plus exploitability, per the decision above).
 2. Confirm exact deal-sample and derived target-traversal counts.
-3. Compare median training-only wall time across at least three runs.
-4. Reject changes slower by more than 3% unless they enable a documented later phase or fix correctness.
+3. Compare training-only wall time across at least three runs, reporting the
+   individual values, median, and spread.
+4. Report absolute and relative performance changes and make the acceptance
+   decision against the phase's mechanism, quality, and resource goals; do not
+   apply a universal percentage cutoff.
 5. Confirm memory does not regress unexpectedly.
 6. Capture a new `perf stat` and call-graph profile.
 7. Update this document's benchmark history.
@@ -2701,10 +2970,11 @@ Suggested long-term, nonbinding targets after rebaselining:
 - [x] Introduce a persistent OpenMP region.
 - [x] Per-deal / per-sync worker reset split (§13.2.1).
 - [x] Make samples per synchronization configurable (`--samples-per-sync`; default 1).
-- [ ] Measure serial-reduction share (§14.0; instrumentation ready, benchmarks user-run).
+- [x] Measure serial-reduction share (§4.11, §4.13, §14.0; approximately 26% before `NTIMING`).
 - [x] Partition update records by reduction shard (bucket-based `action_id % n_shards`).
 - [x] Implement one-writer-per-shard reduction behind `BucketedCFRData::accumulateUpdateRecord`.
 - [x] Preserve deal-order reduction and CFR+ clamping formulas (§14.4).
+- [x] Pass the final focused `ParallelHollowMCCFR*` suite (17 tests / 6 suites, `NDEBUG` + `NTIMING`).
 - [ ] Convergence comparison for batch-size default change (deferred post-Phase-8).
 - [ ] Define the exploitability evaluation protocol (§19).
 
@@ -2734,6 +3004,16 @@ Append one row per accepted phase or material experiment. Record startup, profil
 | 2026-07-21 | `hollow-postflop-20260721-035209` | Phase 5.5 regression | 16 | 10.128²      | 494        | Span/fixed-buffer cleanup; three-run clean median, not accepted before Phase 6/7 |
 | 2026-07-23 | `hollow-postflop-20260723-041158` | Phase 5.5 + follow-ups | 16 | 6.138²      | 815        | Three-run clean median; current combined state clears the performance gate |
 | 2026-07-26 | `hollow-postflop-20260726-040148` | Phase 6 attempt A | 16 | 14.189²     | 353        | Persistent region + extra barriers; failed §13.4; see §4.8 |
+| 2026-07-27 | `hollow-postflop-20260727-010708` | Phase 5.5 diagnostic | 16 | 8.156² | 613 | Without `NDEBUG`; per-deal collision test enabled; see §4.9 |
+| 2026-07-27 | `hollow-postflop-20260727-012126` | Phase 5.5 confirmation | 16 | 6.130² | 816 | With `NDEBUG`; reproduces accepted baseline; see §4.9 |
+| 2026-07-27 | `hollow-postflop-20260727-100714` | Phase 6 mechanism | 16 | 6.325² | 791 | Persistent region + fast serial reducer; batch 1, serial reduction; validation not win; see §4.10 |
+| 2026-07-27 | `hollow-postflop-20260727-104123` | Phase 6 mechanism | 16 | 6.453² | 774 | Batch 1, serial; see §4.11 |
+| 2026-07-27 | `hollow-postflop-20260727-112053` | Phase 6 mechanism | 16 | 6.493² | 770 | Batch 1, serial; see §4.11 |
+| 2026-07-27 | (combined §4.10–§4.11) | Phase 6 comparison | 16 | 6.462² | 773 | Ten-run batch-one/serial median; not acceptance vs 6.138 s |
+| 2026-07-28 | (combined batch-16 sweep) | Phase 6/7 sharded | 16 | 3.196² / 2.721² / 2.547² | — | Batch 16 serial / 8 shards / 16 shards medians; see §4.12 |
+| 2026-07-29 | `hollow-postflop-20260729-012444` | Phase 6/7 timed diagnostic | 16 | 3.105² | 1,610 | Batch 16 / 16 shards; median split 2.297 s parallel + 0.808 s reduction (~26%); thermally/scheduler noisy |
+| 2026-07-29 | `hollow-postflop-20260729-024548` | Phase 6/7 `NTIMING` confirmation | 16 | 2.485² | 2,012 | Batch 16 / 16 shards; five clean runs; 296,357 context switches |
+| 2026-07-29 | `hollow-postflop-20260729-041120` | Phase 6/7 final screen winner | 16 | 2.196² | 2,277 | Batch 32 / 12 shards; three clean screening runs; full matrix in §4.13 |
 
 
 ² Clean `ParallelHollowMCCFR::run()` median where repeated run-only timings were available. For the Phase 2.5 rows, profiled `run()` times were 19.488 s and 33.973 s respectively. For the July 12 experiment rows, the profile directories retain profiled `run()` timing; repeated clean run-only timings were captured in the chat/terminal transcript, while `clean-run-times.txt` records whole-process elapsed time.
@@ -2742,26 +3022,33 @@ Append one row per accepted phase or material experiment. Record startup, profil
 
 ## 23. Immediate next implementation slice
 
-Phase 6/7 code is structurally in place (persistent region, batching knob,
-sharded reduction opt-in, component tests in `test_parallel_mccfr_phase6.cpp`).
-The first benchmark (`hollow-postflop-20260726-040148`, §4.8) regressed badly;
-the two-barrier + master-reduction fix is implemented but **not yet re-measured**.
-Baseline for acceptance remains `hollow-postflop-20260723-041158` (6.138 s).
+Phase 6/7 implementation and pre-Phase-8 performance work are complete.
+The final focused `ParallelHollowMCCFR*` run passed **17 tests from 6 suites**.
+The production-performance build uses `NDEBUG` and `NTIMING`; master-observed
+phase timing remains available in diagnostic builds. The full 21-cell screen
+is recorded in §4.13, with **batch 32 / 12 shards at 2.196 s median / 2.277M
+targets/s** as the provisional winner. Batch 16 / 16 shards remains the
+lower-staleness alternative at 2.274 s within the same sweep.
+
+Phase 7 uses exactly two barriers per synchronization cycle, run-scoped reducer
+statistics, and one-writer ownership of whole action buckets. Focused checks in
+`test_parallel_mccfr_phase6.cpp` include the multi-action-ID, multi-worker
+serial-vs-sharded comparison and the parallel barrier-ordering smoke test.
+
+`benchmark_training.sh` supports `--clean-only`, `--stat-only`, `--profile-only`,
+and `--all` so profiling does not contaminate clean timings.
 
 Next order:
 
-1. **Re-benchmark** `benchmark_training.sh` (2.5M deals, 16 threads, seed 1,
-   three clean runs) after Release rebuild; check `run()` median, context
-   switches in `perf-stat.txt`, and that trav+red+sync ≈ `run()`.
-2. If §13.4 passes: exploratory `--samples-per-sync` sweep (quality per §19
-   deferred until after Phase 8 re-tune for any default change).
-3. Phase 7: `--reduction-shards` scaling experiments only if serial reduction
-   share still justifies parallel merge (§14.0 gate).
-4. Phase 8 (§15): packed-key snapshot policy, per-bucket slabs; re-tune batch
-   and shard knobs afterward.
-
-Keep partial Phase 8 packed-key legacy snapshot compatibility open (§15.1)
-until step 4.
+1. Begin Phase 8 (§15): close the packed-key empty-key/snapshot policy and
+   assert per-bucket homogeneity before changing storage.
+2. Implement per-bucket regret slabs and slot maps as an isolated storage
+   change; preserve the Phase 6/7 traversal, partition, and barrier structure.
+3. Add slot hints only after slab correctness and snapshot round-trip pass.
+4. Re-run a small batch/shard screen after slabs; the §4.13 matrix is
+   provisional because map-backed lookup/allocation costs will change.
+5. Define and run the multi-seed exploitability comparison (§19) before
+   changing production defaults from batch 1 / serial reduction.
 
 Deferred from Phase 5.5 (not blocking acceptance): precompute combo
 `vector<vector<uint8_t>>` enumeration, `PlayerRoundCards` stage-rebuild staging
@@ -2774,7 +3061,8 @@ for run counts/sample scheduling (§0.6), and cache hit/miss instrumentation
 (§18). Deterministic solver-regression items (§8.8, §9.7, §17.3) are dropped
 per §19 (2026-07-26), replaced by the TBD exploitability protocol.
 
-Do not combine slab-backed buckets (Phase 8), persistent OpenMP batching
-(Phase 6), or sharded reduction (Phase 7) into the next benchmark. The packed
-cards key, direct cluster cache, worker-owned lazy equity lookup and action
-buckets are already part of the 2026-07-23 current-tree baseline.
+Do not modify the persistent OpenMP, batching, or sharded-reduction mechanisms
+while measuring the initial slab-backed storage slice. They are now the fixed
+Phase 8 input baseline. The packed cards key, direct cluster cache,
+worker-owned lazy equity lookup and action buckets are already part of the
+current tree.

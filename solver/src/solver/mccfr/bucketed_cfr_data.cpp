@@ -16,13 +16,13 @@ BucketedCFRData BucketedCFRData::forTree(HollowActionNode& root) {
 }
 
 optional<const RegretData*> BucketedCFRData::findRegret(
-    ActionId action_id, const CardsClusterKey& cards_key
+    ActionKeyId action_key_id, const CardsClusterKey& cards_key
 ) const {
-    if (action_id >= action_buckets_.size()) {
+    if (action_key_id >= action_buckets_.size()) {
         return nullopt;
     }
 
-    const ActionBucket& bucket = action_buckets_[action_id];
+    const ActionBucketFlatMap& bucket = action_buckets_[action_key_id];
     auto it = bucket.find(cards_key);
     if (it == bucket.end()) {
         return nullopt;
@@ -31,13 +31,13 @@ optional<const RegretData*> BucketedCFRData::findRegret(
 }
 
 pair<RegretData&, bool> BucketedCFRData::tryEmplaceRegret(
-    ActionId action_id, const CardsClusterKey& cards_key, int n_actions
+    ActionKeyId action_key_id, const CardsClusterKey& cards_key, int n_actions
 ) {
-    if (action_id >= action_buckets_.size()) {
+    if (action_key_id >= action_buckets_.size()) {
         throw out_of_range("BucketedCFRData::tryEmplaceRegret: invalid action id");
     }
 
-    ActionBucket& bucket = action_buckets_[action_id];
+    ActionBucketFlatMap& bucket = action_buckets_[action_key_id];
     auto [it, inserted] = bucket.try_emplace(cards_key, n_actions);
     return {it->second, inserted};
 }
@@ -52,7 +52,7 @@ bool BucketedCFRData::accumulateUpdateRecord(const UpdateRecord& record) {
     }
     int n_actions = int(update.regret_delta.size());
     auto [regret_data, inserted] = tryEmplaceRegret(
-        record.action_id, record.cards_key, n_actions
+        record.action_key_id, record.cards_key, n_actions
     );
     regret_data.accumulateRegretDelta(update.regret_delta);
     regret_data.accumulateStrategyDelta(update.cumulative_strategy_delta);
@@ -61,7 +61,7 @@ bool BucketedCFRData::accumulateUpdateRecord(const UpdateRecord& record) {
 
 size_t BucketedCFRData::numInfosets() const {
     size_t n = 0;
-    for (const ActionBucket& bucket : action_buckets_) {
+    for (const ActionBucketFlatMap& bucket : action_buckets_) {
         n += bucket.size();
     }
     return n;
@@ -71,9 +71,9 @@ StrategyRegretMap<SKey> BucketedCFRData::buildFlatRegretMap() const {
     StrategyRegretMap<SKey> regret_data;
     regret_data.reserve(numInfosets());
 
-    for (ActionId action_id = 0; action_id < action_buckets_.size(); ++action_id) {
-        const ActionHistoryKey& action_key = registry_.getActionHistoryKey(action_id);
-        for (const auto& [cards_key, regret] : action_buckets_[action_id]) {
+    for (ActionKeyId action_key_id = 0; action_key_id < action_buckets_.size(); ++action_key_id) {
+        const ActionHistoryKey& action_key = registry_.getActionHistoryKey(action_key_id);
+        for (const auto& [cards_key, regret] : action_buckets_[action_key_id]) {
             regret_data.emplace(SKey(cards_key, action_key), regret);
         }
     }
@@ -83,8 +83,8 @@ StrategyRegretMap<SKey> BucketedCFRData::buildFlatRegretMap() const {
 
 void BucketedCFRData::importFlatRegretMap(StrategyRegretMap<SKey>&& regret_data) {
     for (auto& [key, regret] : regret_data) {
-        ActionId action_id = registry_.getActionId(key.actionKey());
-        auto [it, inserted] = action_buckets_[action_id].try_emplace(
+        ActionKeyId action_key_id = registry_.getActionKeyId(key.actionKey());
+        auto [it, inserted] = action_buckets_[action_key_id].try_emplace(
             std::move(key.cardsKey()), std::move(regret)
         );
         if (!inserted) {

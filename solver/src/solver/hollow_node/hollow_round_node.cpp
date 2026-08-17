@@ -13,8 +13,8 @@ DeserializeData HollowRoundNode::deserialize(
     uint8_t type_tag = static_cast<uint8_t>(buf[0]);
     if (type_tag == HollowActionNode::TYPE_TAG) {
         return HollowActionNode::deserialize(buf, cards_key_store);
-    } else if (type_tag == HollowTerminalNodePotEquity::TYPE_TAG) {
-        return HollowTerminalNodePotEquity::deserialize(buf, player_equity_store);
+    } else if (type_tag == HollowTerminalNodeShowdown::TYPE_TAG) {
+        return HollowTerminalNodeShowdown::deserialize(buf, player_equity_store);
     } else if (type_tag == HollowTerminalNodeFold::TYPE_TAG) {
         return HollowTerminalNodeFold::deserialize(buf);
     } else {
@@ -124,7 +124,7 @@ bool HollowActionNode::operator==(const HollowActionNode& other) const {
     return true;
 }
 
-HollowTerminalNodePotEquity::HollowTerminalNodePotEquity(
+HollowTerminalNodeShowdown::HollowTerminalNodeShowdown(
     Stage stage,
     const vector<Pot<double>>& contested_pots_bb,
     const vector<double>& player_bets_bb,
@@ -224,7 +224,7 @@ void DeserializeData::mergeChildren(
     }
 }
 
-vector<byte> HollowTerminalNodePotEquity::serialize() const {
+vector<byte> HollowTerminalNodeShowdown::serialize() const {
     vector<byte> buf;
 
     BinaryUtils::append<uint8_t>(buf, TYPE_TAG);
@@ -248,7 +248,7 @@ vector<byte> HollowTerminalNodePotEquity::serialize() const {
     return buf;
 }
 
-DeserializeData HollowTerminalNodePotEquity::deserialize(
+DeserializeData HollowTerminalNodeShowdown::deserialize(
     const vector<byte>& bytes,
     shared_ptr<PlayerEquityStore> player_equity_store
 ) {
@@ -280,12 +280,12 @@ DeserializeData HollowTerminalNodePotEquity::deserialize(
         player_bets_bb.push_back(BinaryUtils::read<double>(bytes, idx));
     }
 
-    auto node = make_shared<HollowTerminalNodePotEquity>(
+    auto node = make_shared<HollowTerminalNodeShowdown>(
         stage, contested_pots_bb, player_bets_bb, player_equity_store);
     return DeserializeData{original_id, node, {}, {}};
 }
 
-vector<double> HollowTerminalNodePotEquity::getRoundEV() const {
+vector<double> HollowTerminalNodeShowdown::getRoundEV() const {
     vector<double> total_equity = player_bets_negative_;
 
     for (const Pot<double>& pot : contested_pots_bb_) {
@@ -299,7 +299,7 @@ vector<double> HollowTerminalNodePotEquity::getRoundEV() const {
     return total_equity;
 }
 
-vector<double> HollowTerminalNodePotEquity::getRoundEV(
+vector<double> HollowTerminalNodeShowdown::getRoundEV(
     const IPlayerEquityLookup& equity_lookup
 ) const {
     vector<double> round_ev = player_bets_negative_;
@@ -314,7 +314,7 @@ vector<double> HollowTerminalNodePotEquity::getRoundEV(
     return round_ev;
 }
 
-double HollowTerminalNodePotEquity::getPlayerEV(
+double HollowTerminalNodeShowdown::getPlayerEV(
     int player_idx,
     const IPlayerEquityLookup& equity_lookup
 ) const {
@@ -332,7 +332,7 @@ double HollowTerminalNodePotEquity::getPlayerEV(
 }
 
 
-bool HollowTerminalNodePotEquity::operator==(const HollowTerminalNodePotEquity& other) const {
+bool HollowTerminalNodeShowdown::operator==(const HollowTerminalNodeShowdown& other) const {
     return (
         stage_ == other.stage_ &&
         contested_pots_bb_ == other.contested_pots_bb_ &&
@@ -417,9 +417,9 @@ bool HollowRoundNode::hollowNodeEqual(const HollowRoundNode& a, const HollowRoun
     case HollowTerminalNodeFold::TYPE_TAG:
         return static_cast<const HollowTerminalNodeFold&>(a)
             == static_cast<const HollowTerminalNodeFold&>(b);
-    case HollowTerminalNodePotEquity::TYPE_TAG:
-        return static_cast<const HollowTerminalNodePotEquity&>(a)
-            == static_cast<const HollowTerminalNodePotEquity&>(b);
+    case HollowTerminalNodeShowdown::TYPE_TAG:
+        return static_cast<const HollowTerminalNodeShowdown&>(a)
+            == static_cast<const HollowTerminalNodeShowdown&>(b);
     default:
         return false;
     }

@@ -119,7 +119,7 @@ BenchResult runOldPath(
     );
 
     const auto t0 = Clock::now();
-    parallel_mccfr.run(static_cast<size_t>(n_iterations), mp);
+    parallel_mccfr.run(static_cast<size_t>(n_iterations), /*batch_size=*/1, mp);
     const auto t1 = Clock::now();
 
     BenchResult result;
@@ -176,7 +176,7 @@ BenchResult runNewPath(
     );
 
     const auto train_t0 = Clock::now();
-    parallel_mccfr.run(static_cast<size_t>(n_iterations), mp);
+    parallel_mccfr.run(static_cast<size_t>(n_iterations), /*batch_size=*/1, mp);
     const auto train_t1 = Clock::now();
 
     BenchResult result;

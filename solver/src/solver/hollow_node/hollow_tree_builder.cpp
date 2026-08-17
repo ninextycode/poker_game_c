@@ -23,7 +23,7 @@ shared_ptr<HollowRoundNode> HollowTreeBuilder::makeHollowTerminalNode(
             pots_bb, active[0], player_bets_bb
         );
     } else {
-        return make_shared<HollowTerminalNodePotEquity>(
+        return make_shared<HollowTerminalNodeShowdown>(
             rv.getCurrentStage(),
             pots_bb,
             player_bets_bb,

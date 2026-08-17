@@ -6,17 +6,15 @@
 #include <optional>
 #include <span>
 #include <vector>
-#include "gtl/phmap.hpp"
 #include "hand_data/stage.h"
 #include "solver/misc_utils/live_players_idx.h"
 #include "solver/round_cards/joint_hand_range.h"
-#include "solver/straregy_key/hash_utils.h"
 #include "solver/mccfr/bucketed_cfr_data.h"
-#include "solver/mccfr/hollow_mccfr.h"
 #include "solver/round_cards/cards_data_interface.h"
 #include "solver/round_cards/card_sampler.h"
 #include "community_cards.h"
 #include "solver/round_cards/player_equity_lookup.h"
+#include "solver/hollow_node/hollow_round_node.h"
 
 using namespace std;
 
@@ -34,32 +32,35 @@ struct StrategyDelta {
           cumulative_strategy_delta(n_actions, 0.0) {}
 
     void resize(size_t n_actions) {
-        regret_delta.assign(n_actions, 0.0);
-        cumulative_strategy_delta.assign(n_actions, 0.0);
+        regret_delta.resize(n_actions);
+        cumulative_strategy_delta.resize(n_actions);
     }
 };
 
 struct UpdateRecord {
-    // ActionID and CardsClusterKey together form the same information unit as the single StrategyKey
-    ActionId action_id = ActionKeyRegistry::INVALID_ID;
+    // ActionKeyID and CardsClusterKey together form the same information unit as the single StrategyKey
+    ActionKeyId action_key_id = ActionKeyRegistry::INVALID_ID;
     CardsClusterKey cards_key;
 
     StrategyDelta update;
 
-    UpdateRecord(ActionId action_id_in, CardsClusterKey cards_key_in, StrategyDelta update_in) :
-        action_id(action_id_in),
+    UpdateRecord(ActionKeyId action_key_id_in, CardsClusterKey cards_key_in, StrategyDelta update_in) :
+        action_key_id(action_key_id_in),
         cards_key(std::move(cards_key_in)),
         update(std::move(update_in))
     {}
 
-    UpdateRecord(ActionId action_id_in, CardsClusterKey cards_key_in, size_t n_actions) :
-        action_id(action_id_in),
+    UpdateRecord(ActionKeyId action_key_id_in, CardsClusterKey cards_key_in, size_t n_actions) :
+        action_key_id(action_key_id_in),
         cards_key(std::move(cards_key_in)),
         update(n_actions)
     {}
 };
 
-struct WorkerRecordPoolStats {
+struct UpdateRecordPoolStats {
+    // High-water mark of the pool's logical occupancy (n_update_records_), sampled
+    // within the per-sync scope the pool is reset on. Directly comparable against
+    // peak_record_capacity: the gap is the slack the pool carries.
     size_t peak_record_count = 0;
     size_t peak_record_capacity = 0;
     size_t growth_events = 0;
@@ -78,44 +79,45 @@ public:
         shared_ptr<IEquityMap> equity_map,
         // Master seed for worker RNG streams. Reproducible for the same seed
         // and thread count; nullopt seeds from random_device (old behavior).
-        optional<uint64_t> master_seed = nullopt
+        optional<uint64_t> master_seed = nullopt,
+        // Zero disables merge-group reduction (serial worker-order reduction).
+        size_t n_merge_groups = 0
     );
 
-    void run(size_t n_preflop_samples, bool parallel = true);
+    void run(size_t n_preflop_samples, size_t batch_size = 1, bool parallel = true);
 
-    void setSamplesPerWorkerPerSync(size_t n) { samples_per_worker_per_sync_ = max(size_t(1), n); }
-    size_t samplesPerWorkerPerSync() const { return samples_per_worker_per_sync_; }
-
-    // Zero disables sharded reduction (serial deal-order reduction).
-    void setNReductionShards(size_t n) { n_reduction_shards_ = n; }
-    size_t nReductionShards() const { return n_reduction_shards_; }
-
-    void setTrackRecordsPerActionId(bool enabled) { track_records_per_action_id_ = enabled; }
+    size_t nMergeGroups() const { return n_merge_groups_; }
 
     struct Stats {
         size_t records_accumulated = 0;
-        size_t strategy_entries_created = 0;
-        size_t strategy_entries_updated = 0;
 
         size_t cycles = 0;
-        size_t partial_cycles = 0;
         size_t deals_executed = 0;
-        size_t target_traversals_executed = 0;
 
-        double traversal_wall_time_s = 0.0;
-        double traversal_busy_time_s = 0.0;
+        // Actual OpenMP team size from the last run
+        size_t n_run_threads = 0;
+        
+        double run_wall_time_s = 0.0;
+
+        // Per-cycle wall time, includes barrier wait
+        double traversal_phase_wall_time_s = 0.0;
         double reduction_wall_time_s = 0.0;
-        double synchronization_wall_time_s = 0.0;
+        
+        // Aggregate worker busy time
+        double traversal_busy_time_s = 0.0;
 
-        // Legacy names retained for callers that still read them.
-        double traversal_compute_time_s = 0.0;
-        double updates_accumulation_time_s = 0.0;
-
-        vector<WorkerRecordPoolStats> worker_record_pool_stats;
-        vector<uint64_t> records_per_action_id;
+        vector<UpdateRecordPoolStats> worker_record_pool_stats;
     };
 
     const Stats& stats() const { return stats_; }
+
+    // Without reset, counters and timers accumulate across run() calls
+    void resetStats() { stats_ = {}; }
+
+    // One traversal per alive player per deal; derived, not counted.
+    size_t targetTraversalsExecuted() const {
+        return stats_.deals_executed * n_alive_players_;
+    }
 
     struct TestAccess;
 private:
@@ -124,37 +126,32 @@ private:
         uint64_t card_sampler_seed
     );
 
-    bool accumulateUpdateRecord(const UpdateRecord& record);
+    void accumulateUpdateRecords(span<const UpdateRecord> records);
 
-    struct ReduceStatsDelta {
-        size_t records_accumulated = 0;
-        size_t strategy_entries_created = 0;
-        size_t strategy_entries_updated = 0;
-    };
+    // Return the number of records accumulated, for stats_.records_accumulated.
+    size_t reduceWorkersRecords(size_t n_workers);
 
-    ReduceStatsDelta accumulateUpdateRecordNoStats(const UpdateRecord& record);
+    void mergeUpdatesSerialForTest(size_t n_workers);
 
-    void mergeReduceStats(const ReduceStatsDelta& delta);
+    void mergeUpdatesGroupedSerialForTest(size_t n_workers);
 
-    void reduceCycleRecordsDealOrder(
-        size_t n_this_cycle,
-        size_t n_threads,
-        span<const span<const UpdateRecord>> worker_spans
+    size_t mergeUpdatesGroup(
+        size_t group_idx,
+        size_t n_workers
     );
 
-    void reduceCycleRecordsSharded(
-        size_t n_this_cycle,
-        size_t n_threads,
-        span<const span<const UpdateRecord>> worker_spans
-    );
+    
+    void initCycleState();
+    void finalizeCycleState();
 
-    void advanceCycleCounters(size_t n_this_cycle, size_t n_deals_per_cycle);
-
-    void recordCyclePhaseStats(
-        double cycle_wall_t0,
-        double cycle_trav_wall_s,
-        double cycle_red_wall_s
-    );
+    // Per-run training loop state
+    size_t current_run_n_threads_ = 0;
+    size_t batch_size_ = 1;
+    size_t remaining_ = 0;
+    size_t n_deals_per_cycle_ = 0;
+    size_t n_deals_this_cycle_ = 0;
+    size_t cycle_base_index_ = 0;
+    bool done_ = false;
 
     rng::SplitMix64 seed_maker_;
 
@@ -170,9 +167,7 @@ private:
     size_t n_alive_players_ = 0;
 
     size_t global_training_index_ = 0;
-    size_t samples_per_worker_per_sync_ = 1;
-    size_t n_reduction_shards_ = 0;
-    bool track_records_per_action_id_ = false;
+    size_t n_merge_groups_ = 0;
     Stats stats_;
 };
 
@@ -191,7 +186,8 @@ private:
         const LivePlayersIdx& alive_players_idx,
         size_t max_total_n_actions,
         uint64_t action_rng_seed,
-        uint64_t card_sampler_seed
+        uint64_t card_sampler_seed,
+        size_t n_merge_groups
     );
 
     void runAllSeatsOneCardsSample(
@@ -199,12 +195,8 @@ private:
         const vector<uint8_t>& fixed_community_cards
     );
 
-    // Per-synchronization scope (§13.2.1): reset the append-only record pool once per
-    // barrier cycle. The pool vector keeps its capacity; only logical counts clear.
-    void beginSynchronizationBatch();
-
-    // Bookkeeping after each deal inside a batch; does not reset the pool.
-    void markDealRecordsComplete();
+    // reset the records - the vector keeps its capacity; only logical counts clears
+    void resetUpdateRecords();
 
     span<const UpdateRecord> getUpdateRecords() const {
         return span<const UpdateRecord>(
@@ -212,17 +204,11 @@ private:
         );
     }
 
-    span<const UpdateRecord> dealRecords(size_t batch_deal_index) const;
-
-    void partitionRecordsByShard(size_t n_shards);
-
-    void ensureShardRecordIndicesCapacity(size_t n_shards);
-
-    const vector<vector<uint32_t>>& shardRecordIndices() const {
-        return shard_record_indices_;
+    const vector<vector<uint32_t>>& mergeGroupRecordIndices() const {
+        return merge_group_record_indices_;
     }
 
-    WorkerRecordPoolStats recordPoolStats() const;
+    UpdateRecordPoolStats getRecordPoolStats() const;
 
     struct TraversalFrame {
         enum class Phase : uint8_t {
@@ -235,7 +221,7 @@ private:
         double active_player_reach_probability = 1.0;
         size_t sampled_child_idx = 0;
 
-        ActionId action_id = ActionKeyRegistry::INVALID_ID;
+        ActionKeyId action_key_id = ActionKeyRegistry::INVALID_ID;
         // we build a catalog of all possible CardsClusterKeys for each player stage
         // the frame's pointer is to point to the cards_keys_by_player_ calalog entry
         const CardsClusterKey* cards_key = nullptr;
@@ -251,9 +237,9 @@ private:
             assert(node && !node->isTerminal());
             return static_cast<const HollowActionNode*>(node);
         }
-        const HollowTerminalNodePotEquity* castShowdownNode() const {
+        const HollowTerminalNodeShowdown* castShowdownNode() const {
             assert(node && node->isShowdown());
-            return static_cast<const HollowTerminalNodePotEquity*>(node);
+            return static_cast<const HollowTerminalNodeShowdown*>(node);
         }
         const HollowTerminalNodeFold* castFoldNode() const {
             assert(node && node->isTerminal() && !node->isShowdown());
@@ -283,26 +269,26 @@ private:
     // Each key for the node traversed by worker
     // has unique data of player actions up to the node
     // Each update generated by worker is a unique entry with a unique key
-    // This is dependent on the use of ActionHistoryKey class
+    // This is dependent on the use of ActionHistoryKey class, loseless action history
     vector<UpdateRecord> update_records_;
     size_t n_update_records_ = 0;
-    vector<size_t> deal_record_ends_;
-    vector<vector<uint32_t>> shard_record_indices_;
-    WorkerRecordPoolStats pool_stats_;
+    size_t n_merge_groups_ = 0;
+    vector<vector<uint32_t>> merge_group_record_indices_;
+    UpdateRecordPoolStats pool_stats_;
 
     #ifndef NDEBUG
     struct DealUpdateKey {
-        ActionId action_id;
+        ActionKeyId action_key_id;
         CardsClusterKey cards_key;
 
         bool operator==(const DealUpdateKey& other) const {
-            return action_id == other.action_id && cards_key == other.cards_key;
+            return action_key_id == other.action_key_id && cards_key == other.cards_key;
         }
     };
     struct DealUpdateKeyHash {
         size_t operator()(const DealUpdateKey& key) const {
             return HashUtils::hashCombine(
-                size_t(key.action_id), key.cards_key.getHash()
+                size_t(key.action_key_id), key.cards_key.getHash()
             );
         }
     };
@@ -335,10 +321,16 @@ private:
     );
     void runCfrTraversal(int player_idx);
     UpdateRecord& getNextUpdateRecordEntry(
-        ActionId action_id, CardsClusterKey cards_key, size_t n_actions
+        ActionKeyId action_key_id, CardsClusterKey cards_key, size_t n_actions
     );
-    void trackRecordPoolGrowth(size_t old_capacity, size_t new_capacity);
+    void trackRecordPoolGrowth(size_t old_capacity);
 
+    void pushLastRecordMergeGroupIndex();
+
+    static inline size_t getMergeGroupIndex(const UpdateRecord& record, size_t n_merge_groups) {
+        return record.action_key_id % n_merge_groups;
+    }
+    
     const CardsClusterKey& cardsKeyForPlayerStage(int player, Stage stage) const;
 
     const IPlayerEquityLookup& getPlayerEquityLookupForStage(Stage stage);
@@ -365,73 +357,6 @@ private:
     void pushSampledOpponentChildFrame(TraversalFrame& frame);
 
     size_t sampleAction(span<const double> strategy);
-};
-
-struct ParallelHollowMCCFR::TestAccess {
-    static BucketedCFRData& cfrData(ParallelHollowMCCFR& solver) {
-        return *solver.cfr_data_;
-    }
-
-    static void resetStats(ParallelHollowMCCFR& solver) {
-        solver.stats_ = {};
-    }
-
-    static void reduceDealOrder(
-        ParallelHollowMCCFR& solver,
-        size_t n_this_cycle,
-        size_t n_threads,
-        span<const span<const UpdateRecord>> worker_spans
-    ) {
-        solver.reduceCycleRecordsDealOrder(n_this_cycle, n_threads, worker_spans);
-    }
-
-    static void reduceSharded(
-        ParallelHollowMCCFR& solver,
-        size_t n_this_cycle,
-        size_t n_threads,
-        span<const span<const UpdateRecord>> worker_spans
-    ) {
-        solver.reduceCycleRecordsSharded(n_this_cycle, n_threads, worker_spans);
-    }
-
-    static vector<ParallelHollowMCCFRWorker>& workers(ParallelHollowMCCFR& solver) {
-        return solver.workers_;
-    }
-
-    static size_t& globalTrainingIndex(ParallelHollowMCCFR& solver) {
-        return solver.global_training_index_;
-    }
-
-    static void loadWorkerRecords(
-        ParallelHollowMCCFRWorker& worker,
-        vector<UpdateRecord> records
-    ) {
-        worker.update_records_ = std::move(records);
-        worker.n_update_records_ = worker.update_records_.size();
-        worker.deal_record_ends_ = {worker.n_update_records_};
-    }
-
-    static span<const UpdateRecord> workerRecords(const ParallelHollowMCCFRWorker& worker) {
-        return worker.getUpdateRecords();
-    }
-
-    static void partitionWorkerRecordsByShard(
-        ParallelHollowMCCFRWorker& worker,
-        size_t n_shards
-    ) {
-        worker.partitionRecordsByShard(n_shards);
-    }
-
-    static span<const UpdateRecord> workerDealRecords(
-        const ParallelHollowMCCFRWorker& worker,
-        size_t batch_deal_index
-    ) {
-        return worker.dealRecords(batch_deal_index);
-    }
-
-    static size_t workerRecordCount(const ParallelHollowMCCFRWorker& worker) {
-        return worker.n_update_records_;
-    }
 };
 
 }  // namespace hollow_mccfr

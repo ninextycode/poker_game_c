@@ -15,7 +15,7 @@ TEST(BucketedCFRDataTest, CombinedMapRoundTrip) {
     ActionHistoryKey action_key = ActionHistoryKey::fromRoundActions(history);
 
     ActionKeyRegistry registry;
-    ActionId action_id = registry.getOrAddActionId(action_key);
+    ActionKeyId action_id = registry.getOrAddActionKeyId(action_key);
     BucketedCFRData cfr_data(std::move(registry));
 
     CardsClusterKey cards_key(span<const uint32_t>(array<uint32_t, 1>{42}.data(), 1));

@@ -3,27 +3,27 @@
 
 #include <stdexcept>
 
-ActionId ActionKeyRegistry::getOrAddActionId(const ActionHistoryKey& key) {
-    auto it = action_ids_.find(key);
-    if (it != action_ids_.end()) {
+ActionKeyId ActionKeyRegistry::getOrAddActionKeyId(const ActionHistoryKey& key) {
+    auto it = action_key_ids_.find(key);
+    if (it != action_key_ids_.end()) {
         return it->second;
     }
 
-    ActionId id = ActionId(action_keys_.size());
+    ActionKeyId id = ActionKeyId(action_keys_.size());
     action_keys_.push_back(key);
-    action_ids_.emplace(action_keys_.back(), id);
+    action_key_ids_.emplace(action_keys_.back(), id);
     return id;
 }
 
-ActionId ActionKeyRegistry::getActionId(const ActionHistoryKey& key) const {
-    auto it = action_ids_.find(key);
-    if (it == action_ids_.end()) {
-        throw invalid_argument("ActionKeyRegistry::idFor: unknown action key");
+ActionKeyId ActionKeyRegistry::getActionKeyId(const ActionHistoryKey& key) const {
+    auto it = action_key_ids_.find(key);
+    if (it == action_key_ids_.end()) {
+        throw invalid_argument("ActionKeyRegistry::getActionKeyId: unknown action key");
     }
     return it->second;
 }
 
-const ActionHistoryKey& ActionKeyRegistry::getActionHistoryKey(ActionId id) const {
+const ActionHistoryKey& ActionKeyRegistry::getActionHistoryKey(ActionKeyId id) const {
     if (id >= action_keys_.size()) {
         throw out_of_range("ActionKeyRegistry::getActionHistoryKey: invalid action id");
     }
@@ -39,8 +39,8 @@ ActionKeyRegistry ActionKeyRegistry::traverseTreeAssignIds(HollowActionNode& roo
         HollowActionNode* node = stack.back();
         stack.pop_back();
 
-        ActionId id = registry.getOrAddActionId(node->getActionKey());
-        node->setActionId(id);
+        ActionKeyId id = registry.getOrAddActionKeyId(node->getActionKey());
+        node->setActionKeyId(id);
 
         for (const shared_ptr<HollowRoundNode>& child : node->getChildren()) {
             if (!child->isTerminal()) {

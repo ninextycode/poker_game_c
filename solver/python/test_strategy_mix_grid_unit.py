@@ -1,7 +1,5 @@
 """Fast unit tests for strategy_mix_grid (no StrategyExplorer — no cluster / regret load)."""
 
-from __future__ import annotations
-
 import sys
 import unittest
 from pathlib import Path

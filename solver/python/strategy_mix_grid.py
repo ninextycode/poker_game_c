@@ -9,8 +9,6 @@ Heavy I/O (cluster maps + regret checkpoint) happens only when constructing
 (`test_strategy_mix_grid_unit.py`) in a single process — do not spin up repeated explorer loads.
 """
 
-from __future__ import annotations
-
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any

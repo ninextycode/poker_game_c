@@ -22,8 +22,6 @@ keyed by ``CanonicalFormCards::getCardsFormId`` on the same canonical card bytes
 Legacy byte-keyed gtl maps: ``legacy_clusters_rekey_base52_explore_exec``.
 """
 
-from __future__ import annotations
-
 from pathlib import Path
 from typing import BinaryIO, Literal, Sequence
 

@@ -1,12 +1,9 @@
 #pragma once
 
 #include "abstract/regret_data/regret_data.h"
-#include "gtl/phmap.hpp"
 #include "solver/mccfr/cfr_data.h"
-#include "solver/straregy_key/action_history_key.h"
 #include "solver/straregy_key/action_key_registry.h"
 #include "solver/straregy_key/cards_cluster_key.h"
-#include "solver/straregy_key/strategy_key.h"
 
 #include <cstddef>
 #include <optional>
@@ -36,15 +33,15 @@ public:
     static BucketedCFRData forTree(HollowActionNode& root);
 
     const ActionKeyRegistry& registry() const { return registry_; }
-    vector<ActionBucket>& actionBuckets() { return action_buckets_; }
-    const vector<ActionBucket>& actionBuckets() const { return action_buckets_; }
+    vector<ActionBucketFlatMap>& actionBuckets() { return action_buckets_; }
+    const vector<ActionBucketFlatMap>& actionBuckets() const { return action_buckets_; }
 
     optional<const RegretData*> findRegret(
-        ActionId action_id, const CardsClusterKey& cards_key
+        ActionKeyId action_key_id, const CardsClusterKey& cards_key
     ) const;
 
     pair<RegretData&, bool> tryEmplaceRegret(
-        ActionId action_id, const CardsClusterKey& cards_key, int n_actions
+        ActionKeyId action_key_id, const CardsClusterKey& cards_key, int n_actions
     );
 
     // Single-record CFR+ accumulation boundary used by parallel reduction.
@@ -57,7 +54,7 @@ public:
 
 private:
     ActionKeyRegistry registry_;
-    vector<ActionBucket> action_buckets_;
+    vector<ActionBucketFlatMap> action_buckets_;
 };
 
 }  // namespace hollow_mccfr

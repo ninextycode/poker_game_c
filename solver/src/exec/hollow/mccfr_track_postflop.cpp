@@ -3,6 +3,7 @@
 #include "solver/game_node/action_id_as_chips_rules.h"
 #include "solver/mccfr/bucketed_cfr_data.h"
 #include "solver/mccfr/parallel_mccfr.h"
+#include "solver/mccfr/parallel_mccfr_run_info.h"
 #include "solver/misc_utils/log_utils.h"
 #include "solver/misc_utils/regret_snapshot_paths.h"
 #include "solver/serialization/serialization_utils.h"
@@ -83,11 +84,11 @@ struct CliOpts {
 
     optional<uint64_t> seed;
     size_t samples_per_sync = 1;
-    size_t reduction_shards = 0;
-    bool track_records_per_action_id = false;
+    size_t merge_groups = 0;
+    bool metrics_json = false;
 };
 
-RegretMetrics getRegretMetrics(const StrategyRegretMap<HollowMCCFR::SKey>& regret_data) {
+RegretMetrics getRegretMetrics(const StrategyRegretMap<SKey>& regret_data) {
     RegretMetrics metrics{};
     metrics.num_infosets = regret_data.size();
 
@@ -130,7 +131,7 @@ RegretMetrics getRegretMetrics(const BucketedCFRData& cfr_data) {
     double sum_positive = 0.0;
     bool have_regret = false;
 
-    for (const ActionBucket& bucket : cfr_data.actionBuckets()) {
+    for (const ActionBucketFlatMap& bucket : cfr_data.actionBuckets()) {
         for (const auto& [_, regret] : bucket) {
             const vector<double>& regret_sum = regret.getRegretSum();
 
@@ -217,7 +218,7 @@ void initOutputRoot(const filesystem::path& out_path, bool force) {
 
 void saveRegretData(
     const filesystem::path& output_dir, int iter,
-    const StrategyRegretMap<HollowMCCFR::SKey>& regret_data
+    const StrategyRegretMap<SKey>& regret_data
 ) {
     string name = regret_snapshot::regretDataFileName(iter);
     const filesystem::path path = output_dir / name;
@@ -310,14 +311,14 @@ void parsePostflopCli(int argc, char** argv, CliOpts& opts) {
         "Deal samples each worker runs before the next CFR reduction (default 1)"
     )->check(CLI::PositiveNumber);
     app.add_option(
-        "--reduction-shards",
-        opts.reduction_shards,
-        "Shard count for parallel CFR reduction; 0 keeps serial reduction (default 0)"
+        "--merge-groups",
+        opts.merge_groups,
+        "Merge-group count for parallel CFR reduction; 0 keeps serial reduction (default 0)"
     )->check(CLI::NonNegativeNumber);
     app.add_flag(
-        "--track-records-per-action-id",
-        opts.track_records_per_action_id,
-        "Count update records per ActionId during reduction (benchmark/debug; serial reduction only)"
+        "--metrics-json",
+        opts.metrics_json,
+        "Write machine-readable run info under run_info/ in the output directory"
     );
 
     try {
@@ -444,7 +445,7 @@ int main(int argc, char** argv) {
     filesystem::path game_information_dir = output_dir_path / kGameInformationSubdir;
 
     // optionally we will try to load the flat regret data, then use it to build bucketed regret data
-    optional<StrategyRegretMap<HollowMCCFR::SKey>> loaded_regret_data;
+    optional<StrategyRegretMap<SKey>> loaded_regret_data;
     size_t latest_snapshot_idx = 0;
     GameInfo game_info;
     
@@ -476,7 +477,7 @@ int main(int argc, char** argv) {
         
         ifstream regret_in(latest_snapshot_path, ios::binary);
         loaded_regret_data =
-            SerializationUtils::deserializeStrategyRegretMap<HollowMCCFR::SKey>(regret_in);
+            SerializationUtils::deserializeStrategyRegretMap<SKey>(regret_in);
 
         cout << "Loaded regret checkpoint " << latest_snapshot_path;
         cout << " (" << loaded_regret_data->size() << " infosets);";
@@ -650,6 +651,11 @@ int main(int argc, char** argv) {
     auto canon_cache = precomputeCanonCache(deal_ranges, flop_vec);
     auto equity_cache = precomputeEquityCache(deal_ranges, flop_vec);
 
+    const uint64_t master_seed = opts.seed.value_or(random_device{}());
+    cout << "Master seed: " << master_seed << endl;
+    cout << "Samples per worker per sync: " << opts.samples_per_sync << endl;
+    cout << "Merge groups: " << opts.merge_groups << endl;
+    
     string sep_line = string(112, '-');
     cout << sep_line << endl;
     cout << setw(10) << "Card deals"
@@ -674,9 +680,6 @@ int main(int argc, char** argv) {
         bucketed_cfr_store->importFlatRegretMap(std::move(*loaded_regret_data));
     }
 
-    const uint64_t master_seed = opts.seed.value_or(random_device{}());
-    cout << "Master seed: " << master_seed << endl;
-
     ParallelHollowMCCFR parallel_mccfr(
         hollow_root,
         bucketed_cfr_store,
@@ -684,13 +687,9 @@ int main(int argc, char** argv) {
         flop_vec,
         cluster_keys,
         equity_cache,
-        master_seed
+        master_seed,
+        opts.merge_groups
     );
-    parallel_mccfr.setSamplesPerWorkerPerSync(opts.samples_per_sync);
-    parallel_mccfr.setNReductionShards(opts.reduction_shards);
-    parallel_mccfr.setTrackRecordsPerActionId(opts.track_records_per_action_id);
-    cout << "Samples per worker per sync: " << opts.samples_per_sync << endl;
-    cout << "Reduction shards: " << opts.reduction_shards << endl;
 
     size_t n_runs_per_step = 
         opts.save_every > 0 ? opts.save_every : opts.n_iterations;
@@ -708,7 +707,12 @@ int main(int argc, char** argv) {
         size_t n_runs_this_step = min(n_runs_per_step, opts.n_iterations - run_count);
         
         const auto run_t0 = chrono::steady_clock::now();
-        parallel_mccfr.run(n_runs_this_step, opts.mp);
+
+        // ====================================================================
+        // main training call
+        // ====================================================================
+        parallel_mccfr.run(n_runs_this_step, opts.samples_per_sync, opts.mp);
+        
         const auto run_t1 = chrono::steady_clock::now();
         training_run_only_sec += chrono::duration<double>(run_t1 - run_t0).count();
         
@@ -754,50 +758,59 @@ int main(int argc, char** argv) {
     cout << log_utils::formatDouble(training_run_only_sec, 3) << " s" << endl;
 
     const ParallelHollowMCCFR::Stats& train_stats = parallel_mccfr.stats();
-    cout << "  traversal wall in ";
-    cout << log_utils::formatDouble(train_stats.traversal_wall_time_s, 3) << " s" << endl;
-    cout << "  traversal busy in ";
-    cout << log_utils::formatDouble(train_stats.traversal_busy_time_s, 3) << " s" << endl;
+    size_t target_traversals = parallel_mccfr.targetTraversalsExecuted();
+    cout << "  run wall time: ";
+    cout << log_utils::formatDouble(train_stats.run_wall_time_s, 3) << " s" << endl;
+    cout << "  traversal phase wall time: ";
+    cout << log_utils::formatDouble(train_stats.traversal_phase_wall_time_s, 3) << " s" << endl;
     cout << "  reduction wall in ";
     cout << log_utils::formatDouble(train_stats.reduction_wall_time_s, 3) << " s" << endl;
-    cout << "  synchronization wall in ";
-    cout << log_utils::formatDouble(train_stats.synchronization_wall_time_s, 3) << " s" << endl;
+    if (train_stats.run_wall_time_s > 0.0) {
+        cout << "  target traversals per second ";
+        cout << log_utils::formatDouble(
+            double(target_traversals) / train_stats.run_wall_time_s,
+            0
+        ) << endl;
+    }
 
-    double phase_total_s = train_stats.traversal_wall_time_s
-        + train_stats.reduction_wall_time_s
-        + train_stats.synchronization_wall_time_s;
+    double phase_total_s = train_stats.traversal_phase_wall_time_s
+        + train_stats.reduction_wall_time_s;
     if (phase_total_s > 0.0) {
         cout << "  reduction share ";
         cout << log_utils::formatDouble(
             100.0 * train_stats.reduction_wall_time_s / phase_total_s, 1
         ) << "%" << endl;
-        cout << "  synchronization share ";
-        cout << log_utils::formatDouble(
-            100.0 * train_stats.synchronization_wall_time_s / phase_total_s, 1
-        ) << "%" << endl;
     }
 
     if (training_run_only_sec > 0.0) {
-        cout << "  run() phase sum (trav+red+sync) ";
+        cout << "  run() phase sum (traversal+reduction) ";
         cout << log_utils::formatDouble(phase_total_s, 3) << " s" << endl;
     }
 
-    size_t n_threads_report = opts.mp ? omp_get_max_threads() : 1;
-    if (train_stats.traversal_wall_time_s > 0.0 && n_threads_report > 0) {
+    size_t n_threads_report = train_stats.n_run_threads > 0
+        ? train_stats.n_run_threads
+        : (opts.mp ? omp_get_max_threads() : 1);
+    if (train_stats.traversal_busy_time_s > 0.0
+        && train_stats.traversal_phase_wall_time_s > 0.0
+        && n_threads_report > 0) {
+        cout << "  worker busy sum in ";
+        cout << log_utils::formatDouble(train_stats.traversal_busy_time_s, 3) << " s" << endl;
+        double aggregate_idle_wait_s =
+            n_threads_report * train_stats.traversal_phase_wall_time_s
+            - train_stats.traversal_busy_time_s;
+        cout << "  aggregate idle/wait in traversal phase ";
+        cout << log_utils::formatDouble(max(0.0, aggregate_idle_wait_s), 3) << " s" << endl;
         cout << "  parallel efficiency ";
         cout << log_utils::formatDouble(
             100.0 * train_stats.traversal_busy_time_s
-                / (train_stats.traversal_wall_time_s * n_threads_report),
+                / (train_stats.traversal_phase_wall_time_s * n_threads_report),
             1
         ) << "%" << endl;
     }
 
     if (train_stats.cycles > 0) {
         cout << "Synchronization cycles: "
-             << log_utils::formatLongInt(train_stats.cycles)
-             << " (partial "
-             << log_utils::formatLongInt(train_stats.partial_cycles)
-             << ")" << endl;
+             << log_utils::formatLongInt(train_stats.cycles) << endl;
         cout << "Average deals per cycle: "
              << log_utils::formatDouble(
                  double(train_stats.deals_executed) / double(train_stats.cycles), 2
@@ -816,13 +829,13 @@ int main(int argc, char** argv) {
         size_t peak_records = 0;
         size_t peak_capacity = 0;
         size_t growth_events = 0;
-        for (const WorkerRecordPoolStats& worker_stats :
+        for (const UpdateRecordPoolStats& worker_stats :
              train_stats.worker_record_pool_stats) {
             peak_records = max(peak_records, worker_stats.peak_record_count);
             peak_capacity = max(peak_capacity, worker_stats.peak_record_capacity);
             growth_events += worker_stats.growth_events;
         }
-        cout << "Peak worker record count: "
+        cout << "Peak worker records per sync batch: "
              << log_utils::formatLongInt(peak_records) << endl;
         cout << "Peak worker record capacity: "
              << log_utils::formatLongInt(peak_capacity) << endl;
@@ -834,8 +847,24 @@ int main(int argc, char** argv) {
          << log_utils::formatLongInt(train_stats.deals_executed)
          << endl;
     cout << "Target traversals executed: "
-         << log_utils::formatLongInt(train_stats.target_traversals_executed)
+         << log_utils::formatLongInt(target_traversals)
          << endl;
+
+    if (opts.metrics_json) {
+        ParallelMCCFRRunInfo{
+            .main_loop_s = main_loop_sec,
+            .training_run_only_s = training_run_only_sec,
+            .target_traversals_executed = target_traversals,
+            .deals_requested = size_t(opts.n_iterations),
+            .threads_requested = size_t(opts.mp ? omp_get_max_threads() : 1),
+            .mp = opts.mp,
+            .samples_per_sync = opts.samples_per_sync,
+            .merge_groups = opts.merge_groups,
+            .seed = opts.seed,
+            .equity_data_dir = opts.equity_data_dir,
+            .stats = train_stats,
+        }.toJson(output_dir_path);
+    }
 
     cout << "Done.\n";
     return 0;

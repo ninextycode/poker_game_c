@@ -1,7 +1,5 @@
 """Navigate a hollow-game `RoundNode`, build `ClusterInfosetKey`, and read CFR strategies from checkpoints."""
 
-from __future__ import annotations
-
 import logging
 import time
 from dataclasses import dataclass
