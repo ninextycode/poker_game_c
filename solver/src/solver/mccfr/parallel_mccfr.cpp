@@ -160,9 +160,7 @@ void ParallelHollowMCCFR::run(
     size_t n_requested_threads = parallel ? omp_get_max_threads() : 1;
 
     size_t n_preflop_hands = preflop_hands_.joint_hands.size();
-    // action_buckets_ is sized at registry build and must not resize during run().
-    assert(cfr_data_->actionBuckets().size() == cfr_data_->registry().size());
-
+    
     workers_.reserve(n_requested_threads);
     while (workers_.size() < n_requested_threads) {
         workers_.push_back(makeWorker(
@@ -626,13 +624,17 @@ void ParallelHollowMCCFRWorker::initializeFrameKeyAndStrategy(TraversalFrame& fr
     span<const double> regret_values = cfr_data_->findRegretValues(
         frame.action_key_id, frame.cards_key_id
     );
-    if (regret_values.size() > 0) {
-        strategy_utils::normalizeStrategy(regret_values, frame.strategy);
-    } else {
-        // frame.strategy is already allocated
-        // we need to assign a uniform strategy to it
-        strategy_utils::assignUniformStrategy(frame.strategy);
-    }
+
+    // with new pre-allocated infoset storage, regret_values are always present
+    strategy_utils::normalizeStrategy(regret_values, frame.strategy);
+    
+    // if (regret_values.size() > 0) {
+    //     strategy_utils::normalizeStrategy(regret_values, frame.strategy);
+    // } else {
+    //     // frame.strategy is already allocated
+    //     // we need to assign a uniform strategy to it
+    //     strategy_utils::assignUniformStrategy(frame.strategy);
+    // }
 }
 
 

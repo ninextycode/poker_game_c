@@ -16,7 +16,7 @@ HeadsUpPlayerEquityLookup::HeadsUpPlayerEquityLookup(
 
 double HeadsUpPlayerEquityLookup::getEquity(
     int equity_player_seat,
-    span<const int> pot_player_seats
+    span<const int> /* pot_player_seats - unused */
 ) const {
     if (equity_player_seat == first_seat_) {
         return first_player_equity_;

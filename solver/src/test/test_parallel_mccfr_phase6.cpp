@@ -331,7 +331,7 @@ TEST(ParallelHollowMCCFRReductionTest, GroupedReductionMatchesSerialForSameRecor
     ParallelHollowMCCFR serial_solver = makeSolver(2);
     serial_solver.run(1, 1, false);
     BucketedCFRData& serial_data = ParallelHollowMCCFR::TestAccess::cfrData(serial_solver);
-    serial_data = BucketedCFRData(serial_data.registry());
+    serial_data = serial_data.sameLayoutEmpty();
     ParallelHollowMCCFR::TestAccess::loadWorkerRecords(
         ParallelHollowMCCFR::TestAccess::workers(serial_solver)[0],
         records
@@ -343,7 +343,7 @@ TEST(ParallelHollowMCCFRReductionTest, GroupedReductionMatchesSerialForSameRecor
     ParallelHollowMCCFR grouped_solver = makeSolver(3, 4);
     grouped_solver.run(1, 1, false);
     BucketedCFRData& grouped_data = ParallelHollowMCCFR::TestAccess::cfrData(grouped_solver);
-    grouped_data = BucketedCFRData(grouped_data.registry());
+    grouped_data = grouped_data.sameLayoutEmpty();
     auto& grouped_worker = ParallelHollowMCCFR::TestAccess::workers(grouped_solver)[0];
     ParallelHollowMCCFR::TestAccess::loadWorkerRecords(grouped_worker, records);
     ParallelHollowMCCFR::TestAccess::resetStats(grouped_solver);
@@ -417,14 +417,14 @@ TEST(ParallelHollowMCCFRReductionTest, SerialAndGroupedStatsMatchForSameRecords)
     ParallelHollowMCCFR serial_solver = makeSolver(10, 0);
     serial_solver.run(1, 1, false);
     ParallelHollowMCCFR::TestAccess::cfrData(serial_solver) =
-        BucketedCFRData(ParallelHollowMCCFR::TestAccess::cfrData(serial_solver).registry());
+        ParallelHollowMCCFR::TestAccess::cfrData(serial_solver).sameLayoutEmpty();
     ParallelHollowMCCFR::Stats serial_stats =
         reduceLoadedRecords(serial_solver, false);
 
     ParallelHollowMCCFR grouped_solver = makeSolver(11, 4);
     grouped_solver.run(1, 1, false);
     ParallelHollowMCCFR::TestAccess::cfrData(grouped_solver) =
-        BucketedCFRData(ParallelHollowMCCFR::TestAccess::cfrData(grouped_solver).registry());
+        ParallelHollowMCCFR::TestAccess::cfrData(grouped_solver).sameLayoutEmpty();
     ParallelHollowMCCFR::Stats grouped_stats =
         reduceLoadedRecords(grouped_solver, true);
 
@@ -502,7 +502,7 @@ TEST(ParallelHollowMCCFRReductionTest, MergeGroupCountsAboveAndBelowThreadCount)
         ParallelHollowMCCFR solver = makeSolver(14, n_merge_groups);
         solver.run(1, 1, false);
         ParallelHollowMCCFR::TestAccess::cfrData(solver) =
-            BucketedCFRData(ParallelHollowMCCFR::TestAccess::cfrData(solver).registry());
+            ParallelHollowMCCFR::TestAccess::cfrData(solver).sameLayoutEmpty();
         ParallelHollowMCCFR::TestAccess::loadWorkerRecords(
             ParallelHollowMCCFR::TestAccess::workers(solver)[0],
             records
@@ -579,7 +579,7 @@ TEST(ParallelHollowMCCFRReductionTest, Multiuint32_tMultiWorkerGroupedMatchesSer
         ParallelHollowMCCFR solver = makeMultiActionSolver(seed, n_merge_groups);
         solver.run(1, 1, /*parallel=*/true);
         ParallelHollowMCCFR::TestAccess::cfrData(solver) =
-            BucketedCFRData(ParallelHollowMCCFR::TestAccess::cfrData(solver).registry());
+            ParallelHollowMCCFR::TestAccess::cfrData(solver).sameLayoutEmpty();
         ParallelHollowMCCFR::TestAccess::loadWorkerRecords(
             ParallelHollowMCCFR::TestAccess::workers(solver)[0],
             worker0_records

@@ -133,8 +133,8 @@ RegretMetrics getRegretMetrics(const BucketedCFRData& cfr_data) {
     bool have_regret = false;
 
     for (const ActionBucket& bucket : cfr_data.actionBuckets()) {
-        for (auto r_it = bucket.cbegin_r(); r_it != bucket.cend_r(); ++r_it) {
-            const span<const double> regret_values = *r_it;
+        for (uint32_t cards_key_id = 0; cards_key_id < bucket.numCardsKeys(); ++cards_key_id) {
+            span<const double> regret_values = bucket.getRegretValues(cards_key_id);
 
             for (double r : regret_values) {
                 ++metrics.total_actions;
@@ -622,7 +622,7 @@ int main(int argc, char** argv) {
     canon_cache.reset();
     cluster_map.reset();
 
-    // this will build ActionKeyRegistry inside BucketedCFRData::initialize
+    // the action registry assigns ids to the tree nodes; only export/import read it afterwards
     ActionKeyRegistry key_registry = ActionKeyRegistry::traverseTreeAssignIds(*hollow_root);
     // the registry takes ownership of the cluster key map: cards -> key -> id in one object
     auto cards_registry = make_shared<const CardsKeyRegistry>(
@@ -633,12 +633,13 @@ int main(int argc, char** argv) {
         )
     );
 
-    auto bucketed_cfr_store = make_shared<BucketedCFRData>(
-        BucketedCFRData::initialize(*hollow_root)
-    );
-    if (loaded_regret_data.has_value()) {
-        bucketed_cfr_store->importFlatRegretMap(std::move(*loaded_regret_data));
-    }
+    auto bucketed_cfr_store = loaded_regret_data.has_value()
+        ? make_shared<BucketedCFRData>(
+            BucketedCFRData::importFlatRegretMap(
+                std::move(*loaded_regret_data), key_registry, *cards_registry
+            )
+        )
+        : make_shared<BucketedCFRData>(key_registry, *cards_registry);
 
     ParallelHollowMCCFR parallel_mccfr(
         hollow_root,
@@ -683,7 +684,7 @@ int main(int argc, char** argv) {
         saveRegretData(
             strategy_dir,
             global_run_count,
-            bucketed_cfr_store->buildFlatRegretMap()
+            bucketed_cfr_store->buildFlatRegretMap(key_registry, *cards_registry)
         );
     
         auto now = chrono::steady_clock::now();

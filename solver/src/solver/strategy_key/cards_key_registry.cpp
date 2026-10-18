@@ -68,7 +68,7 @@ CardsKeyIdsByStages CardsKeyRegistry::getCardsKeyIds(
     ids.fill(INVALID_ID);
     for (Stage s = first_stage; s <= last_stage; s = Stage(s + 1)) {
         const optional<CardsClusterKey>& key = keys.at(s);
-        ids[s] = stage_registries[s].getCardsKeyId(key->value());
+        ids[s] = stage_registries[s].getCardsKeyId(key.value());
     }
     return ids;
 }

@@ -13,7 +13,7 @@ constexpr uint32_t kSerializedKeyBytes = uint32_t(sizeof(__uint128_t));
 }  // namespace
 
 ActionBucket::ActionBucket(
-    size_t n_action_options, size_t n_cards_keys
+    size_t n_cards_keys, size_t n_action_options
 ) :
     n_action_options_(n_action_options),
     n_cards_keys_(n_cards_keys),
@@ -23,19 +23,24 @@ ActionBucket::ActionBucket(
 {
 }
 
+pair<size_t, size_t> ActionBucket::slotRange(
+    uint32_t cards_key_id, const char* where
+) const {
+    size_t start = size_t(cards_key_id) * n_action_options_;
+    size_t end = start + n_action_options_;
+    if (end > data_size_) { throw out_of_range(where); }
+    return {start, end};
+}
+
 span<const double> ActionBucket::getRegretValues(uint32_t cards_key_id) const {
-    size_t start = cards_key_id * n_action_options_;
-    size_t end = cards_key_id * (n_action_options_ + 1);
-    if (end >= data_size_) { throw std::out_of_range("ActoinBucker::getRegretValues"); }
+    auto [start, end] = slotRange(cards_key_id, "ActionBucket::getRegretValues");
     const double* rv_data = regret_values_.data();
     return span<const double>(rv_data + start, rv_data + end);
 }
 
 
 span<const double> ActionBucket::getCumStratNotNormValues(uint32_t cards_key_id) const {
-    size_t start = cards_key_id * n_action_options_;
-    size_t end = cards_key_id * (n_action_options_ + 1);
-    if (end >= data_size_) { throw std::out_of_range("ActoinBucker::getCumStratNotNormValues"); }
+    auto [start, end] = slotRange(cards_key_id, "ActionBucket::getCumStratNotNormValues");
     const double* csnn_data = cum_strat_not_norm_.data();
     return span<const double>(csnn_data + start, csnn_data + end);
 }
@@ -52,18 +57,40 @@ void ActionBucket::accumulateData(
     }
     #endif
 
-    size_t start = cards_key_id * n_action_options_;
-    size_t end = cards_key_id * (n_action_options_ + 1);
-    if (end >= data_size_) {
-        throw std::out_of_range("ActionBucket::accumulateData");
-    }
+    auto [start, end] = slotRange(cards_key_id, "ActionBucket::accumulateData");
 
     size_t slab_idx = 0;
     for (size_t i = 0; i < n_action_options_; i++) {
         slab_idx = start + i;
+        // CFR+ regret sums are floored at zero
         regret_values_[slab_idx] = max(0.0, regret_values_[slab_idx] + regret_values_delta[i]);
         cum_strat_not_norm_[slab_idx] += cum_strat_delta[i];
     }
+}
+
+void ActionBucket::setData(
+    uint32_t cards_key_id,
+    span<const double> regret_values,
+    span<const double> cum_strat
+) {
+    if (regret_values.size() != n_action_options_ ||
+        cum_strat.size() != n_action_options_) {
+        throw invalid_argument("ActionBucket::setData: shape mismatch");
+    }
+
+    auto [start, end] = slotRange(cards_key_id, "ActionBucket::setData");
+    copy(regret_values.begin(), regret_values.end(), regret_values_.begin() + start);
+    copy(cum_strat.begin(), cum_strat.end(), cum_strat_not_norm_.begin() + start);
+}
+
+bool ActionBucket::isSlotZero(uint32_t cards_key_id) const {
+    auto [start, end] = slotRange(cards_key_id, "ActionBucket::isSlotZero");
+    for (size_t i = start; i < end; i++) {
+        if (regret_values_[i] != 0.0 || cum_strat_not_norm_[i] != 0.0) {
+            return false;
+        }
+    }
+    return true;
 }
 
 

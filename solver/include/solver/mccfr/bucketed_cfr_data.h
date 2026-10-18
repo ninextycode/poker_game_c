@@ -2,19 +2,16 @@
 
 #include "solver/mccfr/action_bucket.h"
 #include "solver/mccfr/cfr_data.h"
-#include "solver/round_cards/cards_data_interface.h"
-#include "solver/round_cards/hand_range.h"
-#include "solver/straregy_key/action_key_registry.h"
-#include "solver/straregy_key/cards_cluster_key.h"
-
-#include <cstddef>
-#include <vector>
 #include "solver/mccfr/hollow_mccfr_define.h"
+#include "solver/straregy_key/action_key_registry.h"
 #include "solver/straregy_key/cards_key_registry.h"
 
-using namespace std;
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <vector>
 
-class HollowActionNode;
+using namespace std;
 
 namespace hollow_mccfr {
 
@@ -22,49 +19,65 @@ struct UpdateRecord;
 
 class BucketedCFRData {
     /*
-    * This class is used to store the regret data 
-    * Each distinct action corresponds to a separate bucket
-    * Each bucket is a map from CardsClusterKey to RegretData
-    * This way single entry corresponds to a single action and a single CardsClusterKey
+    * This class is used to store the regret data
+    * Each distinct action history corresponds to a separate bucket, indexed by action key id
+    * Each bucket is a dense array of slots indexed by cards key id
+    * This way a single slot corresponds to a single action history and a single cards key
+    *
+    * The class holds only the storage and its layout. The registries that give
+    * ids their meaning stay outside: the training loop works on ids alone, and
+    * the export/import paths take the registries as parameters.
     */
 
 public:
-    explicit BucketedCFRData(
-        ActionKeyRegistry&& action_key_registry,
-        vector<optional<CardsKeyRegistryStages>>&& cards_registry
+    // one zero-valued bucket per action key id:
+    // n_action_options from the action registry,
+    // n_cards_keys from the cards registry of the (stage, player) acting there
+    BucketedCFRData(
+        const ActionKeyRegistry& action_key_registry,
+        const CardsKeyRegistry& cards_key_registry
     );
 
-    const ActionKeyRegistry& registry() const { return action_key_registry_; }
+    // same bucket sizes, every slot zero, used for testing
+    BucketedCFRData sameLayoutEmpty() const;
+
     vector<ActionBucket>& actionBuckets() { return action_buckets_; }
     const vector<ActionBucket>& actionBuckets() const { return action_buckets_; }
 
-    // optional<const RegretData*> findRegret(
-    //     uint32_t action_key_id, const CardsClusterKey& cards_key
-    // ) const;
     span<const double> findRegretValues(
         uint32_t action_key_id, uint32_t cards_key_id
     ) const;
 
-    // pair<RegretData&, bool> tryEmplaceRegret(
-    //     uint32_t action_key_id, const CardsClusterKey& cards_key, int n_actions
-    // );
-
     void accumulateUpdateRecord(const UpdateRecord& record);
 
+    // total number of allocated slots across all buckets,
+    // including slots never visited during training
     size_t numInfosets() const;
+    // number of slots with at least one non-zero value
+    size_t numNonZeroInfosets() const;
 
-    StrategyRegretMap<SKey> buildFlatRegretMap() const;
-    void importFlatRegretMap(StrategyRegretMap<SKey>&& regret_data);
+    // Only non-zero slots are exported: a zero slot carries no information
+    // beyond the uniform strategy the solver assumes for it anyway
+    StrategyRegretMap<SKey> buildFlatRegretMap(
+        const ActionKeyRegistry& action_key_registry,
+        const CardsKeyRegistry& cards_key_registry
+    ) const;
+
+    // Build a store from the registries and load a saved map into it.
+    // Every key of the map is resolved against the registries and written
+    // into its slot. A key the registries do not know has no slot and throws:
+    // the loaded strategy must have been trained on a key set the current
+    // ranges and cluster map enumerate.
+    static BucketedCFRData importFlatRegretMap(
+        StrategyRegretMap<SKey>&& regret_data,
+        const ActionKeyRegistry& action_key_registry,
+        const CardsKeyRegistry& cards_key_registry
+    );
 
 private:
-    // TODO ActionKeyRegistry is needed 
-    // for allocation of action buckets and to generate buildFlatRegretMap
-    // action_key_id already lives as a field of the hollow node 
-    // alternative approach - keep registries outside, pass them to buildFlatRegretMap and to constructor
-    // dont move them into the class
-    // cards key id can be preallocated inside the mccfr loop
-    ActionKeyRegistry action_key_registry_; 
-    CardsKeyRegistry cards_key_registry_;
+    // no buckets, used by sameLayoutEmpty
+    BucketedCFRData() = default;
+
     vector<ActionBucket> action_buckets_;
 };
 

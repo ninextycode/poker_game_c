@@ -10,9 +10,18 @@ using namespace std;
 
 
 class ActionBucket {
+/*
+    Dense storage for one action history key
+    Flat storage, indexed by cards key id values
+    Each slot holds n_action_options regrets and cumulative strategy values.
+    The slot set is fixed at construction, ids are [0, n_cards_keys).
+*/
 public:
-    ActionBucket(size_t n_action_options, size_t n_cards_keys);
-    
+    ActionBucket(size_t n_cards_keys, size_t n_action_options);
+
+    size_t numActionOptions() const { return n_action_options_; }
+    size_t numCardsKeys() const { return n_cards_keys_; }
+
     // throw exception on an invalid cards key id
     span<const double> getRegretValues(uint32_t cards_key_id) const;
     span<const double> getCumStratNotNormValues(uint32_t cards_key_id) const;
@@ -21,8 +30,21 @@ public:
         span<const double> regret_values_delta,
         span<const double> cum_strat_delta
     );
+    // overwrite a slot, used when loading a saved strategy
+    void setData(
+        uint32_t cards_key_id,
+        span<const double> regret_values,
+        span<const double> cum_strat
+    );
+
+    // true when every value of the slot is zero: never visited,
+    // or visited without any effect on the strategy
+    bool isSlotZero(uint32_t cards_key_id) const;
 
 private:
+    // [start, end) of the slot in both slabs, throw on an invalid id
+    pair<size_t, size_t> slotRange(uint32_t cards_key_id, const char* where) const;
+
     size_t n_action_options_;
     size_t n_cards_keys_;
     size_t data_size_;
