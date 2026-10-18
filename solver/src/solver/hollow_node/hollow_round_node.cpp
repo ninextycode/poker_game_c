@@ -1,9 +1,40 @@
 #include "solver/hollow_node/hollow_round_node.h"
 #include "solver/serialization/binary_utils.h"
 #include <algorithm>
+#include <iostream>
 #include <ranges>
 #include <stdexcept>
 #include <unordered_map>
+
+
+void validateHollowTree(const HollowRoundNode& root) {
+    if (root.isTerminal()) {
+        cerr << "Warning: validateHollowTree: root is terminal" << endl;
+    }
+
+    vector<const HollowActionNode*> stack;
+    stack.push_back(static_cast<const HollowActionNode*>(&root));
+
+    while (!stack.empty()) {
+        const HollowActionNode* node = stack.back();
+        stack.pop_back();
+
+        if (node->getNChildren() == 0) {
+            throw logic_error(
+                "validateHollowTree: action node at stage " +
+                to_string(int(node->getCurrentStage())) + ", player " +
+                to_string(node->getCurrentPlayer()) + " has no children"
+            );
+        }
+
+        for (const shared_ptr<HollowRoundNode>& child : node->getChildren()) {
+            if (!child->isTerminal()) {
+                stack.push_back(static_cast<const HollowActionNode*>(child.get()));
+            }
+        }
+    }
+}
+
 
 DeserializeData HollowRoundNode::deserialize(
     const vector<byte>& buf,
@@ -83,6 +114,10 @@ const vector<shared_ptr<HollowRoundNode>>& HollowActionNode::getChildren() const
 
 const vector<int>& HollowActionNode::getChildrenActions() const {
     return children_actions_;
+}
+
+size_t HollowActionNode::getNChildren() const {
+    return children_.size();
 }
 
 shared_ptr<HollowRoundNode> HollowActionNode::getChildByAction(int action) const {

@@ -204,8 +204,8 @@ CubeIndexing::CubeIndexing(
         it.advance();
     }
 
-    const size_t collision_cells = cube_size_ - alive_data_idxs_.size();
-    const double collision_pct = 100.0 * double(collision_cells) / double(cube_size_);
+    // const size_t collision_cells = cube_size_ - alive_data_idxs_.size();
+    // const double collision_pct = 100.0 * double(collision_cells) / double(cube_size_);
     // cout << "CubeIndexing: " << collision_cells << " / " << cube_size_
     //      << " cube cells are between-hand collisions (" << collision_pct << "%)"
     //      << endl;

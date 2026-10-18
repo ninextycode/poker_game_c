@@ -98,15 +98,7 @@ ParallelHollowMCCFRWorker ParallelHollowMCCFR::makeWorker(
 
 void ParallelHollowMCCFR::accumulateUpdateRecords(span<const UpdateRecord> records) {
     for (const UpdateRecord& record : records) {
-        const StrategyDelta& update = record.update;
-        auto [regret_data, _] = cfr_data_->tryEmplaceRegret(
-            record.action_key_id,
-            record.cards_key,
-            int(update.regret_delta.size())
-        );
-
-        regret_data.accumulateRegretDelta(update.regret_delta);
-        regret_data.accumulateStrategyDelta(update.cumulative_strategy_delta);
+        cfr_data_->accumulateUpdateRecord(record);
     }
 }
 
@@ -625,16 +617,19 @@ void ParallelHollowMCCFRWorker::initializeOpponentFrame(TraversalFrame& frame) {
 void ParallelHollowMCCFRWorker::initializeFrameKeyAndStrategy(TraversalFrame& frame) {
     const auto* action_node = frame.castActionNode();
     Stage stage = action_node->getCurrentStage();
-    frame.action_key_id = action_node->getActionKeyId();
+    frame.action_key_id = action_node->getuint32_t();
     frame.cards_key = &cardsKeyForPlayerStage(action_node->getCurrentPlayer(), stage);
 
     size_t n_actions = action_node->getChildren().size();
     allocateFrameChildData(frame, n_actions);
-    if (optional<const RegretData*> regret = cfr_data_->findRegret(
-            frame.action_key_id, *frame.cards_key
-        )) {
-        strategy_utils::normalizeStrategy((*regret)->getRegretSum(), frame.strategy);
+    span<const double> regret_values = cfr_data_->findRegretValues(
+        frame.action_key_id, *frame.cards_key
+    );
+    if (regret_values.size() > 0) {
+        strategy_utils::normalizeStrategy(regret_values, frame.strategy);
     } else {
+        // frame.strategy is already allocated
+        // we need to assign a uniform strategy to it
         strategy_utils::assignUniformStrategy(frame.strategy);
     }
 }
@@ -735,7 +730,9 @@ void ParallelHollowMCCFRWorker::finalizeActivePlayerFrame(TraversalFrame& frame)
     // weight = active_player_reach_probability
     double cumstrat_weight = frame.active_player_reach_probability;
     for (size_t i = 0; i < n_actions; i++) {
-        record.update.cumulative_strategy_delta[i] = frame.strategy[i] * cumstrat_weight;
+        // frame.strategy is sigma^t - strategy at iteration t before the update
+        record.update.cumulative_strategy_delta[i] = \
+            frame.strategy[i] * cumstrat_weight;
     }
 
     // node value is needed for the instant regret and for the parent node
@@ -769,7 +766,7 @@ void ParallelHollowMCCFRWorker::pushLastRecordMergeGroupIndex() {
 
 
 UpdateRecord& ParallelHollowMCCFRWorker::getNextUpdateRecordEntry(
-    ActionKeyId action_key_id, CardsClusterKey cards_key, size_t n_actions
+    uint32_t action_key_id, CardsClusterKey cards_key, size_t n_actions
 ) {
     // increase the size of the update records stack if needed
     // bump n_update_records_, return the new un-filled record

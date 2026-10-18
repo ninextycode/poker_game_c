@@ -193,11 +193,12 @@ vector<double> MatchupStrategiesRanged::computeEV_Decision(
     const auto& children = decision_node->getChildren();
     vector<double> evs(n_players_, 0.0);
     for (size_t a_i = 0; a_i < legal_actions.size(); ++a_i) {
+        if (p_actions[a_i] == 0.0) { continue; }
+
         shared_ptr<mc::MixedCardsRoundNode> child = children[a_i];
 
-        vector<double> p_action_given_hand = p_actions_given_hands[a_i];
         JointHandRange child_range = players_range;
-        child_range.updateGivenAction(player_index, p_action_given_hand);
+        child_range.updateGivenAction(player_index, p_actions_given_hands[a_i]);
 
         vector<double> child_ev = dfsEvaluate(child, child_range);
         compute_utils::accumulate(evs, child_ev, p_actions[a_i]);
@@ -388,6 +389,9 @@ void MatchupStrategiesRanged::traverseBfs_Decision(
 
     for (size_t a_i = 0; a_i < legal_actions.size(); ++a_i) {
         double prob = p_actions[a_i];
+
+        if (prob == 0.0) { continue; }
+
         shared_ptr<mc::MixedCardsRoundNode> child = children[a_i];
         JointHandRange child_range;
 

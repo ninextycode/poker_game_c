@@ -85,8 +85,12 @@ struct GameInfo {
 
 
 namespace game_info_utils {
+    /// Blinds only: counts the small/big blind of seats 0/1 when they are absent from `hand_data`.
     double blindValueDeadPlayers(const GameInfo& g);
-    
+
+    /// Total dead money (bb) in the pot at `root`: everything contributed by seats that are absent
+    double deadPlayersMoneyBb(const GameInfo& g, const RoundNode& root);
+
     double getStartingStackBb(const GameInfo& g);
     shared_ptr<const RoundNode> buildRootRoundNode(
         const GameInfo& g,

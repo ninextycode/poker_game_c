@@ -80,6 +80,7 @@ public:
 
 
     // this funciton has a default implementation
+    // implementation is based on the CardsClusterKey structure
     virtual KeysByStages getClusterCardsKeys(
         const Hand& hand,
         span<const uint8_t> community_cards,

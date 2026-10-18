@@ -5,7 +5,7 @@
 
 ClusterStrategyInterface::ClusterStrategyInterface(
     CumulativeStrategyMap<SKey>&& strategy_map,
-    shared_ptr<mc::CardsClusterKeyMap> cluster_cards_keys_map
+    shared_ptr<ICardsClusterKeyMap> cluster_cards_keys_map
 ) :
     strategy_map_(std::move(strategy_map)),
     cluster_cards_keys_map_(std::move(cluster_cards_keys_map))

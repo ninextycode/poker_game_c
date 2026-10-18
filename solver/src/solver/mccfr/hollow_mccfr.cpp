@@ -140,9 +140,6 @@ void HollowMCCFR::PlayerMCCFR::processPlayerNode() {
     } else {
         // The main MCCFR compute code
 
-        // Accumulate the played strategy (sigma^t) before updating regrets,
-        // otherwise accumulateStrategy would derive sigma^{t+1} from the new regret sums.
-
         // What CFR is supposed to accumulate?
         // At iteration t, CFR:
         // - Computes the current strategy σ^t from regret sums R^t
@@ -153,12 +150,18 @@ void HollowMCCFR::PlayerMCCFR::processPlayerNode() {
         // what was actually played this iteration — sigma^t 
         // not the strategy you get after applying this iteration’s regret update
 
+
+        // Accumulate the played strategy (sigma^t) before updating regrets,
+        // otherwise accumulateStrategy would derive sigma^{t+1} from the new regret sums.
+
         vector<double> strategy_delta(strategy.size());
         for (size_t i = 0; i < strategy.size(); i++) {
             strategy_delta[i] =
                 strategy[i] * node_data.active_player_reach_probability;
         }
         regret_data.accumulateStrategyDelta(strategy_delta);
+
+        // ====================================================================
 
         double node_value = 0;
         const vector<double>& children_values = node_data.children_values;

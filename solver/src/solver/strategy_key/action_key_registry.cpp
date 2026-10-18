@@ -3,19 +3,20 @@
 
 #include <stdexcept>
 
-ActionKeyId ActionKeyRegistry::getOrAddActionKeyId(const ActionHistoryKey& key) {
+uint32_t ActionKeyRegistry::getOrAdduint32_t(const ActionHistoryKey& key, size_t n_children) {
     auto it = action_key_ids_.find(key);
     if (it != action_key_ids_.end()) {
         return it->second;
     }
 
-    ActionKeyId id = ActionKeyId(action_keys_.size());
+    uint32_t id = uint32_t(action_keys_.size());
     action_keys_.push_back(key);
+    n_children_.push_back(n_children);
     action_key_ids_.emplace(action_keys_.back(), id);
     return id;
 }
 
-ActionKeyId ActionKeyRegistry::getActionKeyId(const ActionHistoryKey& key) const {
+uint32_t ActionKeyRegistry::getActionKeyId(const ActionHistoryKey& key) const {
     auto it = action_key_ids_.find(key);
     if (it == action_key_ids_.end()) {
         throw invalid_argument("ActionKeyRegistry::getActionKeyId: unknown action key");
@@ -23,11 +24,19 @@ ActionKeyId ActionKeyRegistry::getActionKeyId(const ActionHistoryKey& key) const
     return it->second;
 }
 
-const ActionHistoryKey& ActionKeyRegistry::getActionHistoryKey(ActionKeyId id) const {
+const ActionHistoryKey& ActionKeyRegistry::getActionHistoryKey(uint32_t id) const {
     if (id >= action_keys_.size()) {
         throw out_of_range("ActionKeyRegistry::getActionHistoryKey: invalid action id");
     }
     return action_keys_[id];
+}
+
+size_t ActionKeyRegistry::getNChildren(uint32_t id) const {
+    return n_children_[id];
+}
+
+size_t ActionKeyRegistry::size() const {
+    return action_keys_.size();
 }
 
 ActionKeyRegistry ActionKeyRegistry::traverseTreeAssignIds(HollowActionNode& root) {
@@ -39,7 +48,7 @@ ActionKeyRegistry ActionKeyRegistry::traverseTreeAssignIds(HollowActionNode& roo
         HollowActionNode* node = stack.back();
         stack.pop_back();
 
-        ActionKeyId id = registry.getOrAddActionKeyId(node->getActionKey());
+        uint32_t id = registry.getOrAdduint32_t(node->getActionKey(), node->getNChildren());
         node->setActionKeyId(id);
 
         for (const shared_ptr<HollowRoundNode>& child : node->getChildren()) {

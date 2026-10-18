@@ -47,6 +47,8 @@ inline constexpr Hand Hand::sorted() const {
 inline constexpr array<uint8_t, 2>& Hand::toArray() noexcept { return cards_; }
 inline constexpr const array<uint8_t, 2>& Hand::toArray() const noexcept { return cards_; }
 
+inline constexpr std::span<const uint8_t> Hand::span() const noexcept { return cards_; }
+
 inline constexpr Hand Hand::fromUint16(uint16_t value) {
     return Hand(static_cast<uint8_t>((value >> 8) & 0xFF), static_cast<uint8_t>(value & 0xFF));
 }

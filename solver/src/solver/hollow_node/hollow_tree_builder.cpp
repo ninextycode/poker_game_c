@@ -128,8 +128,9 @@ shared_ptr<HollowActionNode> HollowTreeBuilder::build(
 
             if (pending_decision_nodes.empty()) {
                 // This was the root decision node.
+                validateHollowTree(*hollow_decision);
                 return hollow_decision;
-            } else { 
+            } else {
                 // Otherwise, this decision is a child of the new top.
                 // This is how the child's completion is passed up to the parent.
                 PendingDecisionNode& parent = pending_decision_nodes.back();
@@ -325,6 +326,7 @@ shared_ptr<HollowActionNode> HollowTreeBuilderMP::build(
         }
     }
 
+    validateHollowTree(*root_hollow_node);
     return root_hollow_node;
 }
 

@@ -1,4 +1,5 @@
 #include "solver/exec/bet_rules.h"
+#include "solver/exec/precompute_caches.h"
 #include "solver/exec/postflop_deal_ranges.h"
 #include "solver/game_node/action_id_as_chips_rules.h"
 #include "solver/mccfr/bucketed_cfr_data.h"
@@ -131,11 +132,11 @@ RegretMetrics getRegretMetrics(const BucketedCFRData& cfr_data) {
     double sum_positive = 0.0;
     bool have_regret = false;
 
-    for (const ActionBucketFlatMap& bucket : cfr_data.actionBuckets()) {
-        for (const auto& [_, regret] : bucket) {
-            const vector<double>& regret_sum = regret.getRegretSum();
+    for (const ActionBucket& bucket : cfr_data.actionBuckets()) {
+        for (auto r_it = bucket.cbegin_r(); r_it != bucket.cend_r(); ++r_it) {
+            const span<const double> regret_values = *r_it;
 
-            for (double r : regret_sum) {
+            for (double r : regret_values) {
                 ++metrics.total_actions;
 
                 if (r > 0) {
@@ -368,60 +369,6 @@ void parsePostflopCli(int argc, char** argv, CliOpts& opts) {
             opts.starting_stack_bb = 20.0;  // default
         }
     }    
-}
-
-shared_ptr<SinglePlayerCanonCache> precomputeCanonCache(
-    const vector<optional<HandRange>>& deal_ranges,
-    const vector<uint8_t>& flop_vec
-) {
-    vector<HandRange> alive_ranges;
-    for (const auto& range : deal_ranges) {
-        if (range.has_value()) {
-            alive_ranges.push_back(*range);
-        }
-    }
-
-    auto canon_cache = make_shared<SinglePlayerCanonCache>();
-    const auto t0 = chrono::steady_clock::now();
-    canon_cache->precompute(alive_ranges, flop_vec);
-    const auto t1 = chrono::steady_clock::now();
-    cout << "Canonical cache precomputed in ";
-    cout << log_utils::formatDouble(chrono::duration<double>(t1 - t0).count(), 3);
-    cout << " s" << endl;
-    return canon_cache;
-}
-
-shared_ptr<FirstPlayerEquityCache> precomputeEquityCache(
-    const vector<optional<HandRange>>& deal_ranges,
-    const vector<uint8_t>& flop_vec
-) {
-    vector<int> alive_seats;
-    for (size_t seat = 0; seat < deal_ranges.size(); ++seat) {
-        if (deal_ranges[seat].has_value()) {
-            alive_seats.push_back(int(seat));
-        }
-    }
-    if (alive_seats.size() != 2) {
-        throw runtime_error(
-            "hollow_mccfr_track_postflop: expected exactly two alive player ranges, got "
-            + to_string(alive_seats.size())
-        );
-    }
-
-    auto equity_cache = make_shared<FirstPlayerEquityCache>();
-    const auto t0 = chrono::steady_clock::now();
-    equity_cache->precompute(
-        *deal_ranges[alive_seats[0]],
-        *deal_ranges[alive_seats[1]],
-        flop_vec,
-        Stage::FLOP,
-        Stage::TURN
-    );
-    const auto t1 = chrono::steady_clock::now();
-    cout << "Equity cache precomputed in ";
-    cout << log_utils::formatDouble(chrono::duration<double>(t1 - t0).count(), 3);
-    cout << " s" << endl;
-    return equity_cache;
 }
 
 } // namespace
@@ -675,7 +622,17 @@ int main(int argc, char** argv) {
     canon_cache.reset();
     cluster_map.reset();
 
-    auto bucketed_cfr_store = make_shared<BucketedCFRData>(BucketedCFRData::forTree(*hollow_root));
+    // this will build ActionKeyRegistry inside BucketedCFRData::initialize
+    ActionKeyRegistry key_registry = ActionKeyRegistry::traverseTreeAssignIds(*hollow_root);
+    CardsKeyRegistry cards_registry = CardsKeyRegistry::buildRegistry(
+        deal_ranges,
+        cluster_keys,
+        flop_vec
+    );
+
+    auto bucketed_cfr_store = make_shared<BucketedCFRData>(
+        BucketedCFRData::initialize(*hollow_root)
+    );
     if (loaded_regret_data.has_value()) {
         bucketed_cfr_store->importFlatRegretMap(std::move(*loaded_regret_data));
     }

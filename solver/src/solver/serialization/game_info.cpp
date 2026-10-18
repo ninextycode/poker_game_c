@@ -516,6 +516,25 @@ double game_info_utils::blindValueDeadPlayers(const GameInfo& g) {
 }
 
 
+double game_info_utils::deadPlayersMoneyBb(const GameInfo& g, const RoundNode& root) {
+    const vector<double> bets_bb = root.getRoundView().getPlayerBetsBBTotal();
+    if (int(bets_bb.size()) != g.num_players) {
+        throw runtime_error(
+            "game_info_utils::deadPlayersMoneyBb: root node has " + to_string(bets_bb.size())
+            + " seats, game_info has " + to_string(g.num_players)
+        );
+    }
+
+    double dead_money_bb = 0.0;
+    for (int seat = 0; seat < g.num_players; ++seat) {
+        if (!g.hand_data.contains(seat)) {
+            dead_money_bb += bets_bb[seat];
+        }
+    }
+    return dead_money_bb;
+}
+
+
 double game_info_utils::getStartingStackBb(const GameInfo& g) {
     if (g.big_blind_chips <= 0) {
         throw runtime_error("strategy_vs_uniform: big_blind_chips must be positive");

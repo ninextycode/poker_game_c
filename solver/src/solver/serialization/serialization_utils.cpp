@@ -243,7 +243,11 @@ GameTreeData SerializationUtils::readTreeFromFile(
     }
 
     DeserializeData::mergeChildren(nodes);
-    return GameTreeData{n_players, starting_stack_bb, bet_size_rules, nodes.at(root_id).node_};
+    shared_ptr<HollowRoundNode> root = nodes.at(root_id).node_;
+
+    validateHollowTree(static_cast<const HollowActionNode&>(*root));
+    
+    return GameTreeData{n_players, starting_stack_bb, bet_size_rules, std::move(root)};
 }
 
 uint64_t SerializationUtils::writeMixedNodesTreeToFile(

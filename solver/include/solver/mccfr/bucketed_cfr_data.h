@@ -1,15 +1,16 @@
 #pragma once
 
-#include "abstract/regret_data/regret_data.h"
+#include "solver/mccfr/action_bucket.h"
 #include "solver/mccfr/cfr_data.h"
+#include "solver/round_cards/cards_data_interface.h"
+#include "solver/round_cards/hand_range.h"
 #include "solver/straregy_key/action_key_registry.h"
 #include "solver/straregy_key/cards_cluster_key.h"
 
 #include <cstddef>
-#include <optional>
-#include <utility>
 #include <vector>
 #include "solver/mccfr/hollow_mccfr_define.h"
+#include "solver/straregy_key/cards_key_registry.h"
 
 using namespace std;
 
@@ -28,24 +29,27 @@ class BucketedCFRData {
     */
 
 public:
-    explicit BucketedCFRData(ActionKeyRegistry registry);
-
-    static BucketedCFRData forTree(HollowActionNode& root);
-
-    const ActionKeyRegistry& registry() const { return registry_; }
-    vector<ActionBucketFlatMap>& actionBuckets() { return action_buckets_; }
-    const vector<ActionBucketFlatMap>& actionBuckets() const { return action_buckets_; }
-
-    optional<const RegretData*> findRegret(
-        ActionKeyId action_key_id, const CardsClusterKey& cards_key
-    ) const;
-
-    pair<RegretData&, bool> tryEmplaceRegret(
-        ActionKeyId action_key_id, const CardsClusterKey& cards_key, int n_actions
+    explicit BucketedCFRData(
+        ActionKeyRegistry&& action_key_registry,
+        vector<optional<CardsKeyRegistryStages>>&& cards_registry
     );
 
-    // Single-record CFR+ accumulation boundary used by parallel reduction.
-    bool accumulateUpdateRecord(const UpdateRecord& record);
+    const ActionKeyRegistry& registry() const { return action_key_registry_; }
+    vector<ActionBucket>& actionBuckets() { return action_buckets_; }
+    const vector<ActionBucket>& actionBuckets() const { return action_buckets_; }
+
+    // optional<const RegretData*> findRegret(
+    //     uint32_t action_key_id, const CardsClusterKey& cards_key
+    // ) const;
+    span<const double> findRegretValues(
+        uint32_t action_key_id, const CardsClusterKey& cards_key
+    ) const;
+
+    // pair<RegretData&, bool> tryEmplaceRegret(
+    //     uint32_t action_key_id, const CardsClusterKey& cards_key, int n_actions
+    // );
+
+    void accumulateUpdateRecord(const UpdateRecord& record);
 
     size_t numInfosets() const;
 
@@ -53,8 +57,15 @@ public:
     void importFlatRegretMap(StrategyRegretMap<SKey>&& regret_data);
 
 private:
-    ActionKeyRegistry registry_;
-    vector<ActionBucketFlatMap> action_buckets_;
+    // TODO ActionKeyRegistry is needed 
+    // for allocation of action buckets and to generate buildFlatRegretMap
+    // action_key_id already lives as a field of the hollow node 
+    // alternative approach - keep registries outside, pass them to buildFlatRegretMap and to constructor
+    // dont move them into the class
+    // cards key id can be preallocated inside the mccfr loop
+    ActionKeyRegistry action_key_registry_; 
+    CardsKeyRegistry cards_key_registry_;
+    vector<ActionBucket> action_buckets_;
 };
 
 }  // namespace hollow_mccfr

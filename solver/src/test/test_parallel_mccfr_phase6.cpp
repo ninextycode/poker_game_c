@@ -137,7 +137,7 @@ vector<uint8_t> flopCards() {
 
 ParallelHollowMCCFR makeSolver(uint64_t seed, size_t n_merge_groups = 0) {
     shared_ptr<HollowActionNode> root = makeFlopShowdownTree();
-    auto cfr_data = make_shared<BucketedCFRData>(BucketedCFRData::forTree(*root));
+    auto cfr_data = make_shared<BucketedCFRData>(BucketedCFRData::initialize(*root));
     auto cluster_map = make_shared<StubCardsClusterKeyMap>();
     auto equity_map = make_shared<FixedEquityMap>();
     return ParallelHollowMCCFR(
@@ -154,7 +154,7 @@ ParallelHollowMCCFR makeSolver(uint64_t seed, size_t n_merge_groups = 0) {
 
 ParallelHollowMCCFR makeMultiActionSolver(uint64_t seed, size_t n_merge_groups = 0) {
     shared_ptr<HollowActionNode> root = makeMultiActionTree();
-    auto cfr_data = make_shared<BucketedCFRData>(BucketedCFRData::forTree(*root));
+    auto cfr_data = make_shared<BucketedCFRData>(BucketedCFRData::initialize(*root));
     auto cluster_map = make_shared<StubCardsClusterKeyMap>();
     auto equity_map = make_shared<FixedEquityMap>();
     return ParallelHollowMCCFR(
@@ -197,7 +197,7 @@ bool sameRegretMaps(
 }
 
 UpdateRecord makeRecord(
-    ActionKeyId action_key_id,
+    uint32_t action_key_id,
     uint32_t cluster,
     span<const double> regret_delta,
     span<const double> strategy_delta
@@ -346,13 +346,13 @@ TEST(ParallelHollowMCCFRReductionTest, GroupedReductionMatchesSerialForSameRecor
 
 TEST(ParallelHollowMCCFRReductionTest, SameKeyClampingOrderIsPreserved) {
     shared_ptr<HollowActionNode> root = makeFlopShowdownTree();
-    BucketedCFRData data(BucketedCFRData::forTree(*root));
+    BucketedCFRData data(BucketedCFRData::initialize(*root));
 
     array<double, 1> positive{2.0};
     array<double, 1> negative{-5.0};
 
     auto applyOrdered = [&](span<const double> first, span<const double> second) {
-        BucketedCFRData local(BucketedCFRData::forTree(*root));
+        BucketedCFRData local(BucketedCFRData::initialize(*root));
         local.accumulateUpdateRecord(makeRecord(0, 7, first, first));
         local.accumulateUpdateRecord(makeRecord(0, 7, second, second));
         return local.buildFlatRegretMap();
@@ -468,7 +468,7 @@ TEST(ParallelHollowMCCFRReductionTest, EachActionBucketOwnedByOneMergeGroup) {
     array<size_t, 4> action_owner_group = {n_merge_groups, n_merge_groups, n_merge_groups, n_merge_groups};
     for (size_t group_idx = 0; group_idx < n_merge_groups; ++group_idx) {
         for (uint32_t record_idx : group_record_indices[group_idx]) {
-            ActionKeyId action_key_id = records[record_idx].action_key_id;
+            uint32_t action_key_id = records[record_idx].action_key_id;
             ASSERT_LT(action_key_id, action_owner_group.size());
             if (action_owner_group[action_key_id] == n_merge_groups) {
                 action_owner_group[action_key_id] = group_idx;
@@ -546,7 +546,7 @@ TEST(ParallelHollowMCCFRBatchingTest, WorkerCapacitiesStableAcrossRepeatedRuns) 
     EXPECT_EQ(solver_after.stats().deals_executed, 2u);
 }
 
-TEST(ParallelHollowMCCFRReductionTest, MultiActionKeyIdMultiWorkerGroupedMatchesSerial) {
+TEST(ParallelHollowMCCFRReductionTest, Multiuint32_tMultiWorkerGroupedMatchesSerial) {
     constexpr size_t n_merge_groups = 4;
     constexpr size_t n_workers = 2;
 

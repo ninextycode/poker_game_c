@@ -128,7 +128,7 @@ uint64_t CardsClusterKeyMap::getRiverSdCanonId(
     return sdCanonIdFromCards(cards, river_raw_to_sd_mu_, river_raw_id_to_sd_canon_id_);
 }
 
-const CardsClusterKey& CardsClusterKeyMap::getFlopClusterCardsKey(uint64_t flop_sd_canon_id) const {
+CardsClusterKey CardsClusterKeyMap::getFlopClusterCardsKey(uint64_t flop_sd_canon_id) const {
     {
         lock_guard<mutex> lock(flop_key_mu_);
         auto it = flop_sd_canon_id_to_cluster_key_.find(flop_sd_canon_id);
@@ -149,7 +149,7 @@ const CardsClusterKey& CardsClusterKeyMap::getFlopClusterCardsKey(uint64_t flop_
     }
 }
 
-const CardsClusterKey& CardsClusterKeyMap::getTurnClusterCardsKey(uint64_t turn_sd_canon_id) const {
+CardsClusterKey CardsClusterKeyMap::getTurnClusterCardsKey(uint64_t turn_sd_canon_id) const {
     {
         lock_guard<mutex> lock(turn_key_mu_);
         auto it = turn_sd_canon_id_to_cluster_key_.find(turn_sd_canon_id);
@@ -170,7 +170,7 @@ const CardsClusterKey& CardsClusterKeyMap::getTurnClusterCardsKey(uint64_t turn_
     }
 }
 
-const CardsClusterKey& CardsClusterKeyMap::getRiverClusterCardsKey(uint64_t river_sd_canon_id) const {
+CardsClusterKey CardsClusterKeyMap::getRiverClusterCardsKey(uint64_t river_sd_canon_id) const {
     {
         lock_guard<mutex> lock(river_key_mu_);
         auto it = river_sd_canon_id_to_cluster_key_.find(river_sd_canon_id);

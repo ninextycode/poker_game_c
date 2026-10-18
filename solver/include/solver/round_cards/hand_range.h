@@ -53,6 +53,25 @@ public:
     static constexpr size_t handToIndex(const Hand& hand);
     static constexpr Hand indexToHand(size_t index);
 
+    struct CHandRangeIt {
+        const array<double, 1326>* weights_ptr;
+        size_t index;
+        CHandRangeIt(const array<double, 1326>* weights_ptr, size_t index);
+        Hand operator*() const;
+        bool operator==(const CHandRangeIt& other) const;
+        CHandRangeIt& operator++();
+    };
+
+    // Iteration is read-only: operator* computes a Hand from the index,
+    // so there is no mutable view to expose.
+    using const_iterator = CHandRangeIt;
+    using iterator = CHandRangeIt;
+
+    const_iterator begin() const;
+    const_iterator end() const;
+    const_iterator cbegin() const { return begin(); }
+    const_iterator cend() const { return end(); }
+
 private:
     HandRange(bool is_uniform);
 

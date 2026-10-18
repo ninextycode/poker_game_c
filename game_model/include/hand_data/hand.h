@@ -4,6 +4,7 @@
 #include <compare>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <vector>
 #include <gtl/phmap_utils.hpp>
@@ -71,6 +72,7 @@ public:
 
     constexpr array<uint8_t, 2>& toArray() noexcept;
     constexpr const array<uint8_t, 2>& toArray() const noexcept;
+    constexpr std::span<const uint8_t> span() const noexcept;
 
     static constexpr Hand fromUint16(uint16_t value);
 

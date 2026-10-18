@@ -1,6 +1,5 @@
 #include "solver/round_cards/cards_key_cache_direct.h"
 #include "hand_data/stage.h"
-#include <sstream>
 #include <stdexcept>
 
 
@@ -32,7 +31,7 @@ CardsClusterKeyDirectCache::CardsClusterKeyDirectCache(
 ) {
     // we pull the intermediate keys from canonical_cache object
     // instead of having cards -> intermediate key -> canonical form -> cluster id 
-    // we drop canonocal form stage and get
+    // compated to CardsClusterKeyFromCanonCache class, we drop canonocal form stage and get
     // cards -> intermediate key -> cluster id
 
     for (Stage stage = Stage::FLOP; stage <= Stage::RIVER; stage = Stage(stage + 1)) {

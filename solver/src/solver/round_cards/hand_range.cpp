@@ -11,6 +11,55 @@
 #include <string>
 using namespace std;
 
+// ============================================================================
+// HandRange::CHandRangeIt
+// ============================================================================
+
+HandRange::CHandRangeIt::CHandRangeIt(
+    const array<double, 1326>* weights_ptr, size_t index
+) : weights_ptr(weights_ptr), index(index) {}
+
+Hand HandRange::CHandRangeIt::operator*() const {
+    return indexToHand(index);
+}
+
+bool HandRange::CHandRangeIt::operator==(const CHandRangeIt& other) const {
+    return index == other.index && weights_ptr == other.weights_ptr;
+}
+
+HandRange::CHandRangeIt& HandRange::CHandRangeIt::operator++() {
+    ++index;
+    if (weights_ptr != nullptr) {
+        while (index < 1326 && (*weights_ptr)[index] <= 0.0) {
+            ++index;
+        }
+    }
+    return *this;
+}
+
+
+// ============================================================================
+// HandRange
+// ============================================================================
+
+HandRange::const_iterator HandRange::begin() const {
+    const array<double, 1326>* weights_ptr =
+        isUniform() ? nullptr : &probability_weights_.value();
+    size_t index = 0;
+    if (weights_ptr != nullptr) {
+        while (index < 1326 && (*weights_ptr)[index] <= 0.0) {
+            ++index;
+        }
+    }
+    return CHandRangeIt(weights_ptr, index);
+}
+
+HandRange::const_iterator HandRange::end() const {
+    const array<double, 1326>* weights_ptr =
+        isUniform() ? nullptr : &probability_weights_.value();
+    return CHandRangeIt(weights_ptr, 1326);
+}
+
 namespace {
 
 /// Magic for `HandRange` binary files: ASCII `HR1326` + version byte 1 + NUL padding to 8 bytes.

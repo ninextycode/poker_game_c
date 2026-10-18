@@ -66,6 +66,10 @@ struct GameTreeData {
     shared_ptr<HollowRoundNode> root;
 };
 
+
+void validateHollowTree(const HollowRoundNode& root);
+
+
 class HollowActionNode : public HollowRoundNode {
 public:
     static constexpr uint8_t TYPE_TAG = 0;
@@ -94,10 +98,12 @@ public:
     SKey getStrategyKey() const;
 
     const ActionHistoryKey& getActionKey() const;
-    ActionKeyId getActionKeyId() const { return action_key_id_; }
-    void setActionKeyId(ActionKeyId action_key_id) { action_key_id_ = action_key_id; }
+    uint32_t getActionKeyId() const { return action_key_id_; }
+    void setActionKeyId(uint32_t action_key_id) { action_key_id_ = action_key_id; }
     const vector<shared_ptr<HollowRoundNode>>& getChildren() const;
     const vector<int>& getChildrenActions() const;
+    size_t getNChildren() const;
+
     shared_ptr<HollowRoundNode> getChildByAction(int action) const;
     shared_ptr<HollowRoundNode> getChildByIndex(size_t idx) const;
     int getCurrentPlayer() const;
@@ -120,7 +126,7 @@ private:
     int current_player_idx_;
 
     ActionHistoryKey action_key_;
-    ActionKeyId action_key_id_ = ActionKeyRegistry::INVALID_ID;
+    uint32_t action_key_id_ = ActionKeyRegistry::INVALID_ID;
     shared_ptr<ClusterCardsKeyStore> cards_key_store_;
 
     vector<int> children_actions_;

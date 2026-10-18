@@ -38,19 +38,20 @@ struct StrategyDelta {
 };
 
 struct UpdateRecord {
-    // ActionKeyID and CardsClusterKey together form the same information unit as the single StrategyKey
-    ActionKeyId action_key_id = ActionKeyRegistry::INVALID_ID;
+    // uint32_t and CardsClusterKey together form the same information unit as the single StrategyKey
+    uint32_t action_key_id = ActionKeyRegistry::INVALID_ID;
+    // for now keep CardsClusterKey which is just 16 bytes instead of eager conversion to cards_key_id
     CardsClusterKey cards_key;
-
+    
     StrategyDelta update;
 
-    UpdateRecord(ActionKeyId action_key_id_in, CardsClusterKey cards_key_in, StrategyDelta update_in) :
+    UpdateRecord(uint32_t action_key_id_in, CardsClusterKey cards_key_in, StrategyDelta update_in) :
         action_key_id(action_key_id_in),
         cards_key(std::move(cards_key_in)),
         update(std::move(update_in))
     {}
 
-    UpdateRecord(ActionKeyId action_key_id_in, CardsClusterKey cards_key_in, size_t n_actions) :
+    UpdateRecord(uint32_t action_key_id_in, CardsClusterKey cards_key_in, size_t n_actions) :
         action_key_id(action_key_id_in),
         cards_key(std::move(cards_key_in)),
         update(n_actions)
@@ -77,6 +78,7 @@ public:
         vector<uint8_t> fixed_community_cards,
         shared_ptr<ICardsClusterKeyMap> cluster_cards_keys_map,
         shared_ptr<IEquityMap> equity_map,
+        shared_ptr<const CardsKeyRegistry> cards_key_registry,
         // Master seed for worker RNG streams. Reproducible for the same seed
         // and thread count; nullopt seeds from random_device (old behavior).
         optional<uint64_t> master_seed = nullopt,
@@ -221,7 +223,7 @@ private:
         double active_player_reach_probability = 1.0;
         size_t sampled_child_idx = 0;
 
-        ActionKeyId action_key_id = ActionKeyRegistry::INVALID_ID;
+        uint32_t action_key_id = ActionKeyRegistry::INVALID_ID;
         // we build a catalog of all possible CardsClusterKeys for each player stage
         // the frame's pointer is to point to the cards_keys_by_player_ calalog entry
         const CardsClusterKey* cards_key = nullptr;
@@ -278,7 +280,7 @@ private:
 
     #ifndef NDEBUG
     struct DealUpdateKey {
-        ActionKeyId action_key_id;
+        uint32_t action_key_id;
         CardsClusterKey cards_key;
 
         bool operator==(const DealUpdateKey& other) const {
@@ -321,7 +323,7 @@ private:
     );
     void runCfrTraversal(int player_idx);
     UpdateRecord& getNextUpdateRecordEntry(
-        ActionKeyId action_key_id, CardsClusterKey cards_key, size_t n_actions
+        uint32_t action_key_id, CardsClusterKey cards_key, size_t n_actions
     );
     void trackRecordPoolGrowth(size_t old_capacity);
 

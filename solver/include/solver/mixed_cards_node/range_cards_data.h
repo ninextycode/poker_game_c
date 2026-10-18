@@ -43,9 +43,11 @@ private:
     uint64_t getTurnSdCanonId(const Hand& hand, span<const uint8_t> turn) const;
     uint64_t getRiverSdCanonId(const Hand& hand, span<const uint8_t> river) const;
 
-    const CardsClusterKey& getFlopClusterCardsKey(uint64_t flop_sd_canon_id) const;
-    const CardsClusterKey& getTurnClusterCardsKey(uint64_t turn_sd_canon_id) const;
-    const CardsClusterKey& getRiverClusterCardsKey(uint64_t river_sd_canon_id) const;
+    // returned by value on purpose: the caches below are flat maps, whose elements are
+    // invalidated by any concurrent insert, so a reference would outlive its lock
+    CardsClusterKey getFlopClusterCardsKey(uint64_t flop_sd_canon_id) const;
+    CardsClusterKey getTurnClusterCardsKey(uint64_t turn_sd_canon_id) const;
+    CardsClusterKey getRiverClusterCardsKey(uint64_t river_sd_canon_id) const;
 
     shared_ptr<const CardsClusterMap> cards_cluster_map_;
 

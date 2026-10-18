@@ -108,7 +108,7 @@ BenchResult runOldPath(
     int n_iterations,
     bool mp
 ) {
-    auto cfr_store = make_shared<BucketedCFRData>(BucketedCFRData::forTree(*hollow_root));
+    auto cfr_store = make_shared<BucketedCFRData>(BucketedCFRData::initialize(*hollow_root));
     ParallelHollowMCCFR parallel_mccfr(
         hollow_root,
         cfr_store,
@@ -165,7 +165,7 @@ BenchResult runNewPath(
     );
     const auto equity_t1 = Clock::now();
 
-    auto cfr_store = make_shared<BucketedCFRData>(BucketedCFRData::forTree(*hollow_root));
+    auto cfr_store = make_shared<BucketedCFRData>(BucketedCFRData::initialize(*hollow_root));
     ParallelHollowMCCFR parallel_mccfr(
         hollow_root,
         cfr_store,
