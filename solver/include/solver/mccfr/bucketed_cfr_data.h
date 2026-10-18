@@ -42,7 +42,7 @@ public:
     //     uint32_t action_key_id, const CardsClusterKey& cards_key
     // ) const;
     span<const double> findRegretValues(
-        uint32_t action_key_id, const CardsClusterKey& cards_key
+        uint32_t action_key_id, uint32_t cards_key_id
     ) const;
 
     // pair<RegretData&, bool> tryEmplaceRegret(

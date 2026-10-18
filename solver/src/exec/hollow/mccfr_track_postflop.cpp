@@ -616,7 +616,7 @@ int main(int argc, char** argv) {
          << endl;
     cout << sep_line << endl;
 
-    shared_ptr<ICardsClusterKeyMap> cluster_keys = 
+    shared_ptr<const ICardsClusterKeyMap> cluster_keys =
         make_shared<CardsClusterKeyDirectCache>(*cluster_map, *canon_cache);
     // all cluster data we need is now in direct_cache
     canon_cache.reset();
@@ -624,10 +624,13 @@ int main(int argc, char** argv) {
 
     // this will build ActionKeyRegistry inside BucketedCFRData::initialize
     ActionKeyRegistry key_registry = ActionKeyRegistry::traverseTreeAssignIds(*hollow_root);
-    CardsKeyRegistry cards_registry = CardsKeyRegistry::buildRegistry(
-        deal_ranges,
-        cluster_keys,
-        flop_vec
+    // the registry takes ownership of the cluster key map: cards -> key -> id in one object
+    auto cards_registry = make_shared<const CardsKeyRegistry>(
+        CardsKeyRegistry::buildRegistry(
+            deal_ranges,
+            std::move(cluster_keys),
+            flop_vec
+        )
     );
 
     auto bucketed_cfr_store = make_shared<BucketedCFRData>(
@@ -642,7 +645,7 @@ int main(int argc, char** argv) {
         bucketed_cfr_store,
         deal_ranges,
         flop_vec,
-        cluster_keys,
+        cards_registry,
         equity_cache,
         master_seed,
         opts.merge_groups

@@ -11,6 +11,10 @@
 using namespace std;
 
 class CardsClusterKeyDirectCache : public ICardsClusterKeyMap {
+/*
+    Direct means we skip canonical form and cache
+    based on intermediate keys of SinglePlayerCanonCache
+*/
 public:
     using ClusterMap = gtl::flat_hash_map<uint64_t, uint32_t>;
 

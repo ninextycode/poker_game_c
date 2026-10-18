@@ -5,13 +5,18 @@
 
 using namespace std;
 
-CardsKeyRegistry::CardsKeyRegistry(vector<optional<CardsKeyRegistryStages>>&& registries)
-    : registries_(std::move(registries)) {}
+CardsKeyRegistry::CardsKeyRegistry(
+    vector<optional<CardsKeyRegistryStages>>&& registries,
+    shared_ptr<const ICardsClusterKeyMap> cluster_key_map
+) :
+    registries_(std::move(registries)),
+    cluster_key_map_(std::move(cluster_key_map))
+{}
 
 CardsKeyRegistry
 CardsKeyRegistry::buildRegistry(
     const vector<optional<HandRange>>& hand_ranges,
-    shared_ptr<ICardsClusterKeyMap> cluster_key_map,
+    shared_ptr<const ICardsClusterKeyMap> cluster_key_map,
     span<const uint8_t> fixed_community_cards
 ) {
     vector<optional<CardsKeyRegistryStages>> registries;
@@ -31,7 +36,10 @@ CardsKeyRegistry::buildRegistry(
         }
         registries.push_back(std::move(stage_registries));
     }
-    return CardsKeyRegistry(std::move(registries));
+    return CardsKeyRegistry(
+        std::move(registries),
+        std::move(cluster_key_map)
+    );
 }
 
 uint32_t CardsKeyRegistry::getCardsKeyId(
@@ -39,21 +47,49 @@ uint32_t CardsKeyRegistry::getCardsKeyId(
     int player,
     const CardsClusterKey& key
 ) const {
-    if (player < 0 || size_t(player) >= registries_.size()) {
-        throw out_of_range("CardsKeyRegistry::getCardsKeyId: invalid player");
+    return registries_.at(player)->at(stage).getCardsKeyId(key);
+}
+
+CardsKeyIdsByStages CardsKeyRegistry::getCardsKeyIds(
+    const Hand& hand,
+    span<const uint8_t> community_cards,
+    int player,
+    Stage first_stage,
+    Stage last_stage
+) const {
+    const CardsKeyRegistryStages& stage_registries = registries_.at(player).value();
+
+    // preflop to river keys are computed in one call
+    ICardsClusterKeyMap::KeysByStages keys = cluster_key_map_->getClusterCardsKeys(
+        hand, community_cards, first_stage, last_stage
+    );
+
+    CardsKeyIdsByStages ids;
+    ids.fill(INVALID_ID);
+    for (Stage s = first_stage; s <= last_stage; s = Stage(s + 1)) {
+        const optional<CardsClusterKey>& key = keys.at(s);
+        ids[s] = stage_registries[s].getCardsKeyId(key->value());
     }
-    const optional<CardsKeyRegistryStages>& stage_registries = registries_[player];
-    if (!stage_registries.has_value()) {
-        throw invalid_argument("CardsKeyRegistry::getCardsKeyId: no registry for player");
-    }
-    return stage_registries->at(stage).getCardsKeyId(key);
+    return ids;
+}
+
+const CardsClusterKey& CardsKeyRegistry::getCardsClusterKey(
+    Stage stage,
+    int player,
+    uint32_t id
+) const {
+    return registries_.at(player)->at(stage).getCardsClusterKey(id);
+}
+
+size_t CardsKeyRegistry::size(Stage stage, int player) const {
+    return registries_.at(player)->at(stage).size();
 }
 
 CardsKeyRegistrySingle CardsKeyRegistrySingle::buildRegistry(
     const HandRange& hand_range,
     Stage stage,
     span<const uint8_t> fixed_community_cards,
-    shared_ptr<ICardsClusterKeyMap> cluster_key_map
+    shared_ptr<const ICardsClusterKeyMap> cluster_key_map
 ) {
     CardsKeyRegistrySingle registry;
 

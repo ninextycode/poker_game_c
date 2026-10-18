@@ -60,7 +60,7 @@ ParallelHollowMCCFR::ParallelHollowMCCFR(
     shared_ptr<BucketedCFRData> cfr_data,
     const vector<optional<HandRange>>& ranges,
     vector<uint8_t> fixed_community_cards,
-    shared_ptr<ICardsClusterKeyMap> cluster_cards_keys_map,
+    shared_ptr<const CardsKeyRegistry> cards_key_registry,
     shared_ptr<IEquityMap> equity_map,
     optional<uint64_t> master_seed,
     size_t n_merge_groups
@@ -71,7 +71,7 @@ ParallelHollowMCCFR::ParallelHollowMCCFR(
     alive_players_idx_(ranges.size(), deadPlayersFromRanges(ranges)),
     preflop_hands_(JointHandRange(ranges, fixed_community_cards).getHandRangeData()),
     fixed_community_cards_(std::move(fixed_community_cards)),
-    cluster_cards_keys_map_(std::move(cluster_cards_keys_map)),
+    cards_key_registry_(std::move(cards_key_registry)),
     equity_map_(std::move(equity_map)),
     n_merge_groups_(n_merge_groups)
 {
@@ -86,7 +86,7 @@ ParallelHollowMCCFRWorker ParallelHollowMCCFR::makeWorker(
     return ParallelHollowMCCFRWorker(
         root_node_,
         cfr_data_,
-        cluster_cards_keys_map_,
+        cards_key_registry_,
         equity_map_,
         alive_players_idx_,
         max_total_n_actions_,
@@ -342,7 +342,7 @@ void ParallelHollowMCCFR::finalizeCycleState() {
 ParallelHollowMCCFRWorker::ParallelHollowMCCFRWorker(
     const shared_ptr<HollowActionNode>& root_node,
     shared_ptr<const BucketedCFRData> cfr_data,
-    const shared_ptr<ICardsClusterKeyMap>& cluster_cards_keys_map,
+    const shared_ptr<const CardsKeyRegistry>& cards_key_registry,
     const shared_ptr<IEquityMap>& equity_map,
     const LivePlayersIdx& alive_players_idx,
     size_t max_total_n_actions,
@@ -351,7 +351,7 @@ ParallelHollowMCCFRWorker::ParallelHollowMCCFRWorker(
     size_t n_merge_groups
 ) :
     root_node_(root_node),
-    cluster_cards_keys_map_(cluster_cards_keys_map),
+    cards_key_registry_(cards_key_registry),
     equity_map_(equity_map),
     alive_players_idx_(alive_players_idx),
     cfr_data_(std::move(cfr_data)),
@@ -486,23 +486,24 @@ void ParallelHollowMCCFRWorker::resetWorkerForDeal(
         lookup.reset();
     }
 
-    // populate/overwrite (alive rank, stage) -> key data
+    // populate/overwrite (alive rank, stage) -> cards key id
     // eager, not lazy, because preflop to river keys are computed in one call
     span<const uint8_t> full_board = community_cards_;
     for (size_t alive_i = 0; alive_i < 2; ++alive_i) {
-        cards_keys_by_player_[alive_i] = cluster_cards_keys_map_->getClusterCardsKeys(
+        cards_key_ids_by_player_[alive_i] = cards_key_registry_->getCardsKeyIds(
             seat_hands_[alive_i],
             full_board,
+            player_seats_[alive_i],
             first_cards_key_stage_,
             last_cards_key_stage_
         );
     }
 }
 
-const CardsClusterKey& ParallelHollowMCCFRWorker::cardsKeyForPlayerStage(
+uint32_t ParallelHollowMCCFRWorker::cardsKeyIdForPlayerStage(
     int player_idx, Stage stage
 ) const {
-    return cards_keys_by_player_[alive_players_idx_.aIdx(player_idx)].at(stage).value();
+    return cards_key_ids_by_player_[alive_players_idx_.aIdx(player_idx)][stage];
 }
 
 const IPlayerEquityLookup& ParallelHollowMCCFRWorker::getPlayerEquityLookupForStage(
@@ -574,7 +575,7 @@ void ParallelHollowMCCFRWorker::initializeFrame(
     frame.active_player_reach_probability = reach_probability;
     frame.sampled_child_idx = 0;
     frame.action_key_id = ActionKeyRegistry::INVALID_ID;
-    frame.cards_key = nullptr;
+    frame.cards_key_id = CardsKeyRegistry::INVALID_ID;
     frame.strategy = span<double>{};
     frame.child_values = span<double>{};
     frame.n_assigned_child_values = 0;
@@ -617,13 +618,13 @@ void ParallelHollowMCCFRWorker::initializeOpponentFrame(TraversalFrame& frame) {
 void ParallelHollowMCCFRWorker::initializeFrameKeyAndStrategy(TraversalFrame& frame) {
     const auto* action_node = frame.castActionNode();
     Stage stage = action_node->getCurrentStage();
-    frame.action_key_id = action_node->getuint32_t();
-    frame.cards_key = &cardsKeyForPlayerStage(action_node->getCurrentPlayer(), stage);
+    frame.action_key_id = action_node->getActionKeyId();
+    frame.cards_key_id = cardsKeyIdForPlayerStage(action_node->getCurrentPlayer(), stage);
 
     size_t n_actions = action_node->getChildren().size();
     allocateFrameChildData(frame, n_actions);
     span<const double> regret_values = cfr_data_->findRegretValues(
-        frame.action_key_id, *frame.cards_key
+        frame.action_key_id, frame.cards_key_id
     );
     if (regret_values.size() > 0) {
         strategy_utils::normalizeStrategy(regret_values, frame.strategy);
@@ -697,18 +698,18 @@ void ParallelHollowMCCFRWorker::finalizeFrame(TraversalFrame& frame) {
 }
 
 void ParallelHollowMCCFRWorker::finalizeActivePlayerFrame(TraversalFrame& frame) {
-    assert(frame.cards_key != nullptr);
+    assert(frame.cards_key_id != CardsKeyRegistry::INVALID_ID);
     assert(frame.action_key_id != ActionKeyRegistry::INVALID_ID);
     size_t n_actions = frame.strategy.size();
 
     #ifndef NDEBUG
-    DealUpdateKey debug_key{frame.action_key_id, *frame.cards_key};
+    DealUpdateKey debug_key{frame.action_key_id, frame.cards_key_id};
     auto [_, inserted] = deal_keys_debug_.insert(debug_key);
     assert(inserted);
     #endif
 
     UpdateRecord& record = getNextUpdateRecordEntry(
-        frame.action_key_id, *frame.cards_key, n_actions
+        frame.action_key_id, frame.cards_key_id, n_actions
     );
 
     // The main MCCFR compute code
@@ -766,7 +767,7 @@ void ParallelHollowMCCFRWorker::pushLastRecordMergeGroupIndex() {
 
 
 UpdateRecord& ParallelHollowMCCFRWorker::getNextUpdateRecordEntry(
-    uint32_t action_key_id, CardsClusterKey cards_key, size_t n_actions
+    uint32_t action_key_id, uint32_t cards_key_id, size_t n_actions
 ) {
     // increase the size of the update records stack if needed
     // bump n_update_records_, return the new un-filled record
@@ -775,13 +776,13 @@ UpdateRecord& ParallelHollowMCCFRWorker::getNextUpdateRecordEntry(
     ++n_update_records_;
     if (next_record_idx == update_records_.size()) {
         size_t old_capacity = update_records_.capacity();
-        update_records_.emplace_back(action_key_id, std::move(cards_key), n_actions);
+        update_records_.emplace_back(action_key_id, cards_key_id, n_actions);
         trackRecordPoolGrowth(old_capacity);
         return update_records_.back();
     } else {
         UpdateRecord& slot = update_records_[next_record_idx];
         slot.action_key_id = action_key_id;
-        slot.cards_key = std::move(cards_key);
+        slot.cards_key_id = cards_key_id;
         slot.update.resize(n_actions);
         return slot;
     }

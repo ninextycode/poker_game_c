@@ -138,14 +138,19 @@ vector<uint8_t> flopCards() {
 ParallelHollowMCCFR makeSolver(uint64_t seed, size_t n_merge_groups = 0) {
     shared_ptr<HollowActionNode> root = makeFlopShowdownTree();
     auto cfr_data = make_shared<BucketedCFRData>(BucketedCFRData::initialize(*root));
-    auto cluster_map = make_shared<StubCardsClusterKeyMap>();
+    vector<optional<HandRange>> ranges = makeHeadsUpRanges();
+    auto cards_key_registry = make_shared<const CardsKeyRegistry>(
+        CardsKeyRegistry::buildRegistry(
+            ranges, make_shared<StubCardsClusterKeyMap>(), flopCards()
+        )
+    );
     auto equity_map = make_shared<FixedEquityMap>();
     return ParallelHollowMCCFR(
         root,
         cfr_data,
-        makeHeadsUpRanges(),
+        ranges,
         flopCards(),
-        cluster_map,
+        cards_key_registry,
         equity_map,
         seed,
         n_merge_groups
@@ -155,14 +160,19 @@ ParallelHollowMCCFR makeSolver(uint64_t seed, size_t n_merge_groups = 0) {
 ParallelHollowMCCFR makeMultiActionSolver(uint64_t seed, size_t n_merge_groups = 0) {
     shared_ptr<HollowActionNode> root = makeMultiActionTree();
     auto cfr_data = make_shared<BucketedCFRData>(BucketedCFRData::initialize(*root));
-    auto cluster_map = make_shared<StubCardsClusterKeyMap>();
+    vector<optional<HandRange>> ranges = makeHeadsUpRanges();
+    auto cards_key_registry = make_shared<const CardsKeyRegistry>(
+        CardsKeyRegistry::buildRegistry(
+            ranges, make_shared<StubCardsClusterKeyMap>(), flopCards()
+        )
+    );
     auto equity_map = make_shared<FixedEquityMap>();
     return ParallelHollowMCCFR(
         root,
         cfr_data,
-        makeHeadsUpRanges(),
+        ranges,
         flopCards(),
-        cluster_map,
+        cards_key_registry,
         equity_map,
         seed,
         n_merge_groups

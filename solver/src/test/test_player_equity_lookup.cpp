@@ -139,7 +139,7 @@ struct ParallelHollowMCCFRWorkerEquityLookupTestAccess {
     static ParallelHollowMCCFRWorker makeWorker(
         const shared_ptr<HollowActionNode>& root_node,
         shared_ptr<const BucketedCFRData> cfr_data,
-        const shared_ptr<ICardsClusterKeyMap>& cluster_cards_keys_map,
+        const shared_ptr<const CardsKeyRegistry>& cards_key_registry,
         const shared_ptr<IEquityMap>& equity_map,
         const LivePlayersIdx& alive_players_idx,
         size_t max_total_n_actions,
@@ -149,7 +149,7 @@ struct ParallelHollowMCCFRWorkerEquityLookupTestAccess {
         return ParallelHollowMCCFRWorker(
             root_node,
             std::move(cfr_data),
-            cluster_cards_keys_map,
+            cards_key_registry,
             equity_map,
             alive_players_idx,
             max_total_n_actions,
@@ -183,8 +183,26 @@ struct ParallelHollowMCCFRWorkerEquityLookupTestAccess {
 
 namespace {
 
+// The stub cluster map yields the same key for every hand at a given stage,
+// so a registry built from any heads-up ranges resolves every deal below.
+shared_ptr<const CardsKeyRegistry> makeStubCardsKeyRegistry() {
+    vector<optional<HandRange>> ranges(2);
+    HandRange p0;
+    p0.setWeight(0, 1, 1.0);
+    HandRange p1;
+    p1.setWeight(2, 3, 1.0);
+    ranges[0] = std::move(p0);
+    ranges[1] = std::move(p1);
+    vector<uint8_t> fixed_flop = {10, 11, 12};
+    return make_shared<const CardsKeyRegistry>(
+        CardsKeyRegistry::buildRegistry(
+            ranges, make_shared<StubCardsClusterKeyMap>(), fixed_flop
+        )
+    );
+}
+
 struct ParallelMccfrWorkerTestHarness {
-    shared_ptr<ICardsClusterKeyMap> cluster_cards_keys_map_ = make_shared<StubCardsClusterKeyMap>();
+    shared_ptr<const CardsKeyRegistry> cards_key_registry_ = makeStubCardsKeyRegistry();
     shared_ptr<IEquityMap> equity_map_ = make_shared<CountingEquityMap>();
     shared_ptr<HollowActionNode> root_node_ = makeFlopShowdownTree();
     shared_ptr<BucketedCFRData> cfr_data_ = make_shared<BucketedCFRData>(
@@ -198,7 +216,7 @@ struct ParallelMccfrWorkerTestHarness {
         ParallelHollowMCCFRWorkerEquityLookupTestAccess::makeWorker(
             root_node_,
             cfr_data_,
-            cluster_cards_keys_map_,
+            cards_key_registry_,
             equity_map_,
             alive_players_idx_,
             1,

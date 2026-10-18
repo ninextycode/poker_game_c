@@ -15,6 +15,7 @@
 #include "community_cards.h"
 #include "solver/round_cards/player_equity_lookup.h"
 #include "solver/hollow_node/hollow_round_node.h"
+#include "solver/straregy_key/cards_key_registry.h"
 
 using namespace std;
 
@@ -38,22 +39,23 @@ struct StrategyDelta {
 };
 
 struct UpdateRecord {
-    // uint32_t and CardsClusterKey together form the same information unit as the single StrategyKey
+    // action_key_id and cards_key_id together form the same information unit as the single StrategyKey
     uint32_t action_key_id = ActionKeyRegistry::INVALID_ID;
-    // for now keep CardsClusterKey which is just 16 bytes instead of eager conversion to cards_key_id
-    CardsClusterKey cards_key;
-    
+    // CardsKeyId is resolved once per deal by the worker through CardsKeyRegistry,
+    // so the merge step is a pure indexed call and does not use "key" objects
+    uint32_t cards_key_id = CardsKeyRegistry::INVALID_ID;
+
     StrategyDelta update;
 
-    UpdateRecord(uint32_t action_key_id_in, CardsClusterKey cards_key_in, StrategyDelta update_in) :
+    UpdateRecord(uint32_t action_key_id_in, uint32_t cards_key_id_in, StrategyDelta update_in) :
         action_key_id(action_key_id_in),
-        cards_key(std::move(cards_key_in)),
+        cards_key_id(cards_key_id_in),
         update(std::move(update_in))
     {}
 
-    UpdateRecord(uint32_t action_key_id_in, CardsClusterKey cards_key_in, size_t n_actions) :
+    UpdateRecord(uint32_t action_key_id_in, uint32_t cards_key_id_in, size_t n_actions) :
         action_key_id(action_key_id_in),
-        cards_key(std::move(cards_key_in)),
+        cards_key_id(cards_key_id_in),
         update(n_actions)
     {}
 };
@@ -76,9 +78,8 @@ public:
         shared_ptr<BucketedCFRData> cfr_data,
         const vector<optional<HandRange>>& ranges,
         vector<uint8_t> fixed_community_cards,
-        shared_ptr<ICardsClusterKeyMap> cluster_cards_keys_map,
-        shared_ptr<IEquityMap> equity_map,
         shared_ptr<const CardsKeyRegistry> cards_key_registry,
+        shared_ptr<IEquityMap> equity_map,
         // Master seed for worker RNG streams. Reproducible for the same seed
         // and thread count; nullopt seeds from random_device (old behavior).
         optional<uint64_t> master_seed = nullopt,
@@ -162,7 +163,7 @@ private:
     LivePlayersIdx alive_players_idx_;
     JointHandRange::HandRangeData preflop_hands_;
     vector<uint8_t> fixed_community_cards_;
-    shared_ptr<ICardsClusterKeyMap> cluster_cards_keys_map_;
+    shared_ptr<const CardsKeyRegistry> cards_key_registry_;
     shared_ptr<IEquityMap> equity_map_;
     vector<ParallelHollowMCCFRWorker> workers_;
     size_t max_total_n_actions_ = 0;
@@ -183,7 +184,7 @@ private:
     ParallelHollowMCCFRWorker(
         const shared_ptr<HollowActionNode>& root_node,
         shared_ptr<const BucketedCFRData> cfr_data,
-        const shared_ptr<ICardsClusterKeyMap>& cluster_cards_keys_map,
+        const shared_ptr<const CardsKeyRegistry>& cards_key_registry,
         const shared_ptr<IEquityMap>& equity_map,
         const LivePlayersIdx& alive_players_idx,
         size_t max_total_n_actions,
@@ -224,9 +225,9 @@ private:
         size_t sampled_child_idx = 0;
 
         uint32_t action_key_id = ActionKeyRegistry::INVALID_ID;
-        // we build a catalog of all possible CardsClusterKeys for each player stage
-        // the frame's pointer is to point to the cards_keys_by_player_ calalog entry
-        const CardsClusterKey* cards_key = nullptr;
+        // we build a catalog of cards key ids for each player stage once per deal
+        // the frame's id is taken from the cards_key_ids_by_player_ catalog entry
+        uint32_t cards_key_id = CardsKeyRegistry::INVALID_ID;
 
         span<double> strategy;
         span<double> child_values;
@@ -251,7 +252,7 @@ private:
 
     // use references to the parent object (it outlives every run)
     const shared_ptr<HollowActionNode>& root_node_;
-    const shared_ptr<ICardsClusterKeyMap>& cluster_cards_keys_map_;
+    const shared_ptr<const CardsKeyRegistry>& cards_key_registry_;
     const shared_ptr<IEquityMap>& equity_map_;
     const LivePlayersIdx& alive_players_idx_;
 
@@ -281,16 +282,16 @@ private:
     #ifndef NDEBUG
     struct DealUpdateKey {
         uint32_t action_key_id;
-        CardsClusterKey cards_key;
+        uint32_t cards_key_id;
 
         bool operator==(const DealUpdateKey& other) const {
-            return action_key_id == other.action_key_id && cards_key == other.cards_key;
+            return action_key_id == other.action_key_id && cards_key_id == other.cards_key_id;
         }
     };
     struct DealUpdateKeyHash {
         size_t operator()(const DealUpdateKey& key) const {
             return HashUtils::hashCombine(
-                size_t(key.action_key_id), key.cards_key.getHash()
+                size_t(key.action_key_id), size_t(key.cards_key_id)
             );
         }
     };
@@ -305,7 +306,7 @@ private:
     // Indexed by alive rank (aIdx); size is fixed at 2
     array<Hand, 2> seat_hands_{};
     array<int, 2> player_seats_{-1, -1};
-    array<ICardsClusterKeyMap::KeysByStages, 2> cards_keys_by_player_{};
+    array<CardsKeyIdsByStages, 2> cards_key_ids_by_player_{};
 
     TraversalFrame& getStackTopFrame();
     void pushStackFrame(
@@ -323,7 +324,7 @@ private:
     );
     void runCfrTraversal(int player_idx);
     UpdateRecord& getNextUpdateRecordEntry(
-        uint32_t action_key_id, CardsClusterKey cards_key, size_t n_actions
+        uint32_t action_key_id, uint32_t cards_key_id, size_t n_actions
     );
     void trackRecordPoolGrowth(size_t old_capacity);
 
@@ -333,7 +334,7 @@ private:
         return record.action_key_id % n_merge_groups;
     }
     
-    const CardsClusterKey& cardsKeyForPlayerStage(int player, Stage stage) const;
+    uint32_t cardsKeyIdForPlayerStage(int player, Stage stage) const;
 
     const IPlayerEquityLookup& getPlayerEquityLookupForStage(Stage stage);
 

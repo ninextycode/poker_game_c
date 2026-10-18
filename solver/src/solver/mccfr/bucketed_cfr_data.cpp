@@ -38,9 +38,9 @@ optional<const RegretData*> BucketedCFRData::findRegret(
 }
 */
 span<const double> BucketedCFRData::findRegretValues(
-    uint32_t action_key_id, const CardsClusterKey& cards_key
+    uint32_t action_key_id, uint32_t cards_key_id
 ) const {
-    return action_buckets_[action_key_id].findRegretValues(cards_key);
+    return action_buckets_[action_key_id].getRegretValues(cards_key_id);
 }
 
 /*
@@ -61,16 +61,8 @@ void BucketedCFRData::accumulateUpdateRecord(const UpdateRecord& record) {
     const StrategyDelta& update = record.update;
 
     ActionBucket& bucket = action_buckets_[record.action_key_id];
-    
-    Stage stage = action_key_registry_.getCurrentStage(record.action_key_id);
-    int player = action_key_registry_.getCurrentPlayer(record.action_key_id);
-    
-    uint32_t cards_key_id = cards_key_registry_.getCardsKeyId(
-        stage, player, record.cards_key
-    );
-
     bucket.accumulateData(
-        cards_key_id,
+        record.cards_key_id,
         update.regret_delta,
         update.cumulative_strategy_delta
     );
@@ -109,7 +101,7 @@ StrategyRegretMap<SKey> BucketedCFRData::buildFlatRegretMap() const {
 
 void BucketedCFRData::importFlatRegretMap(StrategyRegretMap<SKey>&& regret_data) {
     for (auto& [key, regret] : regret_data) {
-        uint32_t action_key_id = registry_.getuint32_t(key.actionKey());
+        uint32_t action_key_id = registry_.getActionKeyId(key.actionKey());
         ActionBucket& bucket = action_buckets_[action_key_id];
 
         bool inserted = bucket.accumulateData(
