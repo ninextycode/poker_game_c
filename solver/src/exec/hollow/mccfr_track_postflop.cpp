@@ -13,7 +13,6 @@
 #include "solver/game_node/round_node.h"
 #include "solver/round_cards/canonical_cards_cache.h"
 #include "solver/round_cards/cards_key_cache_direct.h"
-#include "solver/round_cards/equity_cache.h"
 #include "solver/round_cards/equity_calc.h"
 #include "solver/round_cards/hand_range.h"
 #include "solver/serialization/game_info.h"
@@ -53,7 +52,10 @@ namespace {
 constexpr const char* kTreeSubdir = "tree";
 constexpr const char* kStrategySubdir = "strategy";
 constexpr const char* kGameInformationSubdir = "game_information";
+constexpr const char* kKeyRegistriesSubdir = "key_registries";
 constexpr const char* kTreeFileName = "game_tree_postflop.bin";
+constexpr const char* kActionKeyRegistryFileName = "action_key_registry.bin";
+constexpr const char* kCardsKeyRegistryFileName = "cards_key_registry.bin";
 
 struct RegretMetrics {
     // map-backed store: entries; slab-backed store: slots touched by at least one update,
@@ -250,6 +252,73 @@ void saveRegretData(
     SerializationUtils::serializeStrategyRegretMap(regret_data, out);
 }
 
+pair<ActionKeyRegistry, shared_ptr<const CardsKeyRegistry>> buildAndSaveKeyRegistries(
+    const filesystem::path& key_registries_dir,
+    HollowActionNode& hollow_root,
+    const vector<optional<HandRange>>& deal_ranges,
+    shared_ptr<const ICardsClusterKeyMap> cluster_keys,
+    span<const uint8_t> flop_cards
+) {
+    // the action registry assigns ids to the tree nodes; only export/import read it afterwards
+    ActionKeyRegistry key_registry = ActionKeyRegistry::traverseTreeAssignIds(
+        hollow_root
+    );
+    auto cards_registry = make_shared<const CardsKeyRegistry>(
+        CardsKeyRegistry::buildRegistry(deal_ranges, cluster_keys, flop_cards)
+    );
+    key_registry.serialize(key_registries_dir / kActionKeyRegistryFileName);
+    cards_registry->serialize(key_registries_dir / kCardsKeyRegistryFileName);
+    return {std::move(key_registry), std::move(cards_registry)};
+}
+
+
+// The action registry still has to stamp its ids onto the freshly built tree nodes
+pair<ActionKeyRegistry, shared_ptr<const CardsKeyRegistry>> loadKeyRegistries(
+    const filesystem::path& key_registries_dir,
+    HollowActionNode& hollow_root,
+    shared_ptr<const ICardsClusterKeyMap> cluster_keys
+) {
+    ActionKeyRegistry key_registry = ActionKeyRegistry::deserialize(
+        key_registries_dir / kActionKeyRegistryFileName
+    );
+    key_registry.assignExistingIdsToTree(hollow_root);
+    // the cluster key map is not part of the payload, the freshly loaded map is attached
+    auto cards_registry = make_shared<const CardsKeyRegistry>(
+        CardsKeyRegistry::deserialize(
+            key_registries_dir / kCardsKeyRegistryFileName, std::move(cluster_keys)
+        )
+    );
+    return {std::move(key_registry), std::move(cards_registry)};
+}
+
+pair<ActionKeyRegistry, shared_ptr<const CardsKeyRegistry>> getKeyRegistries(
+    bool continute_run,
+    const filesystem::path& key_registries_dir,
+    HollowActionNode& hollow_root,
+    const vector<optional<HandRange>>& deal_ranges,
+    shared_ptr<const ICardsClusterKeyMap> cluster_keys,
+    span<const uint8_t> flop_cards
+) {
+    if (continute_run) {
+        cout << "Loading key registries from " << key_registries_dir << endl;
+        return loadKeyRegistries(
+            key_registries_dir,
+            hollow_root,
+            cluster_keys
+        );
+    } else {
+        cout << "Saving key registries to " << key_registries_dir << endl;
+        return buildAndSaveKeyRegistries(
+            key_registries_dir,
+            hollow_root,
+            deal_ranges,
+            cluster_keys,
+            flop_cards
+        );
+    }
+}
+
+
 void parsePostflopCli(int argc, char** argv, CliOpts& opts) {
     CLI::App app{
         "Hollow MCCFR — postflop root: fixed flop (CLI), weighted hole sampling, same regret loop as "
@@ -407,6 +476,7 @@ int main(int argc, char** argv) {
     filesystem::path tree_dir = output_dir_path / kTreeSubdir;
     filesystem::path strategy_dir = output_dir_path / kStrategySubdir;
     filesystem::path game_information_dir = output_dir_path / kGameInformationSubdir;
+    filesystem::path key_registries_dir = output_dir_path / kKeyRegistriesSubdir;
 
     // optionally we will try to load the flat regret data, then use it to build bucketed regret data
     optional<StrategyRegretMap<SKey>> loaded_regret_data;
@@ -451,7 +521,7 @@ int main(int argc, char** argv) {
 
         // init output directories
         initOutputRoot(output_dir_path, opts.force);
-        for (auto& d : {tree_dir, strategy_dir, game_information_dir}) {
+        for (auto& d : {tree_dir, strategy_dir, game_information_dir, key_registries_dir}) {
             filesystem::create_directories(d);
         }
 
@@ -639,15 +709,13 @@ int main(int argc, char** argv) {
     canon_cache.reset();
     cluster_map.reset();
 
-    // the action registry assigns ids to the tree nodes; only export/import read it afterwards
-    ActionKeyRegistry key_registry = ActionKeyRegistry::traverseTreeAssignIds(*hollow_root);
-    // the registry takes ownership of the cluster key map: cards -> key -> id in one object
-    auto cards_registry = make_shared<const CardsKeyRegistry>(
-        CardsKeyRegistry::buildRegistry(
-            deal_ranges,
-            std::move(cluster_keys),
-            flop_vec
-        )
+    auto [key_registry, cards_registry] = getKeyRegistries(
+        opts.continue_run,
+        key_registries_dir,
+        *hollow_root,
+        deal_ranges,
+        std::move(cluster_keys),
+        flop_vec
     );
 
     auto bucketed_cfr_store = loaded_regret_data.has_value()

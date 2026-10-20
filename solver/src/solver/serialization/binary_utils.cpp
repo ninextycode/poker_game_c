@@ -56,7 +56,7 @@ vector<byte> BinaryUtils::readBlob(istream& in) {
     return buf;
 }
 
-void BinaryUtils::appendRoundActions(vector<byte>& buf, const RoundActions& actions) {
+void BinaryUtils::writeRoundActions(vector<byte>& buf, const RoundActions& actions) {
     for (int street = PREFLOP; street <= RIVER; street++) {
         appendVec<int>(buf, actions[street]);
     }
@@ -66,6 +66,20 @@ RoundActions BinaryUtils::readRoundActions(const vector<byte>& buf, size_t& idx)
     RoundActions actions;
     for (int street = PREFLOP; street <= RIVER; street++) {
         actions[street] = readVec<int>(buf, idx);
+    }
+    return actions;
+}
+
+void BinaryUtils::writeRoundActions(ostream& out, const RoundActions& actions) {
+    vector<byte> out_vec;
+    writeRoundActions(out, actions);
+    out.write(reinterpret_cast<const char*>(out_vec.data()), out_vec.size());
+}
+
+RoundActions BinaryUtils::readRoundActions(istream& in) {
+    RoundActions actions;
+    for (int street = PREFLOP; street <= RIVER; street++) {
+        actions[street] = readVec<int>(in);
     }
     return actions;
 }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <istream>
 #include <stdexcept>
 #include <type_traits>
 
@@ -24,6 +25,17 @@ T BinaryUtils::read(const vector<byte>& buf, size_t& idx) {
 }
 
 template <typename T>
+T BinaryUtils::read(istream& in) {
+    static_assert(is_trivially_copyable_v<T>);
+    array<char, sizeof(T)> bytes;
+    if (!in.read(bytes.data(), sizeof(T))) {
+        throw runtime_error("BinaryUtils::read: short read");
+    }
+    return bit_cast<T>(bytes);
+}
+
+
+template <typename T>
 void BinaryUtils::appendSpan(vector<byte>& buf, span<const T> v) {
     static_assert(is_trivially_copyable_v<T>);
     append<int>(buf, static_cast<int>(v.size()));
@@ -44,6 +56,17 @@ vector<T> BinaryUtils::readVec(const vector<byte>& buf, size_t& idx) {
     }
     vector<T> v(static_cast<size_t>(n));
     for (int i = 0; i < n; i++) { v[i] = read<T>(buf, idx); }
+    return v;
+}
+
+template <typename T>
+vector<T> BinaryUtils::readVec(istream& in) {
+    int n = read<int>(in);
+    vector<T> v(static_cast<size_t>(n));
+    in.read(
+        reinterpret_cast<char*>(v.data()),
+        static_cast<std::streamsize>(v.size() * sizeof(T))
+    );
     return v;
 }
 
@@ -79,17 +102,6 @@ template <size_t N>
 uint64_t BinaryUtils::unpackUint(array<uint8_t, N> const& k) noexcept {
     static_assert(N > 0 && N <= 8);
     return uintFromBytes<N>(k.data());
-}
-
-
-template <typename T>
-T BinaryUtils::read(istream& in) {
-    static_assert(is_trivially_copyable_v<T>);
-    array<char, sizeof(T)> bytes;
-    if (!in.read(bytes.data(), sizeof(T))) {
-        throw runtime_error("BinaryUtils::read: short read");
-    }
-    return bit_cast<T>(bytes);
 }
 
 template <typename T>

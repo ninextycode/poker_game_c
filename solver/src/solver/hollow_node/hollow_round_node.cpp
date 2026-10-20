@@ -195,7 +195,7 @@ vector<byte> HollowActionNode::serialize() const {
     BinaryUtils::append<uint64_t>(buf, getMemoryAddressId());
     BinaryUtils::append<uint8_t>(buf, static_cast<uint8_t>(current_stage_));
     BinaryUtils::append<int>(buf, current_player_idx_);
-    BinaryUtils::appendRoundActions(buf, action_key_.getActionHistory());
+    BinaryUtils::writeRoundActions(buf, action_key_.getActionHistory());
 
     BinaryUtils::append<int>(buf, static_cast<int>(children_.size()));
     for (size_t i = 0; i < children_.size(); i++) {

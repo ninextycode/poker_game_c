@@ -6,7 +6,7 @@
 
 vector<byte> ActionHistoryKey::serialize() const {
     vector<byte> out;
-    BinaryUtils::appendRoundActions(out, action_history_);
+    BinaryUtils::writeRoundActions(out, action_history_);
     return out;
 }
 

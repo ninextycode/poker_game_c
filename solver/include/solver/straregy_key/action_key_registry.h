@@ -4,7 +4,11 @@
 #include "hand_data/stage.h"
 #include "solver/straregy_key/action_history_key.h"
 
+#include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <iosfwd>
+#include <limits>
 #include <vector>
 
 using namespace std;
@@ -47,6 +51,27 @@ public:
     size_t size() const { return action_keys_.size(); }
 
     static ActionKeyRegistry traverseTreeAssignIds(HollowActionNode& root);
+
+    // stamps the ids of this registry onto the tree nodes
+    void assignExistingIdsToTree(HollowActionNode& root) const;
+
+    // Format
+    // magic (8 bytes)
+    // serialisation_version
+    // size
+    // All entries in the order of their ids
+    //   ActionKey0, n_children, current_stage, current_player (id 0)
+    //   ActionKey1, n_children, current_stage, current_player (id 1)
+    //   ...
+    //   ActionKeyN, n_children, current_stage, current_player
+    // The file holds exactly one registry, trailing bytes are rejected
+    void serialize(const filesystem::path& path) const;
+    static ActionKeyRegistry deserialize(const filesystem::path& path);
+    // same payload on an open stream
+    void serialize(ostream& out) const;
+    static ActionKeyRegistry deserialize(istream& in);
+
+    bool operator==(const ActionKeyRegistry& other) const;
 
 private:
     void checkId(uint32_t id, const char* where) const {

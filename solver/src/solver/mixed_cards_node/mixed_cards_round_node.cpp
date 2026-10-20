@@ -166,7 +166,7 @@ vector<byte> DecisionNode::serialize() const {
     BinaryUtils::append<uint64_t>(buf, getMemoryAddressId());
     BinaryUtils::append<uint8_t>(buf, static_cast<uint8_t>(stage_));
     BinaryUtils::append<int>(buf, player_index_);
-    BinaryUtils::appendRoundActions(buf, action_history_);
+    BinaryUtils::writeRoundActions(buf, action_history_);
     BinaryUtils::append<uint8_t>(buf, turn_live_index_);
     BinaryUtils::append<uint8_t>(buf, river_live_index_);
 

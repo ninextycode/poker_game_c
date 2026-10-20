@@ -26,15 +26,21 @@ public:
     template <typename T>
     static T read(const vector<byte>& buf, size_t& idx);
     template <typename T>
+    static T read(istream& in);
+    template <typename T>
     static void appendVec(vector<byte>& buf, const vector<T>& v);
     template <typename T>
     static void appendSpan(vector<byte>& buf, span<const T> v);
 
     template <typename T>
     static vector<T> readVec(const vector<byte>& buf, size_t& idx);
+    template <typename T>
+    static vector<T> readVec(istream& in);
 
-    static void appendRoundActions(vector<byte>& buf, const RoundActions& actions);
+    static void writeRoundActions(vector<byte>& buf, const RoundActions& actions);
     static RoundActions readRoundActions(const vector<byte>& buf, size_t& idx);
+    static void writeRoundActions(ostream& out, const RoundActions& actions);
+    static RoundActions readRoundActions(istream& in);
 
     static void writeBlob(ostream& out, const vector<byte>& buf);
     static vector<byte> readBlob(istream& in);

@@ -7,7 +7,9 @@
 #include "solver/straregy_key/cards_cluster_key.h"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <iosfwd>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -39,6 +41,22 @@ public:
     const CardsClusterKey& getCardsClusterKey(uint32_t id) const;
 
     size_t size() const;
+
+    // Format, written to / read from a shared stream
+    // size
+    // All cards keys in the order of their ids, 16 bytes each
+    //   CardsKey0 (id 0)
+    //   CardsKey1 (id 1)
+    //   ...
+    //   CardsKeyN
+    void serializeInto(ostream& out) const;
+    static CardsKeyRegistrySingle deserializeFrom(istream& in);
+
+    bool operator==(const CardsKeyRegistrySingle& other) const {
+        // the map is derived from cards_keys_, comparing the id-ordered vector is enough
+        return cards_keys_ == other.cards_keys_;
+    }
+
 private:
     gtl::flat_hash_map<CardsClusterKey, uint32_t> cards_key_ids_;
     vector<CardsClusterKey> cards_keys_;
@@ -99,6 +117,35 @@ public:
 
     // number of distinct cards keys registered for the player at the stage
     size_t size(Stage stage, int player) const;
+
+    size_t numPlayers() const { return registries_.size(); }
+    bool hasPlayer(int player) const {
+        return player >= 0
+            && size_t(player) < registries_.size()
+            && registries_[player].has_value();
+    }
+
+    // Format
+    // magic (8 bytes)
+    // serialisation_version
+    // number of players
+    // Per player
+    //   has_registry flag
+    //   if has, then for a player, per stage
+    //     CardsKeyRegistrySingle payload (an unplayable stage simply has zero keys)
+    // The cluster key map is not part of the payload
+    // The file holds exactly one registry, trailing bytes are rejected
+    void serialize(const filesystem::path& path) const;
+    static CardsKeyRegistry deserialize(
+        const filesystem::path& path,
+        shared_ptr<const ICardsClusterKeyMap> cluster_key_map
+    );
+
+    // same keys in the same id order for every player and stage,
+    // the cluster key map identity is not compared
+    bool operator==(const CardsKeyRegistry& other) const {
+        return registries_ == other.registries_;
+    }
 
 private:
     CardsKeyRegistry(
