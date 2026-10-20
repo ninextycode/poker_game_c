@@ -19,6 +19,8 @@ CardsKeyRegistry::buildRegistry(
     shared_ptr<const ICardsClusterKeyMap> cluster_key_map,
     span<const uint8_t> fixed_community_cards
 ) {
+    // stages before the fixed board cannot be played, their registries stay empty
+    Stage first_stage = stageFromNCommunityCards(int(fixed_community_cards.size()));
     vector<optional<CardsKeyRegistryStages>> registries;
     registries.reserve(hand_ranges.size());
     for (size_t player = 0; player < hand_ranges.size(); player++) {
@@ -26,7 +28,7 @@ CardsKeyRegistry::buildRegistry(
         auto& hand_range = hand_ranges[player];
         if (hand_range.has_value()) {
             stage_registries = CardsKeyRegistryStages();
-            for (Stage s = Stage::PREFLOP; s <= Stage::RIVER; s = Stage(s + 1)) {
+            for (Stage s = first_stage; s <= Stage::RIVER; s = Stage(s + 1)) {
                 stage_registries->at(s) = CardsKeyRegistrySingle::buildRegistry(
                     *hand_range, s,
                     fixed_community_cards,

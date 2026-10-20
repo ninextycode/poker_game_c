@@ -108,13 +108,23 @@ BenchResult runOldPath(
     int n_iterations,
     bool mp
 ) {
-    auto cfr_store = make_shared<BucketedCFRData>(BucketedCFRData::initialize(*hollow_root));
+    vector<uint8_t> flop_vec{flop_cards[0], flop_cards[1], flop_cards[2]};
+
+    ActionKeyRegistry key_registry = ActionKeyRegistry::traverseTreeAssignIds(*hollow_root);
+    auto cards_registry = make_shared<const CardsKeyRegistry>(
+        CardsKeyRegistry::buildRegistry(
+            deal_ranges,
+            make_shared<CardsClusterKeyMap>(cluster_map),
+            flop_vec
+        )
+    );
+    auto cfr_store = make_shared<BucketedCFRData>(key_registry, *cards_registry);
     ParallelHollowMCCFR parallel_mccfr(
         hollow_root,
         cfr_store,
         deal_ranges,
-        {flop_cards[0], flop_cards[1], flop_cards[2]},
-        make_shared<CardsClusterKeyMap>(cluster_map),
+        flop_vec,
+        cards_registry,
         make_shared<TwoPlayerEquityMap>()
     );
 
@@ -165,13 +175,21 @@ BenchResult runNewPath(
     );
     const auto equity_t1 = Clock::now();
 
-    auto cfr_store = make_shared<BucketedCFRData>(BucketedCFRData::initialize(*hollow_root));
+    ActionKeyRegistry key_registry = ActionKeyRegistry::traverseTreeAssignIds(*hollow_root);
+    auto cards_registry = make_shared<const CardsKeyRegistry>(
+        CardsKeyRegistry::buildRegistry(
+            deal_ranges,
+            make_shared<CardsClusterKeyFromCanonCache>(cluster_map, canon_cache),
+            flop_vec
+        )
+    );
+    auto cfr_store = make_shared<BucketedCFRData>(key_registry, *cards_registry);
     ParallelHollowMCCFR parallel_mccfr(
         hollow_root,
         cfr_store,
         deal_ranges,
         flop_vec,
-        make_shared<CardsClusterKeyFromCanonCache>(cluster_map, canon_cache),
+        cards_registry,
         equity_cache
     );
 

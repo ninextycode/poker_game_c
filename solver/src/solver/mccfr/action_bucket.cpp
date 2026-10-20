@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <limits>
 #include <stdexcept>
+#include <string>
 
 namespace {
 
@@ -23,26 +24,8 @@ ActionBucket::ActionBucket(
 {
 }
 
-pair<size_t, size_t> ActionBucket::slotRange(
-    uint32_t cards_key_id, const char* where
-) const {
-    size_t start = size_t(cards_key_id) * n_action_options_;
-    size_t end = start + n_action_options_;
-    if (end > data_size_) { throw out_of_range(where); }
-    return {start, end};
-}
-
-span<const double> ActionBucket::getRegretValues(uint32_t cards_key_id) const {
-    auto [start, end] = slotRange(cards_key_id, "ActionBucket::getRegretValues");
-    const double* rv_data = regret_values_.data();
-    return span<const double>(rv_data + start, rv_data + end);
-}
-
-
-span<const double> ActionBucket::getCumStratNotNormValues(uint32_t cards_key_id) const {
-    auto [start, end] = slotRange(cards_key_id, "ActionBucket::getCumStratNotNormValues");
-    const double* csnn_data = cum_strat_not_norm_.data();
-    return span<const double>(csnn_data + start, csnn_data + end);
+void ActionBucket::throwInvalidId(const char* where) {
+    throw out_of_range(string(where) + ": invalid cards key id");
 }
 
 void ActionBucket::accumulateData(

@@ -22,16 +22,19 @@ using namespace hollow_mccfr;
 
 namespace {
 
+// Every distinct hand gets its own key at every stage, independent of the board,
+// so the cards key registry holds one id per hand of the range for each stage.
 class StubCardsClusterKeyMap : public ICardsClusterKeyMap {
 public:
     CardsClusterKey getClusterCardsKey(
-        const Hand&,
+        const Hand& hand,
         span<const uint8_t> community_cards
     ) const override {
         size_t n_clusters = community_cards.empty()
             ? 1
             : size_t(stageFromNCommunityCards(int(community_cards.size()))) + 1;
-        vector<uint32_t> clusters(n_clusters, 1);
+        uint32_t hand_cluster = uint32_t(hand.data()[0]) * 52 + uint32_t(hand.data()[1]);
+        vector<uint32_t> clusters(n_clusters, hand_cluster);
         return CardsClusterKey(clusters);
     }
 };
@@ -64,8 +67,10 @@ shared_ptr<HollowActionNode> makeFlopShowdownTree() {
 
     RoundActions history;
     vector<int> child_actions = {0};
+    // action nodes sit on the flop: the fixed board is a flop, so the cards key
+    // registry has no preflop keys and a preflop acting node would have no slots
     return make_shared<HollowActionNode>(
-        PREFLOP,
+        FLOP,
         0,
         history,
         nullptr,
@@ -90,7 +95,7 @@ shared_ptr<HollowActionNode> makeMultiActionTree() {
         child_history[FLOP] = {flop_action};
         vector<int> child_actions = {0};
         return make_shared<HollowActionNode>(
-            PREFLOP,
+            FLOP,
             0,
             child_history,
             nullptr,
@@ -107,7 +112,7 @@ shared_ptr<HollowActionNode> makeMultiActionTree() {
     };
     vector<int> child_actions(children.size(), 0);
     return make_shared<HollowActionNode>(
-        PREFLOP,
+        FLOP,
         0,
         base_history,
         nullptr,
@@ -116,14 +121,22 @@ shared_ptr<HollowActionNode> makeMultiActionTree() {
     );
 }
 
+// Four hands per player, so with the stub map every bucket has
+// cards key ids 0..3 and the reduction tests can address distinct slots.
 vector<optional<HandRange>> makeHeadsUpRanges() {
     vector<optional<HandRange>> ranges(2);
     HandRange p0;
     p0.setWeight(Card::cardStringToIndex("Ah"), Card::cardStringToIndex("Kd"), 1.0);
+    p0.setWeight(Card::cardStringToIndex("Kh"), Card::cardStringToIndex("Qd"), 1.0);
+    p0.setWeight(Card::cardStringToIndex("Qh"), Card::cardStringToIndex("Jd"), 1.0);
+    p0.setWeight(Card::cardStringToIndex("Jh"), Card::cardStringToIndex("Td"), 1.0);
     HandRange p1;
     p1.setWeight(Card::cardStringToIndex("Qs"), Card::cardStringToIndex("Jc"), 1.0);
-    ranges[0] = move(p0);
-    ranges[1] = move(p1);
+    p1.setWeight(Card::cardStringToIndex("Ts"), Card::cardStringToIndex("9c"), 1.0);
+    p1.setWeight(Card::cardStringToIndex("9s"), Card::cardStringToIndex("8c"), 1.0);
+    p1.setWeight(Card::cardStringToIndex("8s"), Card::cardStringToIndex("5c"), 1.0);
+    ranges[0] = std::move(p0);
+    ranges[1] = std::move(p1);
     return ranges;
 }
 
@@ -135,14 +148,22 @@ vector<uint8_t> flopCards() {
     };
 }
 
-ParallelHollowMCCFR makeSolver(uint64_t seed, size_t n_merge_groups = 0) {
-    shared_ptr<HollowActionNode> root = makeFlopShowdownTree();
-    auto cfr_data = make_shared<BucketedCFRData>(BucketedCFRData::initialize(*root));
-    vector<optional<HandRange>> ranges = makeHeadsUpRanges();
-    auto cards_key_registry = make_shared<const CardsKeyRegistry>(
+shared_ptr<const CardsKeyRegistry> makeStubCardsKeyRegistry(
+    const vector<optional<HandRange>>& ranges
+) {
+    return make_shared<const CardsKeyRegistry>(
         CardsKeyRegistry::buildRegistry(
             ranges, make_shared<StubCardsClusterKeyMap>(), flopCards()
         )
+    );
+}
+
+ParallelHollowMCCFR makeSolver(uint64_t seed, size_t n_merge_groups = 0) {
+    shared_ptr<HollowActionNode> root = makeFlopShowdownTree();
+    vector<optional<HandRange>> ranges = makeHeadsUpRanges();
+    auto cards_key_registry = makeStubCardsKeyRegistry(ranges);
+    auto cfr_data = make_shared<BucketedCFRData>(
+        ActionKeyRegistry::traverseTreeAssignIds(*root), *cards_key_registry
     );
     auto equity_map = make_shared<FixedEquityMap>();
     return ParallelHollowMCCFR(
@@ -159,12 +180,10 @@ ParallelHollowMCCFR makeSolver(uint64_t seed, size_t n_merge_groups = 0) {
 
 ParallelHollowMCCFR makeMultiActionSolver(uint64_t seed, size_t n_merge_groups = 0) {
     shared_ptr<HollowActionNode> root = makeMultiActionTree();
-    auto cfr_data = make_shared<BucketedCFRData>(BucketedCFRData::initialize(*root));
     vector<optional<HandRange>> ranges = makeHeadsUpRanges();
-    auto cards_key_registry = make_shared<const CardsKeyRegistry>(
-        CardsKeyRegistry::buildRegistry(
-            ranges, make_shared<StubCardsClusterKeyMap>(), flopCards()
-        )
+    auto cards_key_registry = makeStubCardsKeyRegistry(ranges);
+    auto cfr_data = make_shared<BucketedCFRData>(
+        ActionKeyRegistry::traverseTreeAssignIds(*root), *cards_key_registry
     );
     auto equity_map = make_shared<FixedEquityMap>();
     return ParallelHollowMCCFR(
@@ -179,28 +198,41 @@ ParallelHollowMCCFR makeMultiActionSolver(uint64_t seed, size_t n_merge_groups =
     );
 }
 
-StrategyRegretMap<SKey> runAndSnapshot(ParallelHollowMCCFR& solver, size_t n_deals) {
+BucketedCFRData runAndSnapshot(ParallelHollowMCCFR& solver, size_t n_deals) {
     solver.run(n_deals, 1, /*parallel=*/false);
-    return ParallelHollowMCCFR::TestAccess::cfrData(solver).buildFlatRegretMap();
+    return ParallelHollowMCCFR::TestAccess::cfrData(solver);
 }
 
-bool sameRegretMaps(
-    const StrategyRegretMap<SKey>& left,
-    const StrategyRegretMap<SKey>& right
-) {
-    if (left.size() != right.size()) {
+bool sameSpan(span<const double> left, span<const double> right) {
+    return equal(left.begin(), left.end(), right.begin(), right.end());
+}
+
+// Slot-by-slot comparison of two stores with the same layout.
+// The reduction tests care about the stored numbers, not about the keys
+// behind the ids, so no registry is needed here.
+bool sameCfrData(const BucketedCFRData& left, const BucketedCFRData& right) {
+    const vector<ActionBucket>& left_buckets = left.actionBuckets();
+    const vector<ActionBucket>& right_buckets = right.actionBuckets();
+    if (left_buckets.size() != right_buckets.size()) {
         return false;
     }
-    for (const auto& [key, regret] : left) {
-        auto it = right.find(key);
-        if (it == right.end()) {
+    for (size_t action_key_id = 0; action_key_id < left_buckets.size(); ++action_key_id) {
+        const ActionBucket& lb = left_buckets[action_key_id];
+        const ActionBucket& rb = right_buckets[action_key_id];
+        if (lb.numCardsKeys() != rb.numCardsKeys()
+            || lb.numActionOptions() != rb.numActionOptions()) {
             return false;
         }
-        if (it->second.getRegretSum() != regret.getRegretSum()) {
-            return false;
-        }
-        if (it->second.getCumulativeStrategy() != regret.getCumulativeStrategy()) {
-            return false;
+        for (uint32_t cards_key_id = 0; cards_key_id < lb.numCardsKeys(); ++cards_key_id) {
+            if (!sameSpan(lb.getRegretValues(cards_key_id), rb.getRegretValues(cards_key_id))) {
+                return false;
+            }
+            if (!sameSpan(
+                    lb.getCumStratNotNormValues(cards_key_id),
+                    rb.getCumStratNotNormValues(cards_key_id)
+                )) {
+                return false;
+            }
         }
     }
     return true;
@@ -208,12 +240,11 @@ bool sameRegretMaps(
 
 UpdateRecord makeRecord(
     uint32_t action_key_id,
-    uint32_t cluster,
+    uint32_t cards_key_id,
     span<const double> regret_delta,
     span<const double> strategy_delta
 ) {
-    CardsClusterKey cards_key(span<const uint32_t>(&cluster, 1));
-    UpdateRecord record(action_key_id, std::move(cards_key), regret_delta.size());
+    UpdateRecord record(action_key_id, cards_key_id, regret_delta.size());
     copy(regret_delta.begin(), regret_delta.end(), record.update.regret_delta.begin());
     copy(strategy_delta.begin(), strategy_delta.end(),
          record.update.cumulative_strategy_delta.begin());
@@ -257,18 +288,17 @@ TEST(ParallelHollowMCCFRSchedulingTest, ExactDealCountsAndRunComposition) {
     runAndExpect(9, 4, 3);
 
     ParallelHollowMCCFR::TestAccess::globalTrainingIndex(solver) = 0;
-    StrategyRegretMap<SKey> once_state = runAndSnapshot(solver, 5);
+    BucketedCFRData once_state = runAndSnapshot(solver, 5);
     ParallelHollowMCCFR fresh = makeSolver(1234);
-    StrategyRegretMap<SKey> replay_state = runAndSnapshot(fresh, 5);
-    EXPECT_TRUE(sameRegretMaps(once_state, replay_state));
+    BucketedCFRData replay_state = runAndSnapshot(fresh, 5);
+    EXPECT_TRUE(sameCfrData(once_state, replay_state));
 
     ParallelHollowMCCFR split_solver = makeSolver(1234);
     ParallelHollowMCCFR::TestAccess::globalTrainingIndex(split_solver) = 0;
     split_solver.run(3, 1, false);
     split_solver.run(2, 1, false);
-    StrategyRegretMap<SKey> split_state =
-        ParallelHollowMCCFR::TestAccess::cfrData(split_solver).buildFlatRegretMap();
-    EXPECT_TRUE(sameRegretMaps(split_state, once_state));
+    const BucketedCFRData& split_state = ParallelHollowMCCFR::TestAccess::cfrData(split_solver);
+    EXPECT_TRUE(sameCfrData(split_state, once_state));
 }
 
 TEST(ParallelHollowMCCFRBatchingTest, WorkerRecordSpanCoversSynchronizationBatch) {
@@ -323,9 +353,9 @@ TEST(ParallelHollowMCCFRReductionTest, GroupedReductionMatchesSerialForSameRecor
     array<double, 2> strat_b{0.0, 0.0};
 
     vector<UpdateRecord> records = {
-        makeRecord(0, 10, delta_a, strat_a),
-        makeRecord(0, 11, delta_a, strat_a),
-        makeRecord(0, 10, delta_b, strat_b),
+        makeRecord(0, 0, delta_a, strat_a),
+        makeRecord(0, 1, delta_a, strat_a),
+        makeRecord(0, 0, delta_b, strat_b),
     };
 
     ParallelHollowMCCFR serial_solver = makeSolver(2);
@@ -337,8 +367,6 @@ TEST(ParallelHollowMCCFRReductionTest, GroupedReductionMatchesSerialForSameRecor
         records
     );
     ParallelHollowMCCFR::TestAccess::reduceDealOrder(serial_solver, 1);
-    StrategyRegretMap<SKey> serial_map =
-        ParallelHollowMCCFR::TestAccess::cfrData(serial_solver).buildFlatRegretMap();
 
     ParallelHollowMCCFR grouped_solver = makeSolver(3, 4);
     grouped_solver.run(1, 1, false);
@@ -349,34 +377,36 @@ TEST(ParallelHollowMCCFRReductionTest, GroupedReductionMatchesSerialForSameRecor
     ParallelHollowMCCFR::TestAccess::resetStats(grouped_solver);
     ParallelHollowMCCFR::TestAccess::reduceGrouped(grouped_solver, 1);
 
-    StrategyRegretMap<SKey> grouped_map =
-        ParallelHollowMCCFR::TestAccess::cfrData(grouped_solver).buildFlatRegretMap();
-    EXPECT_TRUE(sameRegretMaps(serial_map, grouped_map));
+    EXPECT_TRUE(sameCfrData(
+        ParallelHollowMCCFR::TestAccess::cfrData(serial_solver),
+        ParallelHollowMCCFR::TestAccess::cfrData(grouped_solver)
+    ));
 }
 
 TEST(ParallelHollowMCCFRReductionTest, SameKeyClampingOrderIsPreserved) {
     shared_ptr<HollowActionNode> root = makeFlopShowdownTree();
-    BucketedCFRData data(BucketedCFRData::initialize(*root));
+    ActionKeyRegistry action_key_registry = ActionKeyRegistry::traverseTreeAssignIds(*root);
+    auto cards_key_registry = makeStubCardsKeyRegistry(makeHeadsUpRanges());
 
     array<double, 1> positive{2.0};
     array<double, 1> negative{-5.0};
 
     auto applyOrdered = [&](span<const double> first, span<const double> second) {
-        BucketedCFRData local(BucketedCFRData::initialize(*root));
-        local.accumulateUpdateRecord(makeRecord(0, 7, first, first));
-        local.accumulateUpdateRecord(makeRecord(0, 7, second, second));
-        return local.buildFlatRegretMap();
+        BucketedCFRData local(action_key_registry, *cards_key_registry);
+        local.accumulateUpdateRecord(makeRecord(0, 0, first, first));
+        local.accumulateUpdateRecord(makeRecord(0, 0, second, second));
+        span<const double> regret = local.findRegretValues(0, 0);
+        return vector<double>(regret.begin(), regret.end());
     };
 
-    StrategyRegretMap<SKey> pos_then_neg = applyOrdered(positive, negative);
-    StrategyRegretMap<SKey> neg_then_pos = applyOrdered(negative, positive);
+    vector<double> pos_then_neg = applyOrdered(positive, negative);
+    vector<double> neg_then_pos = applyOrdered(negative, positive);
 
     ASSERT_EQ(pos_then_neg.size(), 1u);
     ASSERT_EQ(neg_then_pos.size(), 1u);
-    EXPECT_NE(
-        pos_then_neg.begin()->second.getRegretSum(),
-        neg_then_pos.begin()->second.getRegretSum()
-    );
+    // regret sums are floored at zero after every update, so the order matters:
+    // +2 then -5 ends at 0, while -5 then +2 ends at 2
+    EXPECT_NE(pos_then_neg, neg_then_pos);
 }
 
 TEST(ParallelHollowMCCFRParallelSmokeTest, MultiThreadRunCompletes) {
@@ -395,9 +425,9 @@ TEST(ParallelHollowMCCFRReductionTest, SerialAndGroupedStatsMatchForSameRecords)
     array<double, 2> strat_b{0.0, 0.0};
 
     vector<UpdateRecord> records = {
-        makeRecord(0, 10, delta_a, strat_a),
-        makeRecord(0, 11, delta_a, strat_a),
-        makeRecord(0, 10, delta_b, strat_b),
+        makeRecord(0, 0, delta_a, strat_a),
+        makeRecord(0, 1, delta_a, strat_a),
+        makeRecord(0, 0, delta_b, strat_b),
     };
 
     auto reduceLoadedRecords = [&](ParallelHollowMCCFR& solver, bool grouped) {
@@ -455,10 +485,10 @@ TEST(ParallelHollowMCCFRReductionTest, EveryRecordReducedExactlyOnce) {
 TEST(ParallelHollowMCCFRReductionTest, EachActionBucketOwnedByOneMergeGroup) {
     array<double, 1> delta{1.0};
     vector<UpdateRecord> records = {
-        makeRecord(0, 10, delta, delta),
-        makeRecord(1, 10, delta, delta),
-        makeRecord(2, 10, delta, delta),
-        makeRecord(3, 10, delta, delta),
+        makeRecord(0, 0, delta, delta),
+        makeRecord(1, 0, delta, delta),
+        makeRecord(2, 0, delta, delta),
+        makeRecord(3, 0, delta, delta),
     };
 
     ParallelHollowMCCFR solver = makeSolver(13, 4);
@@ -491,11 +521,11 @@ TEST(ParallelHollowMCCFRReductionTest, EachActionBucketOwnedByOneMergeGroup) {
 
 TEST(ParallelHollowMCCFRReductionTest, MergeGroupCountsAboveAndBelowThreadCount) {
     array<double, 1> delta{1.0};
-    // makeFlopShowdownTree() registers a single action id (0); vary cluster keys instead.
+    // makeFlopShowdownTree() registers a single action id (0); vary cards key ids instead.
     vector<UpdateRecord> records = {
-        makeRecord(0, 10, delta, delta),
-        makeRecord(0, 11, delta, delta),
-        makeRecord(0, 12, delta, delta),
+        makeRecord(0, 0, delta, delta),
+        makeRecord(0, 1, delta, delta),
+        makeRecord(0, 2, delta, delta),
     };
 
     for (size_t n_merge_groups : {1u, 2u, 8u}) {
@@ -564,13 +594,13 @@ TEST(ParallelHollowMCCFRReductionTest, Multiuint32_tMultiWorkerGroupedMatchesSer
     array<double, 1> delta_b{-0.5};
 
     vector<UpdateRecord> worker0_records = {
-        makeRecord(0, 10, delta_a, delta_a),
-        makeRecord(1, 11, delta_a, delta_a),
-        makeRecord(0, 10, delta_b, delta_b),
+        makeRecord(0, 0, delta_a, delta_a),
+        makeRecord(1, 1, delta_a, delta_a),
+        makeRecord(0, 0, delta_b, delta_b),
     };
     vector<UpdateRecord> worker1_records = {
-        makeRecord(2, 12, delta_a, delta_a),
-        makeRecord(3, 13, delta_a, delta_a),
+        makeRecord(2, 2, delta_a, delta_a),
+        makeRecord(3, 3, delta_a, delta_a),
     };
 
     configureOpenMpTeam(n_workers);
@@ -594,15 +624,11 @@ TEST(ParallelHollowMCCFRReductionTest, Multiuint32_tMultiWorkerGroupedMatchesSer
     ParallelHollowMCCFR serial_solver = prepareSolver(100, 0);
     ParallelHollowMCCFR::TestAccess::resetStats(serial_solver);
     ParallelHollowMCCFR::TestAccess::reduceDealOrder(serial_solver, n_workers);
-    StrategyRegretMap<SKey> serial_map =
-        ParallelHollowMCCFR::TestAccess::cfrData(serial_solver).buildFlatRegretMap();
     const ParallelHollowMCCFR::Stats& serial_stats = serial_solver.stats();
 
     ParallelHollowMCCFR grouped_solver = prepareSolver(101, n_merge_groups);
     ParallelHollowMCCFR::TestAccess::resetStats(grouped_solver);
     ParallelHollowMCCFR::TestAccess::reduceGrouped(grouped_solver, n_workers);
-    StrategyRegretMap<SKey> grouped_map =
-        ParallelHollowMCCFR::TestAccess::cfrData(grouped_solver).buildFlatRegretMap();
     const ParallelHollowMCCFR::Stats& grouped_stats = grouped_solver.stats();
 
     array<bool, 4> group_used{};
@@ -620,7 +646,10 @@ TEST(ParallelHollowMCCFRReductionTest, Multiuint32_tMultiWorkerGroupedMatchesSer
     size_t groups_with_records = count(group_used.begin(), group_used.end(), true);
     EXPECT_GE(groups_with_records, 2u);
 
-    EXPECT_TRUE(sameRegretMaps(serial_map, grouped_map));
+    EXPECT_TRUE(sameCfrData(
+        ParallelHollowMCCFR::TestAccess::cfrData(serial_solver),
+        ParallelHollowMCCFR::TestAccess::cfrData(grouped_solver)
+    ));
     EXPECT_EQ(grouped_stats.records_accumulated, serial_stats.records_accumulated);
     EXPECT_EQ(
         grouped_stats.records_accumulated,

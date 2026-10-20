@@ -56,7 +56,11 @@ constexpr const char* kGameInformationSubdir = "game_information";
 constexpr const char* kTreeFileName = "game_tree_postflop.bin";
 
 struct RegretMetrics {
+    // map-backed store: entries; slab-backed store: slots touched by at least one update,
+    // so the column stays comparable across the two layouts
     size_t num_infosets = 0;
+    // slab-backed store only: every preallocated slot, visited or not
+    size_t num_slots = 0;
     double avg_positive_regret = 0.0;
     double max_regret = 0.0;
     double min_regret = 0.0;
@@ -125,9 +129,11 @@ RegretMetrics getRegretMetrics(const StrategyRegretMap<SKey>& regret_data) {
     return metrics;
 }
 
+// Called once per logged step after run() returns, never inside the training loop,
+// so the extra per-slot reads here cost nothing in run() wall time.
 RegretMetrics getRegretMetrics(const BucketedCFRData& cfr_data) {
     RegretMetrics metrics{};
-    metrics.num_infosets = cfr_data.numInfosets();
+    metrics.num_slots = cfr_data.numInfosets();
 
     double sum_positive = 0.0;
     bool have_regret = false;
@@ -135,12 +141,21 @@ RegretMetrics getRegretMetrics(const BucketedCFRData& cfr_data) {
     for (const ActionBucket& bucket : cfr_data.actionBuckets()) {
         for (uint32_t cards_key_id = 0; cards_key_id < bucket.numCardsKeys(); ++cards_key_id) {
             span<const double> regret_values = bucket.getRegretValues(cards_key_id);
+            span<const double> cum_strat = bucket.getCumStratNotNormValues(cards_key_id);
+
+            // a visited slot has a non-zero cumulative strategy or a positive regret,
+            // computed inside the pass that already reads every regret value
+            bool visited = false;
+            for (double c : cum_strat) {
+                if (c != 0.0) { visited = true; break; }
+            }
 
             for (double r : regret_values) {
                 ++metrics.total_actions;
 
                 if (r > 0) {
                     sum_positive += r;
+                    visited = true;
                 }
 
                 if (!have_regret) {
@@ -152,6 +167,8 @@ RegretMetrics getRegretMetrics(const BucketedCFRData& cfr_data) {
                     metrics.min_regret = min(metrics.min_regret, r);
                 }
             }
+
+            if (visited) { ++metrics.num_infosets; }
         }
     }
 
@@ -713,6 +730,11 @@ int main(int argc, char** argv) {
     double main_loop_sec = chrono::duration<double>(main_loop_t1 - main_loop_t0).count();
 
     cout << sep_line << endl;
+    {
+        RegretMetrics final_m = getRegretMetrics(*bucketed_cfr_store);
+        cout << "Infoset slots allocated: " << final_m.num_slots
+             << ", visited: " << final_m.num_infosets << endl;
+    }
     cout << "Main loop in ";
     cout << log_utils::formatDouble(main_loop_sec, 3) << " s" << endl;
     cout << "Training (ParallelHollowMCCFR::run only) in ";

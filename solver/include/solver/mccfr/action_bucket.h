@@ -23,8 +23,16 @@ public:
     size_t numCardsKeys() const { return n_cards_keys_; }
 
     // throw exception on an invalid cards key id
-    span<const double> getRegretValues(uint32_t cards_key_id) const;
-    span<const double> getCumStratNotNormValues(uint32_t cards_key_id) const;
+    span<const double> getRegretValues(uint32_t cards_key_id) const {
+        auto [start, end] = slotRange(cards_key_id, "ActionBucket::getRegretValues");
+        const double* rv_data = regret_values_.data();
+        return span<const double>(rv_data + start, rv_data + end);
+    }
+    span<const double> getCumStratNotNormValues(uint32_t cards_key_id) const {
+        auto [start, end] = slotRange(cards_key_id, "ActionBucket::getCumStratNotNormValues");
+        const double* csnn_data = cum_strat_not_norm_.data();
+        return span<const double>(csnn_data + start, csnn_data + end);
+    }
     void accumulateData(
         uint32_t cards_key_id,
         span<const double> regret_values_delta,
@@ -43,7 +51,14 @@ public:
 
 private:
     // [start, end) of the slot in both slabs, throw on an invalid id
-    pair<size_t, size_t> slotRange(uint32_t cards_key_id, const char* where) const;
+    // inlined on the traversal and reduction hot paths; the cold throw stays out of line
+    pair<size_t, size_t> slotRange(uint32_t cards_key_id, const char* where) const {
+        size_t start = size_t(cards_key_id) * n_action_options_;
+        size_t end = start + n_action_options_;
+        if (end > data_size_) [[unlikely]] { throwInvalidId(where); }
+        return {start, end};
+    }
+    [[noreturn]] static void throwInvalidId(const char* where);
 
     size_t n_action_options_;
     size_t n_cards_keys_;

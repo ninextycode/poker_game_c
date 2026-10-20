@@ -206,7 +206,7 @@ struct ParallelMccfrWorkerTestHarness {
     shared_ptr<IEquityMap> equity_map_ = make_shared<CountingEquityMap>();
     shared_ptr<HollowActionNode> root_node_ = makeFlopShowdownTree();
     shared_ptr<BucketedCFRData> cfr_data_ = make_shared<BucketedCFRData>(
-        BucketedCFRData::initialize(*root_node_)
+        ActionKeyRegistry::traverseTreeAssignIds(*root_node_), *cards_key_registry_
     );
     LivePlayersIdx alive_players_idx_{2, vector<int>{}};
     ParallelHollowMCCFRWorker worker;

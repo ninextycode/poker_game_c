@@ -165,14 +165,14 @@ write_metadata
 
 run_warmup() {
     [[ "$DO_WARMUP" == true ]] || return 0
-    echo "Starting unmeasured warm-up run"
+    echo "Starting unmeasured warm-up run (log: $PROFILE_DIR/warmup.log)"
     run_with_omp "$BIN" "${COMMON_ARGS[@]}" --output-dir "$PROFILE_DIR/warmup-output" \
         > "$PROFILE_DIR/warmup.log" 2>&1
 }
 
 run_clean_repetitions() {
     for ((run = 1; run <= CLEAN_RUNS; ++run)); do
-        echo "Starting clean run $run of $CLEAN_RUNS"
+        echo "Starting clean run $run of $CLEAN_RUNS (log: $PROFILE_DIR/clean-run-$run.log)"
         run_with_omp "$BIN" "${COMMON_ARGS[@]}" \
             --metrics-json \
             --output-dir "$PROFILE_DIR/clean-run-$run-output" \
