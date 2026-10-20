@@ -5,8 +5,6 @@
 #include <array>
 #include <cstdint>
 #include <fstream>
-#include <istream>
-#include <ostream>
 #include <stdexcept>
 #include <string>
 
@@ -148,8 +146,7 @@ ActionKeyRegistry ActionKeyRegistry::traverseTreeAssignIds(
 
 void ActionKeyRegistry::assignExistingIdsToTree(HollowActionNode& root) const {
     size_t n_visited = 0;
-    
-    ActionKeyRegistry registry;
+
     vector<HollowActionNode*> stack;
     stack.push_back(&root);
 
@@ -160,7 +157,7 @@ void ActionKeyRegistry::assignExistingIdsToTree(HollowActionNode& root) const {
         auto it = action_key_ids_.find(node->getActionKey());
         if (it == action_key_ids_.end()) {
             throw invalid_argument(
-                "ActionKeyRegistry::assignIdsToTree: tree node action key is not in the registry"
+                "ActionKeyRegistry::assignExistingIdsToTree: tree node action key is not in the registry"
             );
         }
 
@@ -169,12 +166,12 @@ void ActionKeyRegistry::assignExistingIdsToTree(HollowActionNode& root) const {
             || current_stages_[id] != node->getCurrentStage()
             || current_players_[id] != node->getCurrentPlayer()) {
             throw invalid_argument(
-                "ActionKeyRegistry::assignIdsToTree: tree node disagrees with the registry entry"
+                "ActionKeyRegistry::assignExistingIdsToTree: tree node disagrees with the registry entry"
             );
         }
-
+        node->setActionKeyId(id);
         ++n_visited;
-        
+
         for (const shared_ptr<HollowRoundNode>& child : node->getChildren()) {
             if (!child->isTerminal()) {
                 stack.push_back(static_cast<HollowActionNode*>(child.get()));
@@ -185,7 +182,7 @@ void ActionKeyRegistry::assignExistingIdsToTree(HollowActionNode& root) const {
     // every tree node maps to a distinct key, so a full match visits every registry entry
     if (n_visited != action_keys_.size()) {
         throw invalid_argument(
-            "ActionKeyRegistry::assignIdsToTree: registry has entries the tree does not reach"
+            "ActionKeyRegistry::assignExistingIdsToTree: registry has entries the tree does not reach"
         );
     }
 }

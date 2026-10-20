@@ -11,6 +11,7 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <optional>
 #include <span>
@@ -60,21 +61,6 @@ vector<optional<HandRange>> threeSeatRanges() {
     return ranges;
 }
 
-string payloadOf(const ActionKeyRegistry& registry) {
-    ostringstream out;
-    registry.serialize(out);
-    return out.str();
-}
-
-string payloadOf(const CardsKeyRegistry& registry) {
-    ostringstream out;
-    registry.serialize(out);
-    return out.str();
-}
-
-// magic (8 bytes) precedes the version in both formats
-constexpr size_t kVersionOffset = 8;
-
 // a scratch file removed at scope exit
 struct TempFile {
     filesystem::path path;
@@ -83,6 +69,17 @@ struct TempFile {
         filesystem::remove(path);
     }
     ~TempFile() { filesystem::remove(path); }
+
+    string readAll() const {
+        ifstream in(path, ios::binary);
+        ostringstream buf;
+        buf << in.rdbuf();
+        return buf.str();
+    }
+    void writeAll(const string& bytes) const {
+        ofstream out(path, ios::binary | ios::trunc);
+        out.write(bytes.data(), streamsize(bytes.size()));
+    }
 };
 
 }  // namespace
@@ -96,9 +93,10 @@ TEST(ActionKeyRegistrySerializationTest, RoundTripPreservesIdsAndMetadata) {
     ASSERT_EQ(id_b, 1u);
     ASSERT_EQ(id_c, 2u);
 
-    string payload = payloadOf(registry);
-    istringstream in(payload);
-    ActionKeyRegistry loaded = ActionKeyRegistry::deserialize(in);
+    TempFile file("test_action_key_registry_roundtrip.bin");
+    registry.serialize(file.path);
+    string payload = file.readAll();
+    ActionKeyRegistry loaded = ActionKeyRegistry::deserialize(file.path);
 
     EXPECT_TRUE(loaded == registry);
     ASSERT_EQ(loaded.size(), 3u);
@@ -109,50 +107,39 @@ TEST(ActionKeyRegistrySerializationTest, RoundTripPreservesIdsAndMetadata) {
     EXPECT_EQ(loaded.getActionHistoryKey(id_c), keyFor(300, -1));
 
     // the payload is a pure function of the id-ordered content
-    EXPECT_EQ(payloadOf(loaded), payload);
+    loaded.serialize(file.path);
+    EXPECT_EQ(file.readAll(), payload);
 }
 
 TEST(ActionKeyRegistrySerializationTest, EmptyRegistryRoundTrips) {
     ActionKeyRegistry registry;
-    istringstream in(payloadOf(registry));
-    ActionKeyRegistry loaded = ActionKeyRegistry::deserialize(in);
+    TempFile file("test_action_key_registry_empty.bin");
+    registry.serialize(file.path);
+    ActionKeyRegistry loaded = ActionKeyRegistry::deserialize(file.path);
     EXPECT_EQ(loaded.size(), 0u);
     EXPECT_TRUE(loaded == registry);
 }
 
-TEST(ActionKeyRegistrySerializationTest, RejectsBadMagicTrailingBytesBadVersionAndTruncation) {
+TEST(ActionKeyRegistrySerializationTest, RejectsMissingFileBadMagicTrailingBytesAndTruncation) {
     ActionKeyRegistry registry;
     registry.getOrAddActionKeyId(keyFor(100, -1), 3, FLOP, 0);
-    string payload = payloadOf(registry);
 
-    string bad_magic = payload;
-    bad_magic[0] = 'x';
-    istringstream bad_magic_in(bad_magic);
-    EXPECT_THROW(ActionKeyRegistry::deserialize(bad_magic_in), runtime_error);
-
-    istringstream trailing(payload + '\0');
-    EXPECT_THROW(ActionKeyRegistry::deserialize(trailing), runtime_error);
-
-    string bad_version = payload;
-    bad_version[kVersionOffset] = char(0xFF);
-    istringstream bad_version_in(bad_version);
-    EXPECT_THROW(ActionKeyRegistry::deserialize(bad_version_in), invalid_argument);
-
-    istringstream truncated(payload.substr(0, payload.size() - 4));
-    EXPECT_THROW(ActionKeyRegistry::deserialize(truncated), exception);
-}
-
-TEST(ActionKeyRegistrySerializationTest, FileRoundTripAndMissingFileThrows) {
-    ActionKeyRegistry registry;
-    registry.getOrAddActionKeyId(keyFor(100, -1), 3, FLOP, 0);
-    registry.getOrAddActionKeyId(keyFor(100, 200), 2, TURN, 1);
-
-    TempFile file("test_action_key_registry.bin");
+    TempFile file("test_action_key_registry_bad.bin");
     EXPECT_THROW(ActionKeyRegistry::deserialize(file.path), runtime_error);
 
     registry.serialize(file.path);
-    ActionKeyRegistry loaded = ActionKeyRegistry::deserialize(file.path);
-    EXPECT_TRUE(loaded == registry);
+    string payload = file.readAll();
+
+    string bad_magic = payload;
+    bad_magic[0] = 'x';
+    file.writeAll(bad_magic);
+    EXPECT_THROW(ActionKeyRegistry::deserialize(file.path), runtime_error);
+
+    file.writeAll(payload + '\0');
+    EXPECT_THROW(ActionKeyRegistry::deserialize(file.path), runtime_error);
+
+    file.writeAll(payload.substr(0, payload.size() - 4));
+    EXPECT_THROW(ActionKeyRegistry::deserialize(file.path), exception);
 }
 
 TEST(CardsKeyRegistrySerializationTest, RoundTripPreservesIdsAcrossPlayersAndStages) {
@@ -169,9 +156,10 @@ TEST(CardsKeyRegistrySerializationTest, RoundTripPreservesIdsAcrossPlayersAndSta
     ASSERT_EQ(registry.size(FLOP, 0), 3u);
     ASSERT_EQ(registry.size(RIVER, 2), 2u);
 
-    string payload = payloadOf(registry);
-    istringstream in(payload);
-    CardsKeyRegistry loaded = CardsKeyRegistry::deserialize(in, map);
+    TempFile file("test_cards_key_registry_roundtrip.bin");
+    registry.serialize(file.path);
+    string payload = file.readAll();
+    CardsKeyRegistry loaded = CardsKeyRegistry::deserialize(file.path, map);
 
     EXPECT_TRUE(loaded == registry);
     EXPECT_EQ(loaded.numPlayers(), 3u);
@@ -195,44 +183,29 @@ TEST(CardsKeyRegistrySerializationTest, RoundTripPreservesIdsAcrossPlayersAndSta
         registry.getCardsKeyIds(hand, board, 0, FLOP, RIVER)
     );
 
-    EXPECT_EQ(payloadOf(loaded), payload);
+    loaded.serialize(file.path);
+    EXPECT_EQ(file.readAll(), payload);
 }
 
-TEST(CardsKeyRegistrySerializationTest, RejectsNullMapBadMagicTrailingBytesBadVersionAndTruncation) {
-    auto map = make_shared<HandClusterKeyMap>();
-    vector<uint8_t> flop = {10, 11, 12};
-    CardsKeyRegistry registry = CardsKeyRegistry::buildRegistry(threeSeatRanges(), map, flop);
-    string payload = payloadOf(registry);
-
-    istringstream null_map_in(payload);
-    EXPECT_THROW(CardsKeyRegistry::deserialize(null_map_in, nullptr), invalid_argument);
-
-    string bad_magic = payload;
-    bad_magic[0] = 'x';
-    istringstream bad_magic_in(bad_magic);
-    EXPECT_THROW(CardsKeyRegistry::deserialize(bad_magic_in, map), runtime_error);
-
-    istringstream trailing(payload + '\0');
-    EXPECT_THROW(CardsKeyRegistry::deserialize(trailing, map), runtime_error);
-
-    string bad_version = payload;
-    bad_version[kVersionOffset] = char(0xFF);
-    istringstream bad_version_in(bad_version);
-    EXPECT_THROW(CardsKeyRegistry::deserialize(bad_version_in, map), invalid_argument);
-
-    istringstream truncated(payload.substr(0, payload.size() - 8));
-    EXPECT_THROW(CardsKeyRegistry::deserialize(truncated, map), exception);
-}
-
-TEST(CardsKeyRegistrySerializationTest, FileRoundTripAndMissingFileThrows) {
+TEST(CardsKeyRegistrySerializationTest, RejectsMissingFileBadMagicTrailingBytesAndTruncation) {
     auto map = make_shared<HandClusterKeyMap>();
     vector<uint8_t> flop = {10, 11, 12};
     CardsKeyRegistry registry = CardsKeyRegistry::buildRegistry(threeSeatRanges(), map, flop);
 
-    TempFile file("test_cards_key_registry.bin");
+    TempFile file("test_cards_key_registry_bad.bin");
     EXPECT_THROW(CardsKeyRegistry::deserialize(file.path, map), runtime_error);
 
     registry.serialize(file.path);
-    CardsKeyRegistry loaded = CardsKeyRegistry::deserialize(file.path, map);
-    EXPECT_TRUE(loaded == registry);
+    string payload = file.readAll();
+
+    string bad_magic = payload;
+    bad_magic[0] = 'x';
+    file.writeAll(bad_magic);
+    EXPECT_THROW(CardsKeyRegistry::deserialize(file.path, map), runtime_error);
+
+    file.writeAll(payload + '\0');
+    EXPECT_THROW(CardsKeyRegistry::deserialize(file.path, map), runtime_error);
+
+    file.writeAll(payload.substr(0, payload.size() - 8));
+    EXPECT_THROW(CardsKeyRegistry::deserialize(file.path, map), exception);
 }

@@ -61,12 +61,18 @@ vector<T> BinaryUtils::readVec(const vector<byte>& buf, size_t& idx) {
 
 template <typename T>
 vector<T> BinaryUtils::readVec(istream& in) {
+    static_assert(is_trivially_copyable_v<T>);
     int n = read<int>(in);
+    if (n < 0) {
+        throw runtime_error("BinaryUtils::readVec: negative count");
+    }
     vector<T> v(static_cast<size_t>(n));
-    in.read(
+    if (n > 0 && !in.read(
         reinterpret_cast<char*>(v.data()),
         static_cast<std::streamsize>(v.size() * sizeof(T))
-    );
+    )) {
+        throw runtime_error("BinaryUtils::readVec: short read");
+    }
     return v;
 }
 

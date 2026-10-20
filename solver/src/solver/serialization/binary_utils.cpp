@@ -71,9 +71,10 @@ RoundActions BinaryUtils::readRoundActions(const vector<byte>& buf, size_t& idx)
 }
 
 void BinaryUtils::writeRoundActions(ostream& out, const RoundActions& actions) {
+    // same wire format as the byte-buffer overload
     vector<byte> out_vec;
-    writeRoundActions(out, actions);
-    out.write(reinterpret_cast<const char*>(out_vec.data()), out_vec.size());
+    writeRoundActions(out_vec, actions);
+    out.write(reinterpret_cast<const char*>(out_vec.data()), static_cast<streamsize>(out_vec.size()));
 }
 
 RoundActions BinaryUtils::readRoundActions(istream& in) {

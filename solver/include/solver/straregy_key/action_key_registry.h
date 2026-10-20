@@ -7,7 +7,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
-#include <iosfwd>
 #include <limits>
 #include <vector>
 
@@ -56,8 +55,7 @@ public:
     void assignExistingIdsToTree(HollowActionNode& root) const;
 
     // Format
-    // magic (8 bytes)
-    // serialisation_version
+    // magic (8 bytes, the last one is the format version)
     // size
     // All entries in the order of their ids
     //   ActionKey0, n_children, current_stage, current_player (id 0)
@@ -67,9 +65,6 @@ public:
     // The file holds exactly one registry, trailing bytes are rejected
     void serialize(const filesystem::path& path) const;
     static ActionKeyRegistry deserialize(const filesystem::path& path);
-    // same payload on an open stream
-    void serialize(ostream& out) const;
-    static ActionKeyRegistry deserialize(istream& in);
 
     bool operator==(const ActionKeyRegistry& other) const;
 

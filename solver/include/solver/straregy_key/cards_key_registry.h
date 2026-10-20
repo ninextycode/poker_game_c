@@ -126,8 +126,7 @@ public:
     }
 
     // Format
-    // magic (8 bytes)
-    // serialisation_version
+    // magic (8 bytes, the last one is the format version)
     // number of players
     // Per player
     //   has_registry flag

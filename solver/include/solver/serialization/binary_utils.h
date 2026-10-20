@@ -46,8 +46,6 @@ public:
     static vector<byte> readBlob(istream& in);
 
     template <typename T>
-    static T read(istream& in);
-    template <typename T>
     static void write(ostream& out, T value);
 
     static void readExpectMagic8(istream& in, array<char, 8> const& expected, string_view context);
