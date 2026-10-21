@@ -10,6 +10,7 @@
 #include "solver/misc_utils/live_players_idx.h"
 #include "solver/round_cards/joint_hand_range.h"
 #include "solver/mccfr/bucketed_cfr_data.h"
+#include "solver/mccfr/update_record.h"
 #include "solver/round_cards/cards_data_interface.h"
 #include "solver/round_cards/card_sampler.h"
 #include "community_cards.h"
@@ -22,43 +23,6 @@ using namespace std;
 namespace hollow_mccfr {
 
 struct ParallelHollowMCCFRWorkerEquityLookupTestAccess;
-
-struct StrategyDelta {
-    vector<double> regret_delta;
-    vector<double> cumulative_strategy_delta;
-    StrategyDelta() = default;
-
-    StrategyDelta(size_t n_actions)
-        : regret_delta(n_actions, 0.0),
-          cumulative_strategy_delta(n_actions, 0.0) {}
-
-    void resize(size_t n_actions) {
-        regret_delta.resize(n_actions);
-        cumulative_strategy_delta.resize(n_actions);
-    }
-};
-
-struct UpdateRecord {
-    // action_key_id and cards_key_id together form the same information unit as the single StrategyKey
-    uint32_t action_key_id = ActionKeyRegistry::INVALID_ID;
-    // CardsKeyId is resolved once per deal by the worker through CardsKeyRegistry,
-    // so the merge step is a pure indexed call and does not use "key" objects
-    uint32_t cards_key_id = CardsKeyRegistry::INVALID_ID;
-
-    StrategyDelta update;
-
-    UpdateRecord(uint32_t action_key_id_in, uint32_t cards_key_id_in, StrategyDelta update_in) :
-        action_key_id(action_key_id_in),
-        cards_key_id(cards_key_id_in),
-        update(std::move(update_in))
-    {}
-
-    UpdateRecord(uint32_t action_key_id_in, uint32_t cards_key_id_in, size_t n_actions) :
-        action_key_id(action_key_id_in),
-        cards_key_id(cards_key_id_in),
-        update(n_actions)
-    {}
-};
 
 struct UpdateRecordPoolStats {
     // High-water mark of the pool's logical occupancy (n_update_records_), sampled

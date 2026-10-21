@@ -1,7 +1,11 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <span>
+#include <stdexcept>
+#include <utility>
 #include <vector>
 #include "gtl/phmap.hpp"
 #include "solver/straregy_key/cards_cluster_key.h"
@@ -33,11 +37,31 @@ public:
         const double* csnn_data = cum_strat_not_norm_.data();
         return span<const double>(csnn_data + start, csnn_data + end);
     }
+
+    // inlined for efficiency: called once per update record in the merge
     void accumulateData(
         uint32_t cards_key_id,
         span<const double> regret_values_delta,
         span<const double> cum_strat_delta
-    );
+    ) {
+        #ifndef NDEBUG
+        if (regret_values_delta.size() != n_action_options_ ||
+            cum_strat_delta.size() != n_action_options_) {
+            throw invalid_argument("ActionBucket::accumulateData: shape mismatch");
+        }
+        #endif
+
+        auto [start, end] = slotRange(cards_key_id, "ActionBucket::accumulateData");
+
+        size_t slab_idx = 0;
+        for (size_t i = 0; i < n_action_options_; i++) {
+            slab_idx = start + i;
+            // CFR+ regret sums are floored at zero
+            regret_values_[slab_idx] = max(0.0, regret_values_[slab_idx] + regret_values_delta[i]);
+            cum_strat_not_norm_[slab_idx] += cum_strat_delta[i];
+        }
+    }
+    
     // overwrite a slot, used when loading a saved strategy
     void setData(
         uint32_t cards_key_id,

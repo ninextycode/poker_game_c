@@ -28,29 +28,6 @@ void ActionBucket::throwInvalidId(const char* where) {
     throw out_of_range(string(where) + ": invalid cards key id");
 }
 
-void ActionBucket::accumulateData(
-    uint32_t cards_key_id,
-    span<const double> regret_values_delta,
-    span<const double> cum_strat_delta
-) {
-    #ifndef NDEBUG
-    if (regret_values_delta.size() != n_action_options_ ||
-        cum_strat_delta.size() != n_action_options_) {
-        throw invalid_argument("ActionBucket::accumulateData: shape mismatch");
-    }
-    #endif
-
-    auto [start, end] = slotRange(cards_key_id, "ActionBucket::accumulateData");
-
-    size_t slab_idx = 0;
-    for (size_t i = 0; i < n_action_options_; i++) {
-        slab_idx = start + i;
-        // CFR+ regret sums are floored at zero
-        regret_values_[slab_idx] = max(0.0, regret_values_[slab_idx] + regret_values_delta[i]);
-        cum_strat_not_norm_[slab_idx] += cum_strat_delta[i];
-    }
-}
-
 void ActionBucket::setData(
     uint32_t cards_key_id,
     span<const double> regret_values,

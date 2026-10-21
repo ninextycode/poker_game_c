@@ -1,5 +1,4 @@
 #include "solver/mccfr/bucketed_cfr_data.h"
-#include "solver/mccfr/parallel_mccfr.h"
 
 #include <cstdint>
 #include <stdexcept>
@@ -31,23 +30,6 @@ BucketedCFRData BucketedCFRData::sameLayoutEmpty() const {
         );
     }
     return empty;
-}
-
-span<const double> BucketedCFRData::findRegretValues(
-    uint32_t action_key_id, uint32_t cards_key_id
-) const {
-    return action_buckets_[action_key_id].getRegretValues(cards_key_id);
-}
-
-void BucketedCFRData::accumulateUpdateRecord(const UpdateRecord& record) {
-    const StrategyDelta& update = record.update;
-
-    ActionBucket& bucket = action_buckets_[record.action_key_id];
-    bucket.accumulateData(
-        record.cards_key_id,
-        update.regret_delta,
-        update.cumulative_strategy_delta
-    );
 }
 
 size_t BucketedCFRData::numInfosets() const {

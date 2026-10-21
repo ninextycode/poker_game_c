@@ -3,6 +3,7 @@
 #include "solver/mccfr/action_bucket.h"
 #include "solver/mccfr/cfr_data.h"
 #include "solver/mccfr/hollow_mccfr_define.h"
+#include "solver/mccfr/update_record.h"
 #include "solver/straregy_key/action_key_registry.h"
 #include "solver/straregy_key/cards_key_registry.h"
 
@@ -14,8 +15,6 @@
 using namespace std;
 
 namespace hollow_mccfr {
-
-struct UpdateRecord;
 
 class BucketedCFRData {
     /*
@@ -44,11 +43,22 @@ public:
     vector<ActionBucket>& actionBuckets() { return action_buckets_; }
     const vector<ActionBucket>& actionBuckets() const { return action_buckets_; }
 
+    // inline: called once per action node visit in traversal
     span<const double> findRegretValues(
         uint32_t action_key_id, uint32_t cards_key_id
-    ) const;
+    ) const {
+        return action_buckets_[action_key_id].getRegretValues(cards_key_id);
+    }
 
-    void accumulateUpdateRecord(const UpdateRecord& record);
+    // inlined for efficiency: called once per record in the merge
+    void accumulateUpdateRecord(const UpdateRecord& record) {
+        const StrategyDelta& update = record.update;
+        action_buckets_[record.action_key_id].accumulateData(
+            record.cards_key_id,
+            update.regret_delta,
+            update.cumulative_strategy_delta
+        );
+    }
 
     // total number of allocated slots across all buckets,
     // including slots never visited during training

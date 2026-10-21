@@ -25,8 +25,16 @@ endif()
 if(NOT ENABLE_TIMING)
     add_compile_definitions(NTIMING)
 endif()
-# comment out for perf
-# set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -flto")
+
+# Link-time optimization: lets the compiler inline across translation units.
+# CMAKE_INTERPROCEDURAL_OPTIMIZATION adds -flto and also switches static
+# archives to gcc-ar/gcc-ranlib, which plain -flto in CMAKE_CXX_FLAGS does not.
+# Disable with -DENABLE_LTO=OFF when profiling with perf: cross-unit inlining
+# makes per-function attribution harder to read.
+option(ENABLE_LTO "Enable link-time optimization" ON)
+if(ENABLE_LTO)
+    set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)
+endif()
 
 
 # set(CMAKE_CXX_FLAGS_RELEASE

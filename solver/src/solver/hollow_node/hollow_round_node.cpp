@@ -108,18 +108,6 @@ const ActionHistoryKey& HollowActionNode::getActionKey() const {
     return action_key_;
 }
 
-const vector<shared_ptr<HollowRoundNode>>& HollowActionNode::getChildren() const {
-    return children_;
-}
-
-const vector<int>& HollowActionNode::getChildrenActions() const {
-    return children_actions_;
-}
-
-size_t HollowActionNode::getNChildren() const {
-    return children_.size();
-}
-
 shared_ptr<HollowRoundNode> HollowActionNode::getChildByAction(int action) const {
     auto it = ranges::find(children_actions_, action); 
     if (it != children_actions_.end()) {
@@ -132,14 +120,6 @@ shared_ptr<HollowRoundNode> HollowActionNode::getChildByAction(int action) const
 
 shared_ptr<HollowRoundNode> HollowActionNode::getChildByIndex(size_t idx) const {
     return children_.at(idx);
-}
-
-int HollowActionNode::getCurrentPlayer() const {
-    return current_player_idx_;
-}
-
-Stage HollowActionNode::getCurrentStage() const {
-    return current_stage_;
 }
 
 bool HollowActionNode::operator==(const HollowActionNode& other) const {
@@ -404,10 +384,6 @@ HollowTerminalNodeFold::HollowTerminalNodeFold(vector<double> equity) :
 
 vector<double> HollowTerminalNodeFold::getRoundEV() const {
     return equity_;
-}
-
-double HollowTerminalNodeFold::getPlayerEV(int player_idx) const {
-    return equity_[player_idx];
 }
 
 vector<byte> HollowTerminalNodeFold::serialize() const {

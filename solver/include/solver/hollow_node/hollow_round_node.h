@@ -100,15 +100,16 @@ public:
     const ActionHistoryKey& getActionKey() const;
     uint32_t getActionKeyId() const { return action_key_id_; }
     void setActionKeyId(uint32_t action_key_id) { action_key_id_ = action_key_id; }
-    const vector<shared_ptr<HollowRoundNode>>& getChildren() const;
-    const vector<int>& getChildrenActions() const;
-    size_t getNChildren() const;
+    // trivial getters are inline: they run several times per node visit in MCCFR traversal
+    const vector<shared_ptr<HollowRoundNode>>& getChildren() const { return children_; }
+    const vector<int>& getChildrenActions() const { return children_actions_; }
+    size_t getNChildren() const { return children_.size(); }
 
     shared_ptr<HollowRoundNode> getChildByAction(int action) const;
     shared_ptr<HollowRoundNode> getChildByIndex(size_t idx) const;
-    int getCurrentPlayer() const;
+    int getCurrentPlayer() const { return current_player_idx_; }
     bool isTerminal() const override { return false; }
-    Stage getCurrentStage() const;
+    Stage getCurrentStage() const { return current_stage_; }
 
     uint8_t getTypeTag() const override { return TYPE_TAG; }
 
@@ -196,7 +197,7 @@ public:
     );
 
     vector<double> getRoundEV() const override;
-    double getPlayerEV(int player_idx) const;
+    double getPlayerEV(int player_idx) const { return equity_[player_idx]; }
 
     uint8_t getTypeTag() const override { return TYPE_TAG; }
 
