@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <cassert>
 #include <memory>
 #include <optional>
@@ -44,8 +45,9 @@ public:
         vector<uint8_t> fixed_community_cards,
         shared_ptr<const CardsKeyRegistry> cards_key_registry,
         shared_ptr<IEquityMap> equity_map,
-        // Master seed for worker RNG streams. Reproducible for the same seed
-        // and thread count; nullopt seeds from random_device (old behavior).
+        // Master seed for the per-deal RNG streams
+        // deal seed is based on this seed and the deal's index
+        // nullopt seeds from random_device (old behavior).
         optional<uint64_t> master_seed = nullopt,
         // Zero disables merge-group reduction (serial worker-order reduction).
         size_t n_merge_groups = 0
@@ -70,8 +72,12 @@ public:
         double traversal_phase_wall_time_s = 0.0;
         double reduction_wall_time_s = 0.0;
         
-        // Aggregate worker busy time
+        // Total traversal worker busy time
         double traversal_busy_time_s = 0.0;
+        vector<double> traversal_busy_time_by_thread_s;
+
+        // Aggregate time workers spend waiting for the slowest worker
+        double traversal_wait_slowest_time_s = 0.0;
 
         vector<UpdateRecordPoolStats> worker_record_pool_stats;
     };
@@ -120,6 +126,18 @@ private:
     size_t cycle_base_index_ = 0;
     bool done_ = false;
 
+    // alignas(64) on this and the following variable guarantee an own cache line (cache unit)
+    // atomic write invalidate the whole line, not isolating it disrupts other fields access
+    // one core writing would force all others to re-read all variables residing in the line
+    // isolating atomic in its own line avoid this 
+    alignas(64) atomic<size_t> cycle_deal_counter_{0};
+
+    // Per-deal RNG seeds of the current cycle
+    // alignas is relevant to the atomic counter above it
+    alignas(64) vector<uint64_t> cycle_action_seeds_;
+    vector<uint64_t> cycle_card_seeds_;
+
+
     rng::SplitMix64 seed_maker_;
 
     shared_ptr<HollowActionNode> root_node_;
@@ -161,6 +179,8 @@ private:
         const vector<Hand>& sampled_alive_hands,
         const vector<uint8_t>& fixed_community_cards
     );
+
+    void reseed(uint64_t action_seed, uint64_t card_seed);
 
     // reset the records - the vector keeps its capacity; only logical counts clears
     void resetUpdateRecords();
@@ -294,6 +314,8 @@ private:
 
     void pushLastRecordMergeGroupIndex();
 
+    // Modulo leaves the groups unbalanced in record count, but
+    // the dynamic merge schedule is not worth the effort (tested)
     static inline size_t getMergeGroupIndex(const UpdateRecord& record, size_t n_merge_groups) {
         return record.action_key_id % n_merge_groups;
     }

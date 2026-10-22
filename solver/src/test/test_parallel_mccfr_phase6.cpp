@@ -605,8 +605,8 @@ TEST(ParallelHollowMCCFRReductionTest, Multiuint32_tMultiWorkerGroupedMatchesSer
 
     configureOpenMpTeam(n_workers);
 
-    auto prepareSolver = [&](uint64_t seed, size_t n_merge_groups) {
-        ParallelHollowMCCFR solver = makeMultiActionSolver(seed, n_merge_groups);
+    // in place: the solver is not movable (atomic deal counter)
+    auto prepareSolver = [&](ParallelHollowMCCFR& solver) {
         solver.run(1, 1, /*parallel=*/true);
         ParallelHollowMCCFR::TestAccess::cfrData(solver) =
             ParallelHollowMCCFR::TestAccess::cfrData(solver).sameLayoutEmpty();
@@ -618,15 +618,16 @@ TEST(ParallelHollowMCCFRReductionTest, Multiuint32_tMultiWorkerGroupedMatchesSer
             ParallelHollowMCCFR::TestAccess::workers(solver)[1],
             worker1_records
         );
-        return solver;
     };
 
-    ParallelHollowMCCFR serial_solver = prepareSolver(100, 0);
+    ParallelHollowMCCFR serial_solver = makeMultiActionSolver(100, 0);
+    prepareSolver(serial_solver);
     ParallelHollowMCCFR::TestAccess::resetStats(serial_solver);
     ParallelHollowMCCFR::TestAccess::reduceDealOrder(serial_solver, n_workers);
     const ParallelHollowMCCFR::Stats& serial_stats = serial_solver.stats();
 
-    ParallelHollowMCCFR grouped_solver = prepareSolver(101, n_merge_groups);
+    ParallelHollowMCCFR grouped_solver = makeMultiActionSolver(101, n_merge_groups);
+    prepareSolver(grouped_solver);
     ParallelHollowMCCFR::TestAccess::resetStats(grouped_solver);
     ParallelHollowMCCFR::TestAccess::reduceGrouped(grouped_solver, n_workers);
     const ParallelHollowMCCFR::Stats& grouped_stats = grouped_solver.stats();

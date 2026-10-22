@@ -163,17 +163,18 @@ void ParallelHollowMCCFR::run(
     
     workers_.reserve(n_requested_threads);
     while (workers_.size() < n_requested_threads) {
-        workers_.push_back(makeWorker(
-            seed_maker_.uniform64(),
-            seed_maker_.uniform64()
-        ));
+        // initial seeds are not used: each worker is re-seeded before every deal
+        workers_.push_back(makeWorker(0, 0));
     }
 
     vector<size_t> merge_counts_by_thread(n_requested_threads, 0);
 
     // NTIMING suppresses extra timing, main wall time is always measured 
     #ifndef NTIMING
+    // busy time of the traversal in progress, written by each thread before the
+    // post-traversal barrier and read by the master right after it
     vector<double> traversal_busy_time_by_thread(n_requested_threads, 0.0);
+    stats_.traversal_busy_time_by_thread_s.assign(n_requested_threads, 0.0);
     double traversal_phase_start = 0.0;
     #endif
 
@@ -192,9 +193,6 @@ void ParallelHollowMCCFR::run(
         // these variables are local for each omp thread
         const size_t worker_idx = omp_get_thread_num();
         size_t thread_updated_records = 0;
-        #ifndef NTIMING
-        double thread_traversal_busy = 0.0;
-        #endif
 
         #pragma omp master
         {
@@ -232,16 +230,25 @@ void ParallelHollowMCCFR::run(
             ParallelHollowMCCFRWorker& worker = workers_[worker_idx];
             worker.resetUpdateRecords();
 
-            // this is a loop over the entries of the batch that is being processed
-            for (size_t batch_entry_i = 0; batch_entry_i < batch_size_; ++batch_entry_i) {
-                // contiguous chunk per worker: worker w owns cycle deals
-                // [w * batch_size_, (w + 1) * batch_size_)
-                size_t cycle_deal_idx =
-                    worker_idx * batch_size_ + batch_entry_i;
-                if (cycle_deal_idx >= n_deals_this_cycle_) { break; }
+            // cycle state is constant until the next barrier, read it once
+            // improvaes mermory access
+            size_t n_deals_this_cycle = n_deals_this_cycle_;
+            size_t cycle_base_index = cycle_base_index_;
 
-                size_t current_training_idx = cycle_base_index_ + cycle_deal_idx;
+            // deal process time is unbalanced, use dynamic deal assignment
+            // each worker claims the next unprocessed deal of the cycle
+            while (true) {
+                size_t cycle_deal_idx = cycle_deal_counter_.fetch_add(1, memory_order_relaxed);
+                if (cycle_deal_idx >= n_deals_this_cycle) { break; }
+
+                size_t current_training_idx = cycle_base_index + cycle_deal_idx;
                 size_t current_preflop_idx = current_training_idx % n_preflop_hands;
+
+                // the deal's RNG streams depend on the deal index only
+                worker.reseed(
+                    cycle_action_seeds_[cycle_deal_idx],
+                    cycle_card_seeds_[cycle_deal_idx]
+                );
 
                 // main call to the worker for CFR traversal, accumulare update recordss
                 const vector<Hand>& sampled_alive_hands =
@@ -254,9 +261,14 @@ void ParallelHollowMCCFR::run(
 
             #ifndef NTIMING
             // measure busy time before the barrier
-            thread_traversal_busy += omp_get_wtime() - thread_traversal_busy_start;
+            traversal_busy_time_by_thread[worker_idx] =
+                omp_get_wtime() - thread_traversal_busy_start;
             #endif
 
+
+            // ================================================================
+            // Barrer between traversal and merge
+            // ================================================================
             #pragma omp barrier
 
             #ifndef NTIMING
@@ -268,11 +280,27 @@ void ParallelHollowMCCFR::run(
                 traversal_phase_end = omp_get_wtime();
                 stats_.traversal_phase_wall_time_s +=
                     traversal_phase_end - traversal_phase_start;
+
+                // imbalance of this traversal: every thread waited for the slowest one
+                double max_busy = 0.0;
+                double sum_busy = 0.0;
+                for (size_t thread_idx = 0; thread_idx < current_run_n_threads_; ++thread_idx) {
+                    double busy = traversal_busy_time_by_thread[thread_idx];
+                    max_busy = max(max_busy, busy);
+                    sum_busy += busy;
+                    stats_.traversal_busy_time_by_thread_s[thread_idx] += busy;
+                }
+                // accumulate total traversal time
+                stats_.traversal_busy_time_s += sum_busy;
+                // accumulate total wait time
+                stats_.traversal_wait_slowest_time_s +=
+                    current_run_n_threads_ * max_busy - sum_busy;
             }
             #endif
 
             if (n_merge_groups_ > 0) {  // parallel merge
-                #pragma omp for schedule(static) nowait
+                // dynamic beats static - group record counts are uneven
+                #pragma omp for schedule(dynamic, 1) nowait
                 for (size_t group_idx = 0; group_idx < n_merge_groups_; ++group_idx) {
                     thread_updated_records += mergeUpdatesGroup(
                         group_idx, current_run_n_threads_
@@ -293,10 +321,6 @@ void ParallelHollowMCCFR::run(
             { finalizeCycleState(); }
         }
 
-        #ifndef NTIMING
-        traversal_busy_time_by_thread[worker_idx] = thread_traversal_busy;
-        #endif
-
         merge_counts_by_thread[worker_idx] = thread_updated_records;
     }
 
@@ -304,12 +328,6 @@ void ParallelHollowMCCFR::run(
         stats_.records_accumulated += n_records;
     }
     stats_.run_wall_time_s += omp_get_wtime() - run_start_wtime;
-
-    #ifndef NTIMING
-    for (size_t thread_idx = 0; thread_idx < stats_.n_run_threads; ++thread_idx) {
-        stats_.traversal_busy_time_s += traversal_busy_time_by_thread[thread_idx];
-    }
-    #endif
 
     // Report every worker that exists, not just this run's team: workers_ only ever
     // grows, and pools built by a wider earlier run still hold their retained memory.
@@ -324,6 +342,15 @@ void ParallelHollowMCCFR::initCycleState() {
     n_deals_this_cycle_ = min(remaining_, n_deals_per_cycle_);
     cycle_base_index_ = global_training_index_;
     done_ = (n_deals_this_cycle_ == 0);
+
+    cycle_deal_counter_.store(0, memory_order_relaxed);
+
+    cycle_action_seeds_.resize(n_deals_this_cycle_);
+    cycle_card_seeds_.resize(n_deals_this_cycle_);
+    for (size_t deal_idx = 0; deal_idx < n_deals_this_cycle_; ++deal_idx) {
+        cycle_action_seeds_[deal_idx] = seed_maker_.uniform64();
+        cycle_card_seeds_[deal_idx] = seed_maker_.uniform64();
+    }
 }
 
 void ParallelHollowMCCFR::finalizeCycleState() {
@@ -522,6 +549,11 @@ const IPlayerEquityLookup& ParallelHollowMCCFRWorker::getPlayerEquityLookupForSt
         lookup.emplace(player_seats_[0], player_seats_[1], first_eq);
     }
     return *lookup;
+}
+
+void ParallelHollowMCCFRWorker::reseed(uint64_t action_seed, uint64_t card_seed) {
+    action_rng_ = rng::SplitMix64(action_seed);
+    card_sampler_.seed(card_seed);
 }
 
 void ParallelHollowMCCFRWorker::runAllSeatsOneCardsSample(

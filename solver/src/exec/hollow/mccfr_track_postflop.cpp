@@ -838,25 +838,37 @@ int main(int argc, char** argv) {
         cout << log_utils::formatDouble(phase_total_s, 3) << " s" << endl;
     }
 
-    size_t n_threads_report = train_stats.n_run_threads > 0
+    size_t n_threads = train_stats.n_run_threads > 0
         ? train_stats.n_run_threads
         : (opts.mp ? omp_get_max_threads() : 1);
     if (train_stats.traversal_busy_time_s > 0.0
         && train_stats.traversal_phase_wall_time_s > 0.0
-        && n_threads_report > 0) {
+        && n_threads > 0) {
         cout << "  worker busy sum in ";
         cout << log_utils::formatDouble(train_stats.traversal_busy_time_s, 3) << " s" << endl;
         double aggregate_idle_wait_s =
-            n_threads_report * train_stats.traversal_phase_wall_time_s
+            n_threads * train_stats.traversal_phase_wall_time_s
             - train_stats.traversal_busy_time_s;
         cout << "  aggregate idle/wait in traversal phase ";
         cout << log_utils::formatDouble(max(0.0, aggregate_idle_wait_s), 3) << " s" << endl;
+        // split of the idle: waiting for the slowest worker of the cycle
+        // vs barrier and wake-up overhead after every worker has finished
+        double imbalance_s = train_stats.traversal_wait_slowest_time_s;
+        double barrier_overhead_s = max(0.0, aggregate_idle_wait_s - imbalance_s);
+        cout << "    of which worker imbalance ";
+        cout << log_utils::formatDouble(imbalance_s, 3) << " s, barrier/wake overhead ";
+        cout << log_utils::formatDouble(barrier_overhead_s, 3) << " s" << endl;
         cout << "  parallel efficiency ";
         cout << log_utils::formatDouble(
             100.0 * train_stats.traversal_busy_time_s
-                / (train_stats.traversal_phase_wall_time_s * n_threads_report),
+                / (train_stats.traversal_phase_wall_time_s * n_threads),
             1
         ) << "%" << endl;
+        cout << "  busy time by thread:";
+        for (double busy_s : train_stats.traversal_busy_time_by_thread_s) {
+            cout << " " << log_utils::formatDouble(busy_s, 3);
+        }
+        cout << " s" << endl;
     }
 
     if (train_stats.cycles > 0) {
