@@ -1,7 +1,7 @@
 # Parallel Hollow MCCFR Performance Improvement Plan
 
-Status: Phase 4, Phase 5, and Phase 5.5 implemented; **Phase 6/7 implementation and performance work closed** (persistent team, batching, exactly two barriers per cycle, sharded reduction, final focused tests passed). The final pre-Phase-8 screening winner is **batch 32 / 12 shards at 2.196 s median / 2.277M targets/s** with `NDEBUG` and `NTIMING`; production defaults remain batch 1 / serial reduction until the post-Phase-8 quality comparison and re-tune. Phase 8 slabs unstarted.
-Reference date: 2026-07-29
+Status: Phase 4, Phase 5, and Phase 5.5 implemented; Phase 6/7 closed. **Phase 8 slabs landed; Phase 9 multithreading scheduling re-tune done** (§4.14): slab-backed buckets with cards-key-id registries, then 8 threads (one per physical core), dynamic deal assignment, dynamic merge schedule, batch × groups sweep, OpenMP wait-policy check. Current best is **batch 128 / 24 groups on 8 threads at 1.437 s median / 3.48M targets/s** (timing build), 35% below the pre-Phase-8 winner. Traversal runs at 99% parallel efficiency and reduction is 8.5% of run(), so remaining gains are in the traversal code itself (§4.14.6). Production defaults remain batch 1 / serial reduction until the quality comparison. Open: Phase 8 snapshot contract (8.2/8.5), `LazyStageLifecycle` test failure in the registry path. §15.7.3/§15.7.4 are the original slot-map proposal; §15.7.4a describes what was implemented.
+Reference date: 2026-10-23
 Primary workload: `solver/src/exec/hollow/mccfr_track_postflop.cpp` using `ParallelHollowMCCFR`
 Language standard: C++23
 
@@ -167,10 +167,24 @@ Track status here as work lands. `[~]` = in progress, `[x]` = done, `[ ]` = not 
 | --- | ---------------------------------------------------------- | ------ | ------- |
 | 8.1 | Assert per-bucket homogeneity invariants at registry build | [ ]    | §15.7.1 |
 | 8.2 | Packed 128-bit `CardsClusterKey` with observed-stage bits  | [~]    | §15.7.2; representation landed early; empty-key validation and snapshot contract remain |
-| 8.3 | Per-bucket regret slabs with cards-key slot maps           | [ ]    | §15.7.3 |
-| 8.4 | Slot hints in update records                               | [ ]    | §15.7.4 |
+| 8.3 | Per-bucket regret slabs with cards-key slot maps           | [x]    | §15.7.3 superseded: slabs indexed by dense cards-key ids from a per-(player, stage) `CardsKeyRegistry`, no per-bucket map; §4.14.1 |
+| 8.4 | Slot hints in update records                               | [x]    | §15.7.4 superseded: records carry `cards_key_id`, resolved once per player per stage per deal; no hashing in traversal or reduction |
 | 8.5 | Snapshot round-trip through packed keys and slabs          | [ ]    | §15.7.5 |
-| 8.6 | Isolated equal-work benchmark                              | [ ]    | §15.7.6 |
+| 8.6 | Isolated equal-work benchmark                              | [x]    | §4.14.1; `findRegret` and key equality gone from the profile |
+
+### Phase 9 — multithreading scheduling re-tune
+
+Scheduling work after the slabs changed the cost balance. Details and all
+measurements in §4.14.2 to §4.14.6.
+
+| #   | Task                                                       | Status | Notes   |
+| --- | ---------------------------------------------------------- | ------ | ------- |
+| 9.1 | Thread count: one worker per physical core                 | [x]    | §4.14.2; 8 threads beat 16 on an 8-core/16-thread CPU; `benchmark_training.sh` default is 8 |
+| 9.2 | `--timing` split: busy, imbalance, wake, per-thread busy   | [x]    | §4.14.3; `Stats::traversal_wait_slowest_time_s`, `traversal_busy_time_by_thread_s` |
+| 9.3 | Dynamic deal assignment with per-deal RNG seeding          | [x]    | §4.14.3; atomic claim counter, two seeds per deal drawn in deal order |
+| 9.4 | Reduction schedule and merge-group balance                 | [x]    | §4.14.4; `schedule(dynamic, 1)` kept, count-balanced groups tried and reverted |
+| 9.5 | Batch × merge-group re-tune and OpenMP wait policy         | [x]    | §4.14.5; batch 128 / 24 groups; passive wait kept; `benchmark_matrix.sh` |
+| 9.6 | Quality comparison batch 64 vs 128 vs production default   | [ ]    | §19; throughput cannot separate them (<1%) |
 
 
 
@@ -855,6 +869,135 @@ Interpretation and closure:
 - Production defaults remain batch 1 / serial reduction. Phase 8 changes
   reduction cost and may move both optima, so re-tune before the quality gate
   and any default change.
+
+### 4.14 Phase 8 slabs and Phase 9 scheduling re-tune (2026-10-18 to 2026-10-23)
+
+Machine: i7-11800H, 8 physical cores / 16 hardware threads (CPU n and n+8
+share a core), 24 MB L3. Governor set to `performance` for all sweeps below;
+`powersave` with turbo drifts runs by about 10%. All runs: 2.5M deals / 5M
+target traversals, seed 1, `NDEBUG`. The `--timing` build costs about 1% and
+was used for every diagnosis; its `build-timing/` binary is separate from the
+production `build/`.
+
+#### 4.14.1 Slab-backed buckets (equal work, 16 threads, batch 32 / 12 groups)
+
+| Profile | run() median | targets/s | cycles (process) | IPC | ctx switches |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2026-07-29 pre-Phase-8 winner | 2.196 s | 2.28M | 167.1G | 0.98 | 299k |
+| 2026-08-27 stage 8 first WIP | 2.480 s | 2.14M | 157.0G | 1.02 | 219k |
+| 2026-10-18 `hollow-postflop-20261018-205035` | 1.791 s | 2.79M | 135.7G | 1.12 | 148k |
+| 2026-10-18 `hollow-postflop-20261018-210137` (repeat) | 1.813 s | 2.76M | 135.2G | 1.12 | 149k |
+
+- Design as landed differs from §15.7.3/§15.7.4: no per-bucket slot map and no
+  slot hints. A `CardsKeyRegistry` per (player, stage) assigns dense cards-key
+  ids at startup; the worker resolves ids once per player per stage per deal,
+  and slabs are indexed by `(cards_key_id, action)`. Traversal and reduction
+  do no hashing.
+- `findRegret`/`findRegretValues` (15 to 17% of samples in every earlier
+  profile), key equality and `memcmp` are gone. `accumulateData` fell from 6.7%
+  to 4.1%. The slab bounds check (`slotRange`) was inlined with an out-of-line
+  throw.
+- The `Infosets` column reports visited slots (non-zero cumulative strategy or
+  positive regret), computed inside the metrics pass after `run()`; the
+  executable also prints allocated versus visited slots (908,572 / 773,487).
+- Quality unchanged at equal work: Max(R) and total positive regret matched the
+  August run to four digits.
+
+#### 4.14.2 Thread count
+
+Default build, batch 32 / 12 groups:
+
+| threads | run() median | min / max | targets/s | busy sum (timing) |
+| ---: | ---: | ---: | ---: | ---: |
+| 16 | 1.819 s | 1.733 / 1.840 | 2.75M | 17.5 to 18.0 s |
+| 8 | 1.576 s | 1.557 / 1.582 | 3.17M | 9.7 to 9.9 s |
+
+Hyperthread siblings share execution units and L2: the busy sum nearly halved
+for the same work, so each worker ran almost twice as fast on a core of its
+own. Parallel efficiency rose from 74% to 86%. The script default is now 8
+threads. Visited infosets and Max(R) change with the thread count (deal to
+worker mapping and staleness), so quality comparisons must hold it fixed.
+
+#### 4.14.3 Traversal idle split and dynamic deal assignment
+
+The timing build now reports the traversal idle as two parts: imbalance
+(sum over cycles of `threads × max busy − sum busy`, every thread waiting for
+the slowest) and the remainder (barrier entry, futex sleep and wake). At 8
+threads, batch 32, 12 groups, static chunk of 32 deals per worker:
+
+| | aggregate per run |
+| --- | ---: |
+| idle in traversal | 1.76 to 1.93 s |
+| of which imbalance | 1.41 to 1.55 s |
+| of which barrier/wake | 0.35 to 0.39 s |
+
+Imbalance dominated at about 80%, so workers now claim deals one at a time
+from an atomic counter (`cycle_deal_counter_`, on its own cache line) instead
+of a fixed chunk. Each deal reseeds the worker's action RNG and card sampler
+from two seeds drawn per deal, in deal order, from the master RNG in
+`initCycleState`; the master RNG is used for nothing else, so the trained
+state depends on the deal sequence only, whatever the batch, thread count or
+split across `run()` calls (`ParallelHollowMCCFRSchedulingTest` checks 5 deals
+against 3 then 2). Records are still merged in worker order, so CFR+ clamping
+order within a cycle can differ between runs in the last bits.
+
+Result (batch 32 / 12 groups, 8 threads, timing build): imbalance 1.5 s to
+0.19–0.28 s, traversal wall 1.416 s to 1.343 s, efficiency 85.9% to 96.1%,
+run() 1.596 s to 1.526 s.
+
+#### 4.14.4 Reduction schedule and merge-group balance
+
+- `schedule(dynamic, 1)` versus `schedule(static)` over the groups, measured
+  twice at batch 128 / 24 groups: reduction wall 0.136 / 0.124 s dynamic
+  against 0.152 / 0.145 s static. Dynamic kept; the reason is recorded in a
+  comment at the pragma.
+- Modulo group assignment is unbalanced: max group load / mean = 3.38 at 24
+  groups, since a few shallow action ids carry most records (92 action ids
+  carry any). A count-based largest-first table brought it to 1.88 and did not
+  change the reduction wall (0.127 versus 0.122 s). With 24 groups on 8 threads
+  a group only reaches the critical path above 3.0× the mean, and the dynamic
+  schedule absorbs the rest. Reverted to modulo; comment at
+  `getMergeGroupIndex`. Reduction per record is about 4 ns; the remaining
+  50 µs per cycle is dispatch, list visits and the barrier.
+
+#### 4.14.5 Batch × merge-group matrix and OpenMP wait policy
+
+8 threads, timing build, five clean runs per cell, `benchmark_matrix.sh`
+(`profiles/matrix-20261022-000746`):
+
+| batch | groups | run() med | traversal | reduction | red % | eff % | idle (imbal + wake) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 128 | 24 | **1.437 s** | 1.317 s | 0.122 s | 8.5 | 98.9 | 0.11 s |
+| 128 | 16 | 1.447 s | 1.312 s | 0.136 s | 9.4 | 98.9 | 0.12 s |
+| 64 | 24 | 1.450 s | 1.314 s | 0.136 s | 9.3 | 97.6 | 0.25 s |
+| 64 | 16 | 1.464 s | 1.316 s | 0.149 s | 10.2 | 98.0 | 0.24 s |
+| 32 | 24 | 1.486 s | 1.327 s | 0.163 s | 10.9 | 95.4 | 0.49 s |
+| 128 | 8 | 1.487 s | 1.323 s | 0.164 s | 11.0 | 98.9 | 0.12 s |
+| 32 | 16 | 1.493 s | 1.325 s | 0.168 s | 11.3 | 95.3 | 0.50 s |
+| 64 | 8 | 1.499 s | 1.328 s | 0.171 s | 11.4 | 97.9 | 0.23 s |
+| 32 | 8 | 1.500 s | 1.320 s | 0.180 s | 12.0 | 95.7 | 0.47 s |
+
+- Traversal wall is 1.31 to 1.33 s in every cell: the compute floor of the
+  traversal code. Only reduction varies, by 0.06 s. More groups and larger
+  batches both help it; 1000 groups (an accidental run) cost 0.2 s more, so the
+  optimum lies between 24 and that. Neighbouring cells are within noise.
+- Batch 128 / 24 is the throughput configuration; 64 / 24 is within 1% with
+  half the staleness per cycle (512 deals, the old 16-thread winner's cycle
+  size). The quality comparison (9.6) decides between them.
+- OpenMP wait policy at batch 128 / 24: passive 1.452 s, active 1.431 s, spin
+  count 300k 1.473 s, places=threads/spread 1.470 s. Active spin raises
+  efficiency to 99.4% but is within the spread and keeps all cores hot;
+  passive stays the default, with the note in `benchmark_training.sh`.
+
+#### 4.14.6 Where the time is now
+
+run() ≈ 1.44 s = 1.31 s traversal at 99% efficiency + 0.12 s reduction.
+From the 2026-10-18 profile the traversal is dominated by the card pipeline at
+about 15% (equity precompute 5.7%, equity cache 3.0%, direct cluster cache
+3.4%, canonical lookup 2.4%), `normalizeStrategy` 8%, and about 5% in PLT and
+virtual accessor calls across the `game_model` / `solver` library boundary
+(`getStackTopFrame`, `getCurrentPlayer`, `isTerminal`). These are code
+changes, not tuning, and belong in a new phase.
 
 ## 5. Current code-path diagnosis
 
@@ -2639,6 +2782,50 @@ Update records gain a slot hint:
 - reduction with a valid hint performs zero hashing — a direct indexed accumulate into the slab; only genuinely new infosets pay find-or-append (insert `key → n_slots`, extend the slab by one stride);
 - per-deal aggregation boundaries are unchanged; cross-deal same-key order is not required (§10.4, §14.4).
 
+### 15.7.4a As implemented (2026-10-18 to 2026-10-21)
+
+The slab landed, but without the per-bucket `slot_of` map and without slot
+hints. The cards keys a bucket can see are enumerated up front instead of
+discovered during training:
+
+- **`CardsKeyRegistry`**, one `CardsKeyRegistrySingle` per (player, stage)
+  from the fixed board's stage to the river. Built at startup by enumerating
+  every alive hand of the player's range against every board the stage can
+  reach (`CollapseFlopsBoardIt`), mapping each through the cluster key map and
+  assigning dense ids in first-seen order. The registry owns the cluster key
+  map, so cards → key → id is one object.
+- **`ActionKeyRegistry`** records, per action id, the child count, the acting
+  player and the stage, which are the §15.7.1 invariants. They are recorded at
+  first sight but not yet asserted on repeats (task 8.1 open).
+- **`ActionBucket`**, one per action id, sized at construction to
+  `cards_key_registry.size(stage, player) × n_actions`. Two parallel slabs,
+  `regret_values_` and `cum_strat_not_norm_`, each `n_cards_keys × n_actions`
+  doubles; a slot is `[cards_key_id × n_actions, +n_actions)` in both. Slots
+  are never appended; a never-visited slot is all zeros. `isSlotZero` and the
+  visited-slot count in the executable distinguish allocated from visited
+  (908,572 / 773,487 at the benchmark). The per-infoset `RegretData` no longer
+  exists in the training store.
+- **Traversal**: at the start of each deal the worker calls
+  `getCardsKeyIds` once per player, which computes the river key and derives
+  the earlier stages as prefix sub-keys, then resolves all of them to ids in
+  one pass (`cards_key_ids_by_player_[player][stage]`). Every node lookup is
+  then `bucket.getRegretValues(cards_key_id)`, a bounds check and a span. No
+  miss path: every reachable key has a slot.
+- **Update records** carry `action_key_id` and `cards_key_id`, together the
+  same information as the former `StrategyKey`, plus the two delta vectors.
+- **Reduction**: `accumulateUpdateRecord` is `bucket.accumulateData(id, ...)`,
+  a direct indexed CFR+ accumulate. Zero hashing in either phase; the remaining
+  per-deal cost is the id resolution, about 4% of samples.
+- **Snapshots**: `buildFlatRegretMap` / `importFlatRegretMap` translate between
+  the slabs and the flat keyed map through both registries, so the on-disk
+  format is unchanged; the packed-key contract of §15.7.5 is still open.
+
+Why the slot map was not needed: with a fixed board the reachable key set per
+(player, stage) is small enough to enumerate (474 and 248 hands, 49 turn
+boards), so a dense id costs less than a hash lookup and the miss path and
+hint machinery of §15.7.4 have nothing to do. The trade is startup enumeration
+and zero-filled slots for keys that are never visited, about 15% of slots.
+
 ### 15.7.5 Serialization compatibility
 
 The current packed key serializes as a fixed 16-byte payload. The older
@@ -3014,6 +3201,10 @@ Append one row per accepted phase or material experiment. Record startup, profil
 | 2026-07-29 | `hollow-postflop-20260729-012444` | Phase 6/7 timed diagnostic | 16 | 3.105² | 1,610 | Batch 16 / 16 shards; median split 2.297 s parallel + 0.808 s reduction (~26%); thermally/scheduler noisy |
 | 2026-07-29 | `hollow-postflop-20260729-024548` | Phase 6/7 `NTIMING` confirmation | 16 | 2.485² | 2,012 | Batch 16 / 16 shards; five clean runs; 296,357 context switches |
 | 2026-07-29 | `hollow-postflop-20260729-041120` | Phase 6/7 final screen winner | 16 | 2.196² | 2,277 | Batch 32 / 12 shards; three clean screening runs; full matrix in §4.13 |
+| 2026-10-18 | `hollow-postflop-20261018-205035` | Phase 8 slabs | 16 | 1.791² | 2,791 | Batch 32 / 12 groups; equal work vs 07-29; `findRegret` gone from profile; see §4.14.1 |
+| 2026-10-21 | `hollow-postflop-20261021-214055` | Phase 9, 8 threads | 8 | 1.576² | 3,174 | Batch 32 / 12 groups; one worker per physical core; see §4.14.2 |
+| 2026-10-21 | `hollow-postflop-20261021-215433` | Phase 9 dynamic deals | 8 | 1.526² | 3,277 | Timing build; imbalance 1.5 s → 0.25 s; efficiency 96%; see §4.14.3 |
+| 2026-10-22 | `hollow-postflop-20261022-001651` | Phase 9 re-tune winner | 8 | 1.437² | 3,481 | Timing build; batch 128 / 24 groups; full matrix in §4.14.5 |
 
 
 ² Clean `ParallelHollowMCCFR::run()` median where repeated run-only timings were available. For the Phase 2.5 rows, profiled `run()` times were 19.488 s and 33.973 s respectively. For the July 12 experiment rows, the profile directories retain profiled `run()` timing; repeated clean run-only timings were captured in the chat/terminal transcript, while `clean-run-times.txt` records whole-process elapsed time.
@@ -3022,33 +3213,39 @@ Append one row per accepted phase or material experiment. Record startup, profil
 
 ## 23. Immediate next implementation slice
 
-Phase 6/7 implementation and pre-Phase-8 performance work are complete.
-The final focused `ParallelHollowMCCFR*` run passed **17 tests from 6 suites**.
-The production-performance build uses `NDEBUG` and `NTIMING`; master-observed
-phase timing remains available in diagnostic builds. The full 21-cell screen
-is recorded in §4.13, with **batch 32 / 12 shards at 2.196 s median / 2.277M
-targets/s** as the provisional winner. Batch 16 / 16 shards remains the
-lower-staleness alternative at 2.274 s within the same sweep.
+Phase 8 slabs and the Phase 9 scheduling re-tune are complete (§4.14). The
+current best is **batch 128 / 24 groups on 8 threads at 1.437 s median /
+3.48M targets/s** (timing build), with 64 / 24 within 1% as the lower-staleness
+alternative. Traversal runs at 99% parallel efficiency and reduction is 8.5%
+of run(), so scheduling is closed; remaining time is in the traversal code
+(§4.14.6).
 
-Phase 7 uses exactly two barriers per synchronization cycle, run-scoped reducer
-statistics, and one-writer ownership of whole action buckets. Focused checks in
-`test_parallel_mccfr_phase6.cpp` include the multi-action-ID, multi-worker
-serial-vs-sharded comparison and the parallel barrier-ordering smoke test.
+Benchmark discipline from Phase 9: 8 threads (one per physical core), governor
+`performance` for sweeps, `--timing` build for every diagnosis (about 1% cost),
+`benchmark_matrix.sh` for batch × group sweeps, and OpenMP settings overridable
+from the environment. Five-run medians at this scale have a noise band of about
+±0.02 s on run(), so differences under that need more runs.
 
-`benchmark_training.sh` supports `--clean-only`, `--stat-only`, `--profile-only`,
-and `--all` so profiling does not contaminate clean timings.
+Open items as of 2026-10-23:
+
+- `ParallelHollowMCCFRWorkerEquityLookupTest.LazyStageLifecycle` throws
+  "unknown cards key" in `resetWorkerForDeal` through the stub registry. No
+  committed state before this session builds the library, so it cannot be
+  bisected; debug directly (`gdb -ex 'catch throw'`).
+- The `ParallelHollowMCCFR*` suite after the Phase 9 edits (per-cycle seed
+  vectors, non-movable solver, composition-only scheduling test) has not been
+  re-run yet.
+- Phase 8 tasks 8.1, 8.2 (empty-key validation, snapshot contract) and 8.5.
 
 Next order:
 
-1. Begin Phase 8 (§15): close the packed-key empty-key/snapshot policy and
-   assert per-bucket homogeneity before changing storage.
-2. Implement per-bucket regret slabs and slot maps as an isolated storage
-   change; preserve the Phase 6/7 traversal, partition, and barrier structure.
-3. Add slot hints only after slab correctness and snapshot round-trip pass.
-4. Re-run a small batch/shard screen after slabs; the §4.13 matrix is
-   provisional because map-backed lookup/allocation costs will change.
-5. Define and run the multi-seed exploitability comparison (§19) before
-   changing production defaults from batch 1 / serial reduction.
+1. Fix or retire the `LazyStageLifecycle` failure and rerun the focused suite.
+2. Close Phase 8 snapshot items (8.2, 8.5) and the homogeneity assertion (8.1).
+3. Quality comparison (9.6, §19) for batch 64 versus 128 against the production
+   default before changing batch 1 / serial reduction.
+4. New phase for the traversal code: card pipeline (about 15%),
+   `normalizeStrategy` (8%), accessor calls across the library boundary (about
+   5%); see §4.14.6. Each is a code change to measure against the 1.437 s cell.
 
 Deferred from Phase 5.5 (not blocking acceptance): precompute combo
 `vector<vector<uint8_t>>` enumeration, `PlayerRoundCards` stage-rebuild staging
