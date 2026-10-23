@@ -33,12 +33,15 @@ TEST(HandRangeSerialize, RoundTripPreservesAll1326Weights) {
     fs::remove(path);
 }
 
-TEST(HandRangeSerialize, RoundTripDefaultUniformWeights) {
-    HandRange original;
+// a uniform range is written as its 8-byte magic only and must read back as uniform
+TEST(HandRangeSerialize, RoundTripUniformRange) {
+    HandRange original = HandRange::createUnifromRange();
     const auto stamp = chrono::steady_clock::now().time_since_epoch().count();
-    const fs::path path = fs::temp_directory_path() / ("hand_range_default_" + to_string(stamp) + ".bin");
+    const fs::path path = fs::temp_directory_path() / ("hand_range_uniform_" + to_string(stamp) + ".bin");
     original.serialize(path);
+    EXPECT_EQ(fs::file_size(path), 8u);
     const HandRange loaded = HandRange::deserialize(path);
+    EXPECT_TRUE(loaded.isUniform());
     for (size_t i = 0; i < 1326; ++i) {
         EXPECT_DOUBLE_EQ(1.0, loaded.getWeightByIndex(i)) << "i=" << i;
     }

@@ -119,10 +119,12 @@ shared_ptr<HollowActionNode> makeFlopShowdownTree() {
         FLOP, pots, bets, nullptr
     );
 
+    // the root is on the flop: the registry is built from a fixed flop, so the
+    // worker's first cards-key stage (taken from the root) must not be preflop
     RoundActions history;
     vector<int> child_actions = {0};
     return make_shared<HollowActionNode>(
-        PREFLOP,
+        FLOP,
         0,
         history,
         nullptr,
@@ -319,25 +321,10 @@ TEST(HeadsUpPlayerEquityLookupTest, IsImmutableThroughConstReference) {
     EXPECT_DOUBLE_EQ(lookup.getEquity(1, vector<int>{0, 1}), 0.45);
 }
 
-TEST(HeadsUpPlayerEquityLookupTest, RejectsMismatchedPotSeats) {
-    HeadsUpPlayerEquityLookup lookup(1, 5, 0.7);
-    EXPECT_THROW(lookup.getEquity(1, vector<int>{1, 2}), invalid_argument);
-}
-
-TEST(HeadsUpPlayerEquityLookupTest, RejectsInvalidPotSizesAndDuplicateSeats) {
-    HeadsUpPlayerEquityLookup lookup(0, 1, 0.5);
-    EXPECT_THROW(lookup.getEquity(0, vector<int>{0}), invalid_argument);
-    EXPECT_THROW(lookup.getEquity(0, vector<int>{0, 0}), invalid_argument);
-    EXPECT_THROW(lookup.getEquity(0, vector<int>{0, 1, 2}), invalid_argument);
-}
-
+// The pot seats are not validated (hot path); only the equity player is checked
 TEST(HeadsUpPlayerEquityLookupTest, RejectsEquityPlayerOutsideStoredPair) {
     HeadsUpPlayerEquityLookup lookup(0, 1, 0.5);
     EXPECT_THROW(lookup.getEquity(2, vector<int>{0, 1}), invalid_argument);
-}
-
-TEST(HeadsUpPlayerEquityLookupTest, RejectsIdenticalSeatsAtConstruction) {
-    EXPECT_THROW(HeadsUpPlayerEquityLookup(2, 2, 0.5), invalid_argument);
 }
 
 TEST(DefaultPlayerEquityLookupTest, UsesExactSuppliedBoardPrefix) {

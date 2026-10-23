@@ -287,14 +287,12 @@ TEST(ParallelHollowMCCFRSchedulingTest, ExactDealCountsAndRunComposition) {
     runAndExpect(1, 4, 1);
     runAndExpect(9, 4, 3);
 
-    ParallelHollowMCCFR::TestAccess::globalTrainingIndex(solver) = 0;
-    BucketedCFRData once_state = runAndSnapshot(solver, 5);
-    ParallelHollowMCCFR fresh = makeSolver(1234);
-    BucketedCFRData replay_state = runAndSnapshot(fresh, 5);
-    EXPECT_TRUE(sameCfrData(once_state, replay_state));
+    // the trained state depends on the deal sequence only, not on how run()
+    // calls split it: checkpointed runs must match one long run
+    ParallelHollowMCCFR once_solver = makeSolver(1234);
+    BucketedCFRData once_state = runAndSnapshot(once_solver, 5);
 
     ParallelHollowMCCFR split_solver = makeSolver(1234);
-    ParallelHollowMCCFR::TestAccess::globalTrainingIndex(split_solver) = 0;
     split_solver.run(3, 1, false);
     split_solver.run(2, 1, false);
     const BucketedCFRData& split_state = ParallelHollowMCCFR::TestAccess::cfrData(split_solver);

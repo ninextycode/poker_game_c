@@ -9,6 +9,10 @@
 #include "solver/misc_utils/ostream_format_guard.h"
 #include "solver/misc_utils/regret_snapshot_paths.h"
 #include "solver/mixed_cards_node/mc_tree_builder.h"
+// TODO: CardsClusterKeyMap and TwoPlayerEquityMap are outdated, replace them with
+// CardsClusterKeyDirectCache and FirstPlayerEquityCache built via precomputeCanonCache /
+// precomputeEquityCache (solver/exec/precompute_caches.h), as strategy_vs_exploit.cpp does
+#include "solver/mixed_cards_node/range_cards_data.h"
 #include "solver/round_cards/equity_calc.h"
 #include "solver/straregy_key/cards_cluster_map.h"
 #include "solver/metrics/strategy_interface.h"

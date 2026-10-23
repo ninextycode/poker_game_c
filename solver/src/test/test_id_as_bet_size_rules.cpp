@@ -2495,16 +2495,16 @@ TEST(ActionIdAsChipsMapperNBetLevelTest, PreflopHeadsUp_ThreeRaisesSameSecondInc
     v.postBigBlind();
     ASSERT_EQ(v.getCurrentPlayerIdx(), 1);
 
-    // SB: 50 + 100 -> 150 total this street; voluntary 100 is not > BB (100) in increment-only rules.
-    ASSERT_EQ(v.collectBet(100).bet_type, RAISE);
-    // BB: 100 + 200 -> 300 total
+    // SB: 50 + 150 -> 200 total this street (min raise to 200)
+    ASSERT_EQ(v.collectBet(150).bet_type, RAISE);
+    // BB: 100 + 200 -> 300 total (min raise to 300)
     ASSERT_EQ(v.collectBet(200).bet_type, RAISE);
-    // SB: 150 + 200 -> 350 total (same increment as BB's last add, new facing tier)
+    // SB: 200 + 200 -> 400 total (same increment as BB's last add, new facing tier)
     ASSERT_EQ(v.collectBet(200).bet_type, RAISE);
 
-    EXPECT_EQ(v.getVoluntaryActionHistory()[PREFLOP], (vector<int>{100, 200, 200}));
+    EXPECT_EQ(v.getVoluntaryActionHistory()[PREFLOP], (vector<int>{150, 200, 200}));
     // Blind tier + three strict increases in max street contribution -> 4.
-    // Increment-only max would stop at 2 (100 not > BB, then 200>100, then 200 not > 200).
+    // Increment-only max would stop at 3 (150>BB, then 200>150, then 200 not > 200).
     EXPECT_EQ(ActionIdAsChipsMapper::getNBetLevel(v), 4);
 }
 

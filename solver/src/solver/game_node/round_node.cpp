@@ -267,9 +267,14 @@ RoundNode::RoundNode(
         computeChanceProbabilities();
     }
     if (node_type_ == Type::Terminal) {
-        // computeUtilities();
+        // computeAndAssignUtilities();
         // do not compute utilities by default
         // TODO - review the effects
+        // effect observed
+        // minimal tree - fully-materialised, non-hollow, 
+        // that is build with chanse nodes and that stores its own cards - fails
+        // as it expects utilities to be known 
+        // - fixed with computeAndReturnUtilities method
     }
 }
 
@@ -312,7 +317,7 @@ const vector<double>& RoundNode::getTerminalUtilitiesChips() const {
         if (terminal_utilities_chips_.empty()) {
             throw logic_error(
                 "RoundNode::getTerminalUtilitiesChips: "
-                "terminal utilities not computed, call computeUtilities() first"
+                "terminal utilities not computed, call computeAndAssignUtilities() first"
             );
         }
     }
@@ -736,8 +741,25 @@ void RoundNode::computeChanceProbabilities() {
     chance_probabilities_.assign(legal_actions_.size(), uniform_prob);
 }
 
-void RoundNode::computeUtilities() {
-    terminal_utilities_chips_ = round_.view().getExpectedStackChipsChange();
+vector<double> RoundNode::computeAndReturnUtilities() const {
+    if (node_type_ != Type::Terminal) {
+        throw logic_error("RoundNode::computeAndReturnUtilities requires a terminal node");
+    }
+    return round_.view().getExpectedStackChipsChange();
+}
+
+vector<double> RoundNode::computeAndReturnUtilitiesBB() const {
+    vector<double> utilities_chips = computeAndReturnUtilities();
+    vector<double> utilities_bb;
+    utilities_bb.reserve(utilities_chips.size());
+    for (double chips : utilities_chips) {
+        utilities_bb.push_back(round_.view().chipsToBB(chips));
+    }
+    return utilities_bb;
+}
+
+void RoundNode::computeAndStoreUtilities() {
+    terminal_utilities_chips_ = computeAndReturnUtilities();
 }
 
 int RoundNode::getNextPlayerWithoutCards() const {

@@ -205,7 +205,8 @@ shared_ptr<MinimalRoundNode> expand_round_node(
 
     if (node->getType() == GameNode::Type::Terminal) {
         ctx.terminal_nodes_built.fetch_add(1, std::memory_order_relaxed);
-        return make_shared<MinimalTerminalNode>(node->getTerminalUtilitiesBB());
+        // RoundNode does not store terminal utilities by default; compute them for this leaf.
+        return make_shared<MinimalTerminalNode>(node->computeAndReturnUtilitiesBB());
     }
 
     if (node->getType() == GameNode::Type::Chance) {

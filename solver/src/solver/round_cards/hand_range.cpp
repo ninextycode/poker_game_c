@@ -73,6 +73,7 @@ constexpr array<char, 8> k_hand_range_file_magic_uniform = {
 
 constexpr size_t k_hand_range_payload_bytes = 1326 * sizeof(double);
 constexpr size_t k_hand_range_file_bytes = 8 + k_hand_range_payload_bytes;
+constexpr size_t k_hand_range_uniform_file_bytes = 8;
 
 void write_f64_le(ostream& out, double v) {
     uint64_t u = 0;
@@ -166,11 +167,13 @@ void HandRange::serialize(const filesystem::path& path) const {
 }
 
 HandRange HandRange::deserialize(const filesystem::path& path) {
+    // a uniform range is stored as its 8-byte magic only, a weighted one as magic + payload
     const auto sz = filesystem::file_size(path);
-    if (sz != k_hand_range_file_bytes) {
+    if (sz != k_hand_range_file_bytes && sz != k_hand_range_uniform_file_bytes) {
         throw runtime_error(
             "HandRange::deserialize: wrong file size for " + path.string() + " (expected "
-            + to_string(k_hand_range_file_bytes) + ", got " + to_string(sz) + ")"
+            + to_string(k_hand_range_file_bytes) + " or "
+            + to_string(k_hand_range_uniform_file_bytes) + ", got " + to_string(sz) + ")"
         );
     }
     ifstream in(path, ios::binary);
@@ -180,12 +183,20 @@ HandRange HandRange::deserialize(const filesystem::path& path) {
 
     bool is_uniform = BinaryUtils::readCheckMagic8(in, k_hand_range_file_magic_uniform);
     if (is_uniform) {
+        BinaryUtils::ensureNoTrailingData(in, "HandRange::deserialize: trailing bytes after uniform magic");
         return createUnifromRange();
     } else {
         // seek back to the beginning of the file
         in.seekg(0, ios::beg);
     }
 
+    // not a uniform hand range - expect full size
+    if (sz != k_hand_range_file_bytes) {
+        throw runtime_error(
+            "HandRange::deserialize: wrong file size for weighted range " + path.string()
+            + " (expected " + to_string(k_hand_range_file_bytes) + ", got " + to_string(sz) + ")"
+        );
+    }
     BinaryUtils::readExpectMagic8(in, k_hand_range_file_magic, "HandRange::deserialize: bad magic");
     HandRange hr(false);
     for (size_t i = 0; i < 1326; ++i) {

@@ -116,7 +116,9 @@ public:
 
     int getHandsDealCounter() const { return hands_deal_counter_; }
 
-    void computeUtilities();
+    vector<double> computeAndReturnUtilities() const;
+    vector<double> computeAndReturnUtilitiesBB() const;
+    void computeAndStoreUtilities();
     
     static bool getSkipLegalActionCheck() { return skip_legal_action_check_; }
     static void setSkipLegalActionCheck(bool value) { skip_legal_action_check_ = value; }
